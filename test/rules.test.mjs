@@ -218,13 +218,14 @@ test("JSON escapes, comments and committed node_modules do not hide a finding", 
 // here on a 2023 laptop). A rule that finishes 1.5 MB within FLOOR is not timed again: no file is bigger than that, so its
 // growth can't matter. A rule over the ceiling, or growing more than RECHECK times, is timed a few more times and the
 // best runs count, so one pause (garbage collection counts as CPU time) doesn't decide the result either way.
-test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inputs", () => {
+test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inputs", (t) => {
   const MB = 1_500_000, FLOOR = 25, RECHECK = 5, GROWTH = 10, CEILING = 1000;
   const units = ["curl ", "Buffer.from(", "wget ", "eval ", "new Function ", "http://", "'", "<!--", "setTimeout(", "_0x1a2b", "\\x41", "a", " ", "a ".repeat(30), "resolved", "resolved ", "-enc ", "terminal.integrated.", "\"", "a".repeat(299) + " ", "; ", "| ",
     "/*", "/* */ x", "aHR0cHM6Ly", "68747470", "http://1.", "'8.8.8.8:", "Firefox", "core.hooksPath", "node a.woff ", "node ", "| sh ", "curl ; ", "curl " + "a".repeat(401) + "| sh ",
     "-node ", "-bun ", "-nodemon ", "node -a ", "/*" + " ".repeat(160) + "*/0", "<!(", "[core]\n\tfsmonitor = x\n", "gitdir: ", "gitdir: ../", "../", "logins.json ",
     "x.exec(", "/.exec(", "Regex.exec(", "//" + " ".repeat(70) + "x\n", "'/*" + "-".repeat(150) + "*/x", "\"/*" + "-".repeat(150) + "*/\"x", "*//*", "\"/*",
-    "/**\n * a" + " ".repeat(70) + "b\n", " * a" + " ".repeat(70) + "b\n", "a" + String.fromCharCode(0xa0, 0x3000).repeat(40), "aRe = /x/.exec(s); ", "x.exec(" + "aRe".repeat(2000) + " "];
+    "/**\n * a" + " ".repeat(70) + "b\n", " * a" + " ".repeat(70) + "b\n", "a" + String.fromCharCode(0xa0, 0x3000).repeat(40), "aRe = /x/.exec(s); ", "x.exec(" + "aRe".repeat(2000) + " ",
+    "\\/*", "\t".repeat(14) + "x", "\t ".repeat(8), " ".repeat(149) + "x\n", "`\n", "\"a\\\n", "/*\n", "/*\n * x" + " ".repeat(70) + "y\n", "a/b", "'/*\"/*", "require(\"./a.dat\") "];
   const inputs = (n) => {
     const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
     const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
@@ -232,11 +233,11 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
     return [...out, ["git dependencies", many((i) => `github:fixture.invalid/r${i}`)], ["near-miss names", many(() => "^1.0.0").replace(/dep-(\d+)/g, "expres$1")]];
   };
   const big = inputs(MB), small = inputs(MB / 4);
-  const kinds = ["x.js", "tailwind.config.js", "README.md", "run.sh", "package.json", "package-lock.json", ".npmrc", "i.svg", ".vscode/tasks.json", ".vscode/settings.json", ".devcontainer/devcontainer.json", ".env", ".githooks/pre-commit", "binding.gyp", ".git/config", ".git", ".git/worktrees/x/commondir"];
+  const kinds = ["x.js", "x.tsx", "tailwind.config.js", "README.md", "run.sh", "package.json", "package-lock.json", ".npmrc", "i.svg", ".vscode/tasks.json", ".vscode/settings.json", ".devcontainer/devcontainer.json", ".env", ".githooks/pre-commit", "binding.gyp", ".git/config", ".git", ".git/worktrees/x/commondir"];
   // CPU time, so other programs taking turns on a busy machine don't count; Windows reports it in 15.6 ms steps, so wall time there.
   const now = process.platform === "win32" ? () => performance.now() : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
   const time = (rule, file) => { const t0 = now(); rule.check(file); return now() - t0; };
-  const slow = [];
+  const slow = []; let worst = { tb: 0 };
   for (let j = 0; j < big.length; j++) {
     for (const path of kinds) {
       const fb = makeFile(path, big[j][1]); let fs;
@@ -246,10 +247,12 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
         fs ||= makeFile(path, small[j][1]);
         let ts = time(rule, fs);
         for (let i = 0; i < 4 && tb < 3 * CEILING && (tb > CEILING || tb > RECHECK * ts); i++) { ts = Math.min(ts, time(rule, fs)); tb = Math.min(tb, time(rule, fb)); }
+        if (tb > worst.tb) worst = { tb, ts, what: `${rule.id} on ${path} x ${big[j][0]}` };
         if (tb > CEILING || tb > GROWTH * ts) slow.push(`${rule.id} on ${path} x ${big[j][0]}: ${Math.round(tb)} ms at 1.5 MB, ${Math.round(ts)} ms at 375 KB`);
       }
     }
   }
+  if (worst.what) t.diagnostic(`slowest: ${worst.what}: ${Math.round(worst.tb)} ms at 1.5 MB, ${Math.round(worst.ts)} ms at 375 KB`);
   assert.deepEqual(slow, []);
   // Archive names can be 4,096 characters: path checks must be linear too.
   const t0 = performance.now();
