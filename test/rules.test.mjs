@@ -225,7 +225,7 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
     "-node ", "-bun ", "-nodemon ", "node -a ", "/*" + " ".repeat(160) + "*/0", "<!(", "[core]\n\tfsmonitor = x\n", "gitdir: ", "gitdir: ../", "../", "logins.json ",
     "x.exec(", "/.exec(", "Regex.exec(", "//" + " ".repeat(70) + "x\n", "'/*" + "-".repeat(150) + "*/x", "\"/*" + "-".repeat(150) + "*/\"x", "*//*", "\"/*",
     "/**\n * a" + " ".repeat(70) + "b\n", " * a" + " ".repeat(70) + "b\n", "a" + String.fromCharCode(0xa0, 0x3000).repeat(40), "aRe = /x/.exec(s); ", "x.exec(" + "aRe".repeat(2000) + " ",
-    "\\/*", "\t".repeat(14) + "x", "\t ".repeat(8), " ".repeat(149) + "x\n", "`\n", "\"a\\\n", "/*\n", "/*\n * x" + " ".repeat(70) + "y\n", "a/b", "'/*\"/*", "require(\"./a.dat\") "];
+    "\\/*", "\t".repeat(14) + "x", "\t ".repeat(8), " ".repeat(149) + "x\n", "`" + "x".repeat(22) + "\n", "\"" + "a".repeat(20) + "\\\n", "/*" + "x".repeat(20) + "\n", "/*\n * x" + " ".repeat(70) + "y\n", "a/b", "'/*\"/*", "require(\"./a.dat\") "];
   const inputs = (n) => {
     const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
     const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
