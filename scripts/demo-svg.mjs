@@ -17,7 +17,7 @@ try {
 const COLORS = { "1;31": ["#ff6b5f", true], "33": ["#f0b94a", false], "2": ["#8b93a7", false], "1": ["#f2f4f8", true], "32": ["#5fd38a", false] };
 const MAX = 136, CH = 7.83, LH = 19, PAD = 22, TOP = 48;
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const lines = ["\x1b[32m$\x1b[0m npx take-home-check ./crypto-dashboard", ...out.trimEnd().split("\n")];
+const lines = ["\x1b[32m$\x1b[0m npx github:anthony-firn/take-home-check#v0.1.0 ./crypto-dashboard", ...out.trimEnd().split("\n")];
 const rows = lines.map((line, i) => {
   let col = 0, spans = "", style = null;
   for (const part of line.split(/(\x1b\[[0-9;]*m)/)) {

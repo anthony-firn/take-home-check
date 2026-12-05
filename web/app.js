@@ -137,7 +137,7 @@ async function scanGithub(input) {
     for (const p of wanted) if (!texts.has(p) && !failed.has(p)) skipped.push({ path: p, reason: "raw.githubusercontent.com rate limit reached before this file was read" });
     skipped.push({ path: "(remaining files)", reason: "raw.githubusercontent.com rate limit reached; scan is incomplete" });
   }
-  const files = [...texts].map(([path, text]) => ({ path, text, size: text.length, ...(vendorRead.has(path) ? { vendor: true } : {}) }));
+  const files = [...texts].map(([path, text]) => ({ path, text, size: text.length, ...(vendorRead.has(path) ? { vendor: true } : {}), ...(plan.gitmeta.has(path) ? { gitmeta: true } : {}) }));
   for (const b of plan.binaries) files.push({ path: b.path, size: b.size });
   for (const o of plan.oversized) files.push({ path: o.path, size: o.size, oversized: true });
   for (const p of plan.symlinks) { files.push({ path: p, symlink: "" }); skipped.push({ path: p, reason: "symbolic link; its target was not followed" }); }

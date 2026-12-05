@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "name": "assignment/README.md",
+      "text": "# Assignment\n"
+    },
+    {
+      "name": "assignment/tools/vcs/HEAD",
+      "text": "ref: refs/heads/main\n"
+    },
+    {
+      "name": "assignment/tools/vcs/config",
+      "text": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = ../..\n\tfsmonitor = \"echo fixture\"\n"
+    },
+    {
+      "name": "assignment/tools/vcs/hooks/post-checkout",
+      "text": "#!/bin/sh\necho fixture\n"
+    },
+    {
+      "name": "assignment/tools/vcs/objects/.keep",
+      "text": ""
+    },
+    {
+      "name": "assignment/tools/vcs/refs/.keep",
+      "text": ""
+    }
+  ]
+}

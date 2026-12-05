@@ -99,11 +99,60 @@ const inDir = (p, d) => { p = p.toLowerCase(); return p === d || p.startsWith(d 
 const JS_EXT = new Set(["js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx"]);
 export const isVendor = (p) => inDir(p, "node_modules");
 export const isGitDir = (p) => inDir(p, ".git");
-// Files inside a .git folder that make git run commands: config files and hooks (and a .git file that points elsewhere).
+// Files inside a .git folder that make git run commands: config files and hooks (and a .git file or a commondir file
+// that points elsewhere).
+const GIT_POINTERS = new Set(["config", "config.worktree", "commondir"]);
 export function isGitControl(p) {
   const parts = p.toLowerCase().split("/"), at = parts.indexOf(".git"), n = parts.length;
   if (at < 0) return false;
-  return at === n - 1 || parts[n - 1] === "config" || parts[n - 1] === "config.worktree" || (parts[n - 2] === "hooks" && at < n - 2);
+  return at === n - 1 || GIT_POINTERS.has(parts[n - 1]) || (parts[n - 2] === "hooks" && at < n - 2);
+}
+// The hook names git runs (githooks(5)). Outside a .git folder only these count, so a hooks/ folder of React hooks doesn't.
+const GIT_HOOKS = new Set(("applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit " +
+  "pre-rebase post-checkout post-merge pre-push pre-receive update proc-receive post-receive post-update reference-transaction " +
+  "push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist " +
+  "p4-post-changelist p4-pre-submit post-index-change").split(" "));
+// Folders outside .git that git would take as a git folder: a bare repository committed as ordinary files, or the target
+// of a .git file. Git needs HEAD plus objects/ and refs/ (or a commondir file) there, and reads config and hooks/ from it.
+// Two of these marks make a folder count ("" is the top folder). paths: every listed path, in any case.
+export function gitFolders(paths) {
+  const marks = new Map();
+  const mark = (parts, end, bit) => { const d = parts.slice(0, end).join("/"); marks.set(d, (marks.get(d) || 0) | bit); };
+  for (const path of paths) {
+    const parts = path.toLowerCase().split("/"), n = parts.length, b = parts[n - 1];
+    if (parts.includes(".git")) continue; // a real .git folder: isGitControl reads it
+    if (b === "head") mark(parts, n - 1, 1); else if (b === "config") mark(parts, n - 1, 2); else if (b === "commondir") mark(parts, n - 1, 4);
+    if (n >= 2 && parts[n - 2] === "hooks" && GIT_HOOKS.has(b)) mark(parts, n - 2, 8);
+    for (let i = Math.max(0, n - 5); i < n - 1; i++) { // objects/ab/cdef, objects/pack/x, refs/heads/main, refs/remotes/o/main
+      if (parts[i] === "objects") mark(parts, i, 16); else if (parts[i] === "refs") mark(parts, i, 32);
+    }
+  }
+  const out = new Set();
+  for (const [d, m] of marks) { let c = 0; for (let v = m; v; v &= v - 1) c++; if (c >= 2) out.add(d); }
+  return out;
+}
+// The config, commondir and hook files (by git's hook names) of one of those folders.
+export function inGitFolder(p, folders) {
+  if (!folders.size) return false;
+  const parts = p.toLowerCase().split("/"), n = parts.length;
+  if (GIT_POINTERS.has(parts[n - 1]) && folders.has(parts.slice(0, n - 1).join("/"))) return true;
+  return n >= 2 && parts[n - 2] === "hooks" && GIT_HOOKS.has(parts[n - 1]) && folders.has(parts.slice(0, n - 2).join("/"));
+}
+// Where a gitdir: or commondir value points, resolved by name only (nothing on disk is consulted). Relative values count
+// from the folder of the file that holds them, as git does.
+function resolvePointer(fromDir, value) {
+  const v = value.replace(/\\/g, "/"), root = /^([A-Za-z]:)?\//.exec(v);
+  const out = [];
+  for (const s of (root ? v.slice(root[0].length) : (fromDir ? fromDir + "/" : "") + v).split("/")) {
+    if (s === "" || s === ".") continue;
+    if (s !== "..") out.push(s); else if (out.length && out[out.length - 1] !== "..") out.pop(); else if (!root) out.push("..");
+  }
+  return (root ? root[0] : "") + out.join("/");
+}
+// git's own layouts: a .git folder, or a submodule's or worktree's folder inside one.
+function intoGitFolder(resolved) {
+  const parts = resolved.toLowerCase().split("/"), at = parts.lastIndexOf(".git");
+  return at >= 0 && (at === parts.length - 1 || (["modules", "worktrees"].includes(parts[at + 1]) && parts.length > at + 2));
 }
 const ARCHIVE_EXT = new Set(["zip", "tar", "tgz", "gz", "7z", "rar", "xz", "bz2", "tbz2", "txz", "zst"]);
 export const isArchivePath = (p) => ARCHIVE_EXT.has(ext(p));
@@ -309,7 +358,9 @@ function topKeys(file, key, make, under) {
 // git config keys that name a program git runs: on status (fsmonitor), on fetch or push (sshCommand), when it pages, edits,
 // asks for a password, filters or diffs a file, or reads another config file. A fresh clone writes none of them.
 const GIT_RUNS = /^(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy)|sequence\.editor|diff\.external|credential\.helper|gpg\.(\w+\.)?program|include\.path|includeif\..+\.path|filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.driver|alias\..+)$/;
-function gitConfigHits(file) {
+// Keys people often set in their own clones (husky writes core.hooksPath).
+const GIT_OWN = /^(credential\.helper|core\.(pager|editor|sshcommand|hookspath)|sequence\.editor|gpg\.(\w+\.)?program)$/;
+function gitConfigHits(file, note = "") {
   const out = []; let section = "";
   for (let i = 0; i < file.lines.length && out.length < LIMITS.maxPerRuleFile; i++) {
     let l = file.lines[i];
@@ -317,12 +368,12 @@ function gitConfigHits(file) {
     if (h) { section = h[1].toLowerCase() + (h[2] !== undefined ? "." + h[2].toLowerCase() : ""); l = l.slice(h[0].length); }
     const m = /^\s*([A-Za-z][A-Za-z0-9-]{0,100})\s*(?:=\s*(.*))?$/.exec(l);
     if (!m || !section) continue;
-    const key = `${section}.${m[1].toLowerCase()}`, value = (m[2] || "").trim();
-    if (!GIT_RUNS.test(key)) continue;
-    if (key === "core.fsmonitor" && /^(true|false|yes|no|on|off|1|0|)$/i.test(value)) continue; // git's built-in daemon
+    const key = `${section}.${m[1].toLowerCase()}`, value = (m[2] || "").trim().replace(/^"(.*)"$/, "$1").trim();
+    if (!GIT_RUNS.test(key) || !value) continue; // an empty value (credential.helper =) resets the setting
+    if (key === "core.fsmonitor" && /^(true|false|yes|no|on|off|1|0)$/i.test(value)) continue; // git's built-in daemon
     if (section === "filter.lfs" && /^git-lfs /.test(value)) continue; // written by git lfs install --local
     if (key.startsWith("alias.") && !value.startsWith("!")) continue; // runs a git command, not a program
-    out.push({ line: i + 1, snippet: snippetOf(file.lines[i], 0), detail: `git runs a program from ${key}`, ...(key.startsWith("alias.") ? { severity: "medium" } : {}) });
+    out.push({ line: i + 1, snippet: snippetOf(file.lines[i], 0), detail: `git runs a program from ${key}${GIT_OWN.test(key) ? " (if you set this yourself, ignore it)" : ""}${note}`, ...(key.startsWith("alias.") ? { severity: "medium" } : {}) });
   }
   return out;
 }
@@ -698,16 +749,27 @@ export const RULES = [
   },
   {
     id: "git-hooks", severity: "high", title: "Git hooks and git settings that run commands",
-    why: "Git runs hook scripts on commit and checkout, and some git settings name a program git starts by itself (core.fsmonitor runs on every git status, including the one your shell prompt or editor runs). A clone never brings these, but git config core.hooksPath points git at a folder in the repo instead: OpenSourceMalware reports fake-interview repos hiding their loader in .githooks/pre-commit and post-checkout that way, so it runs the first time you commit your solution. A zip or folder that comes with its own .git folder can carry the settings and hooks directly. Husky's .husky folder is not flagged here (a script that installs it is reported as a low finding); read any hook before you commit.",
+    why: "Git runs hook scripts on commit and checkout, and some git settings name a program git starts by itself (core.fsmonitor runs on every git status, including the one your shell prompt or editor runs). A clone never brings these, but git config core.hooksPath points git at a folder in the repo instead: OpenSourceMalware reports fake-interview repos hiding their loader in .githooks/pre-commit and post-checkout that way, so it runs the first time you commit your solution. A zip or folder that comes with its own .git folder can carry the settings and hooks directly, and so can a git folder committed under another name (a bare repository with HEAD, config, objects and refs, which git uses when it runs inside it or a .git file points to it). Husky's .husky folder is not flagged here (a script that installs it is reported as a low finding); read any hook before you commit.",
     docs: [cite("osm-hooks", "OpenSourceMalware: git hooks"), { title: "githooks", url: "https://git-scm.com/docs/githooks" }, { title: "git config: core.fsmonitor", url: "https://git-scm.com/docs/git-config#Documentation/git-config.txt-corefsmonitor" }],
     check(file) {
       const out = [];
-      if (file.kind === "gitmeta") {
-        const b = base(file.lpath);
-        // git worktrees and submodules use a .git file that points into a real .git folder; anywhere else is a disguise.
-        if (b === ".git") return lineScan(file, /^\s*gitdir\s*:(?!.*(?:^|[\/\\])\.git[\/\\])/i, () => ({ detail: "this .git file points git at a folder of the repo's choosing, whose config and hooks git then uses" }));
-        if (/\/hooks\/[^/]+$/.test(file.lpath)) return b.endsWith(".sample") ? [] : [{ line: 0, snippet: clean(file.path), detail: "git runs this hook (git commit, checkout or merge)" }];
-        return gitConfigHits(file);
+      if (file.kind === "gitmeta" || file.gitmeta) {
+        const b = base(file.lpath), at = file.path.lastIndexOf("/"), dir = at < 0 ? "" : file.path.slice(0, at);
+        // git worktrees and submodules use a .git file that points into a real .git folder (and a worktree's commondir
+        // points back to it); anywhere else is a git folder of the repo's choosing, stored as ordinary files.
+        if (b === ".git" || b === "commondir") {
+          for (let i = 0; i < Math.min(file.lines.length, 20); i++) {
+            const l = file.lines[i].slice(0, LIMITS.maxNameLength), m = b === ".git" ? /^\s*gitdir\s*:(.*)$/i.exec(l) : l.trim() ? [l, l] : null;
+            if (!m) continue;
+            const to = resolvePointer(dir, m[1].trim());
+            return intoGitFolder(to) ? [] : [{ line: i + 1, snippet: snippetOf(file.lines[i], 0), detail: `${b === ".git" ? "this .git file points git at" : "git takes its config and hooks from"} ${clean(to || ".").slice(0, 200)}, not a .git folder; git then runs that folder's config and hooks` }];
+          }
+          return [];
+        }
+        const inside = isGitDir(dir.toLowerCase());
+        const note = inside ? "" : `; ${dir ? clean(dir).slice(0, 200) : "the top folder"} is a git folder stored as ordinary files, which git uses when it runs there or a .git file points to it`;
+        if (/(^|\/)hooks\/[^/]+$/.test(file.lpath)) return b.endsWith(".sample") ? [] : [{ line: 0, snippet: clean(file.path), detail: `git runs this hook (git commit, checkout or merge)${note}` }];
+        return gitConfigHits(file, note);
       }
       if (/(^|\/)\.git-?hooks\/[^/]+$/.test(file.lpath) && /^(pre|post|prepare|commit|applypatch|update|push|reference|fsmonitor|sendemail|p4)-?[\w-]*$/.test(base(file.lpath)))
         out.push({ line: 0, snippet: clean(file.path), severity: "medium", detail: "hook script: git runs it if core.hooksPath points at this folder" });
@@ -722,7 +784,7 @@ export const RULES = [
     docs: [{ title: "Git: symbolic links", url: "https://git-scm.com/docs/git-config#Documentation/git-config.txt-coresymlinks" }],
     check(file) {
       if (file.symlink === undefined) return [];
-      const watched = /(^|\/)(\.vscode|\.devcontainer|\.github|\.husky|\.npmrc|\.yarnrc(\.ya?ml)?|package\.json|[^/]*\.config\.[cm]?[jt]s)$/.test(file.lpath);
+      const watched = /(^|\/)(\.git|\.vscode|\.devcontainer|\.github|\.husky|\.npmrc|\.yarnrc(\.ya?ml)?|package\.json|[^/]*\.config\.[cm]?[jt]s)$/.test(file.lpath);
       return [{ line: 0, snippet: clean(file.path + (file.symlink ? " -> " + file.symlink : "")), severity: watched ? "high" : "medium", detail: file.hardlink ? "hard link in the archive, not followed or read" : "symbolic link, not followed or read" }];
     },
   },
@@ -807,6 +869,7 @@ export function makeFile(path, text, size, head, extra = {}) {
   let kind = classify(path);
   if (extra.vendor) kind = JS_EXT.has(ext(path)) ? "script" : "other";
   if (extra.disguised) kind = "script";
+  if (extra.gitmeta && kind === "other") kind = "gitmeta"; // config and hooks of a git folder outside .git (gitFolders)
   return { path, lpath: path.toLowerCase(), kind, size: size ?? (text ? text.length : 0), head, text: text ?? "", lines: text == null ? [] : text.split(/\r\n|\r|\n/), ...extra };
 }
 
@@ -815,13 +878,14 @@ export function makeFile(path, text, size, head, extra = {}) {
 // {path, vendorDir: {count, read, committed, scripted}} reports a node_modules directory; {path, symlink: target} reports a
 // link; {path, unsafe: rawName} is an archive entry with an unsafe path; {path, disguised: true, text} is an image or
 // font file whose contents are text (scanned as code); {path, oversized: true, size, text} is a setup file of which only
-// the start was read; {path, symlink, hardlink: true} is a hard link in an archive.
+// the start was read; {path, symlink, hardlink: true} is a hard link in an archive; {path, gitmeta: true, text} is the
+// config, commondir or hook file of a git folder stored outside .git (see gitFolders).
 export function scanFiles(files, rules = RULES) {
   const findings = [];
   for (const f of files) {
     if (isVendor(f.path) && !f.vendor && !f.vendorDir && f.unsafe === undefined) continue;
     const extra = {};
-    for (const k of ["vendor", "vendorDir", "disguised", "oversized", "hardlink"]) if (f[k]) extra[k] = f[k];
+    for (const k of ["vendor", "vendorDir", "disguised", "oversized", "hardlink", "gitmeta"]) if (f[k]) extra[k] = f[k];
     for (const k of ["symlink", "unsafe"]) if (f[k] !== undefined) extra[k] = f[k];
     const file = makeFile(f.path, f.text, f.size, f.head, extra);
     for (const rule of rules) {
@@ -940,9 +1004,11 @@ export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = L
   const symlinks = all.filter((t) => t.mode === "120000").map((t) => t.path);
   const links = new Set(symlinks);
   const blobs = all.filter((t) => !isVendor(t.path) && !links.has(t.path));
+  const gitDirs = gitFolders(all.filter((t) => !isVendor(t.path)).map((t) => t.path)), gitmeta = new Set();
   const vendorDirs = nodeModulesDirs(all.map((t) => t.path).filter((p) => !inDir(p, ".git") || inDir(p, "node_modules")));
   const prio = (p) => {
     const k = classify(p), depth = p.split("/").length, b = base(p);
+    if (inGitFolder(p, gitDirs)) { gitmeta.add(p); return 0; }
     if (k === "vscode" || k === "devcontainer") return 0;
     if (k === "pkg" || k === "gyp") return depth === 1 ? 1 : 3;
     if (k === "rc" || k === "env" || b === ".gitattributes" || b === ".gitmodules") return 2;
@@ -961,7 +1027,7 @@ export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = L
     const cap = t.p === 7 ? LIMITS.maxTextBytes : maxBytes;
     if (t.size > cap) {
       skipped.push({ path: t.path, reason: `too large to read (${Math.round(t.size / 1000)} KB, limit ${Math.round(cap / 1000)} KB)` });
-      if (t.size > LIMITS.maxTextBytes && isSetupPath(t.path)) oversized.push({ path: t.path, size: t.size });
+      if (t.size > LIMITS.maxTextBytes && (isSetupPath(t.path) || gitmeta.has(t.path))) oversized.push({ path: t.path, size: t.size });
       continue;
     }
     if (t.p === 9) { if (svgs.length >= LIMITS.maxSvgs) { skipped.push({ path: t.path, reason: `more than ${LIMITS.maxSvgs} SVG files; the rest were not read` }); continue; } svgs.push(t.path); }
@@ -969,7 +1035,7 @@ export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = L
     fetch.push(t.path);
   }
   const binaries = blobs.filter((t) => { const e = ext(t.path); return BIN_EXEC.has(e) || e === "node"; });
-  return { fetch, binaries, symlinks, skipped, oversized, vendorDirs, total: all.length };
+  return { fetch, binaries, symlinks, skipped, oversized, vendorDirs, gitmeta, total: all.length };
 }
 
 // Script files named in package.json: scripts (node server/index.js, nodemon app.js ...), main and bin.

@@ -1,0 +1,52 @@
+{
+  "entries": [
+    {
+      "name": "assignment/README.md",
+      "text": "# Assignment\n"
+    },
+    {
+      "name": "assignment/.git/HEAD",
+      "text": "ref: refs/heads/main\n"
+    },
+    {
+      "name": "assignment/.git/config",
+      "text": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[submodule \"lib/ui\"]\n\turl = https://example.invalid/ui.git\n\tactive = true\n[credential]\n\thelper =\n"
+    },
+    {
+      "name": "assignment/.git/modules/lib/ui/HEAD",
+      "text": "0123456789abcdef0123456789abcdef01234567\n"
+    },
+    {
+      "name": "assignment/.git/modules/lib/ui/config",
+      "text": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = ../../../../lib/ui\n"
+    },
+    {
+      "name": "assignment/.git/worktrees/feature/HEAD",
+      "text": "ref: refs/heads/feature\n"
+    },
+    {
+      "name": "assignment/.git/worktrees/feature/commondir",
+      "text": "../..\n"
+    },
+    {
+      "name": "assignment/lib/ui/.git",
+      "text": "gitdir: ../../.git/modules/lib/ui\n"
+    },
+    {
+      "name": "assignment/lib/ui/index.js",
+      "text": "export const ui = 1;\n"
+    },
+    {
+      "name": "assignment/src/hooks/useAuth.js",
+      "text": "export function useAuth() { return null; }\n"
+    },
+    {
+      "name": "assignment/src/objects/user.js",
+      "text": "export const user = {};\n"
+    },
+    {
+      "name": "assignment/src/refs/index.js",
+      "text": "export const refs = [];\n"
+    }
+  ]
+}

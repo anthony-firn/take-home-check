@@ -44,20 +44,23 @@ export function tar(entries) {
   return Buffer.concat(parts);
 }
 
-// zip writer. entry: { name, text?, method = 8, encrypted?, mode? (unix mode, e.g. 0o120777 for a link), declaredSize? }
+// zip writer. entry: { name, text?, method = 8, encrypted?, mode? (unix mode, e.g. 0o120777 for a link), declaredSize?,
+//   nameBytes? (raw name bytes, written without the UTF-8 flag), unicodePath? (an Info-ZIP 0x7075 field in both headers) }
 export function zip(entries) {
   const locals = [], centrals = []; let off = 0;
   for (const e of entries) {
-    const name = Buffer.from(e.name), raw = Buffer.from(e.text ?? ""), method = e.method ?? 8;
-    const data = method === 8 ? deflateRawSync(raw) : raw, flags = (e.encrypted ? 1 : 0) | 0x800, usize = e.declaredSize ?? raw.length;
+    const name = e.nameBytes ?? Buffer.from(e.name), raw = Buffer.from(e.text ?? ""), method = e.method ?? 8;
+    const data = method === 8 ? deflateRawSync(raw) : raw, flags = (e.encrypted ? 1 : 0) | (e.nameBytes ? 0 : 0x800), usize = e.declaredSize ?? raw.length;
+    let extra = Buffer.alloc(0);
+    if (e.unicodePath !== undefined) { const u = Buffer.from(e.unicodePath); extra = Buffer.alloc(9 + u.length); extra.writeUInt16LE(0x7075, 0); extra.writeUInt16LE(5 + u.length, 2); extra[4] = 1; u.copy(extra, 9); }
     const lh = Buffer.alloc(30);
     lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(flags, 6); lh.writeUInt16LE(method, 8);
-    lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(usize, 22); lh.writeUInt16LE(name.length, 26);
+    lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(usize, 22); lh.writeUInt16LE(name.length, 26); lh.writeUInt16LE(extra.length, 28);
     const ch = Buffer.alloc(46);
     ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE((3 << 8) | 20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(flags, 8); ch.writeUInt16LE(method, 10);
-    ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(usize, 24); ch.writeUInt16LE(name.length, 28);
+    ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(usize, 24); ch.writeUInt16LE(name.length, 28); ch.writeUInt16LE(extra.length, 30);
     ch.writeUInt32LE(((e.mode ?? 0o100644) * 65536) >>> 0, 38); ch.writeUInt32LE(off, 42);
-    locals.push(lh, name, data); centrals.push(ch, name); off += 30 + name.length + data.length;
+    locals.push(lh, name, extra, data); centrals.push(ch, name, extra); off += 30 + name.length + extra.length + data.length;
   }
   const cd = Buffer.concat(centrals), eocd = Buffer.alloc(22);
   eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(entries.length, 8); eocd.writeUInt16LE(entries.length, 10); eocd.writeUInt32LE(cd.length, 12); eocd.writeUInt32LE(off, 16);

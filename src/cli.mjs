@@ -10,7 +10,7 @@ const HELP = `take-home-check ${VERSION}: scan a take-home repo for fake-intervi
 Reads files as text. Runs nothing, installs nothing, uploads nothing.
 
 Usage
-  npx take-home-check <folder | archive.zip | archive.tar.gz | https://github.com/owner/repo[/tree/branch]> [options]
+  take-home-check <folder | archive.zip | archive.tar.gz | https://github.com/owner/repo[/tree/branch]> [options]
 
 Options
   --json               machine-readable result on stdout

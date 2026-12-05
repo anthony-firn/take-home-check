@@ -11,7 +11,11 @@ const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 
 test("package.json: zero dependencies, no lifecycle scripts, a working bin, Apache-2.0", () => {
   for (const k of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "bundledDependencies"]) assert.equal(pkg[k], undefined, k);
-  for (const s of ["preinstall", "install", "postinstall", "prepare", "prepublish", "prepublishOnly", "prepack", "postpack"]) assert.equal(pkg.scripts[s], undefined, s);
+  // npx github:... installs from git, which runs install and prepare scripts (and builds a root binding.gyp): keep none.
+  assert.deepEqual(Object.keys(pkg.scripts).sort(), ["demo-svg", "readme-rules", "test"]);
+  for (const s of ["preinstall", "install", "postinstall", "preprepare", "prepare", "postprepare", "prepublish", "prepublishOnly", "prepack", "postpack", "dependencies"]) assert.equal(pkg.scripts[s], undefined, s);
+  assert.ok(!existsSync(join(ROOT, "binding.gyp")), "no binding.gyp: npm would run node-gyp rebuild on install");
+  assert.equal(pkg.gypfile, undefined);
   assert.equal(pkg.license, "Apache-2.0"); assert.match(readFileSync(join(ROOT, "LICENSE"), "utf8"), /Apache License\s+Version 2\.0/);
   const bin = join(ROOT, pkg.bin["take-home-check"]);
   assert.match(readFileSync(bin, "utf8"), /^#!\/usr\/bin\/env node\n/);
@@ -27,6 +31,14 @@ test("README rule table matches the rules (run npm run readme-rules after changi
   assert.ok(block, "README has the generated rules block");
   assert.equal(block[1], rulesTable());
   for (const r of RULES) assert.ok(block[1].includes(`\`${r.id}\``), r.id);
+});
+
+test("docs run a pinned release from git until the npm package is published", () => {
+  for (const f of ["README.md", "CONTRIBUTING.md", "CHANGELOG.md", "web/index.html", "src/cli.mjs", "scripts/demo-svg.mjs"]) {
+    const t = readFileSync(join(ROOT, f), "utf8");
+    assert.doesNotMatch(t, /npx (--yes )?take-home-check|npm (install|i) (-g )?take-home-check\b/, `${f}: no unpinned npm install`);
+    for (const m of t.matchAll(/npx (?:--yes )?github:anthony-firn\/take-home-check([^\s`<]*)/g)) assert.match(m[1], /^#v\d+\.\d+\.\d+$/, `${f}: pinned to a release tag`);
+  }
 });
 
 test("README, SECURITY, CHANGELOG and CONTRIBUTING exist; no personal data in the package", () => {

@@ -3,8 +3,10 @@
 **Check a recruiter's coding take-home for malware before you run it.** It reads the repo as text and flags the tricks fake-interview campaigns use: VS Code tasks that run when you open the folder, install scripts, "fonts" that are really JavaScript, payload URLs hidden in `.env`. It never runs anything.
 
 ```sh
-npx take-home-check ./the-take-home
+npx github:anthony-firn/take-home-check#v0.1.0 ./the-take-home
 ```
+
+The `#v0.1.0` pins a release tag, so you run a reviewed release rather than whatever is on `main` today. The npm package is not published yet.
 
 ![take-home-check flagging a VS Code task that runs on folder open, a font file that is really obfuscated JavaScript, and a base64-hidden payload URL](docs/demo.svg)
 
@@ -18,21 +20,28 @@ Since 2023, attackers linked to North Korea have posed as recruiters and sent de
 git clone https://github.com/<owner>/<assignment> the-take-home
 
 # 2. Check it. Don't open it in an editor or run npm install first.
-npx take-home-check ./the-take-home
+npx github:anthony-firn/take-home-check#v0.1.0 ./the-take-home
 ```
 
 Or skip the clone:
 
 ```sh
-npx take-home-check https://github.com/<owner>/<assignment>    # downloaded into memory; nothing written to disk
-npx take-home-check ./assignment.zip                            # .zip, .tar or .tar.gz, read without unpacking
+npx github:anthony-firn/take-home-check#v0.1.0 https://github.com/<owner>/<assignment>   # into memory; nothing written to disk
+npx github:anthony-firn/take-home-check#v0.1.0 ./assignment.zip                           # .zip, .tar or .tar.gz, read without unpacking
+```
+
+Without npx, clone the tool at the release tag and run it with Node 20 or later:
+
+```sh
+git clone --branch v0.1.0 https://github.com/anthony-firn/take-home-check
+node take-home-check/bin/take-home-check.mjs ./the-take-home
 ```
 
 Also: a [GitHub Action](#use-it-in-ci-github-action) for CI, and a [web page](#in-the-browser) that needs no install.
 
 Each finding names the file, the line, the reason it matters and a public report of the technique. Exit code 0 means nothing matched, 1 means it found something, 2 means a usage or scan error, and 3 means nothing was found but some files could not be read (the report lists them).
 
-> `npx` downloads and runs this package, so it follows its own rules. It has **zero dependencies and no install scripts**; `npm view take-home-check dependencies scripts` shows no dependencies and only the `test` and docs scripts. The scanner makes no network calls except the GitHub download you ask for.
+> `npx github:…` downloads this repository at that tag and runs it, so the tool follows its own rules. It has **zero dependencies and no install scripts** (`package.json` lists only the `test` and docs scripts, and a test keeps it that way), so installing it from git runs nothing of its own. The scanner makes no network calls except the GitHub download you ask for. npm package: not published yet.
 
 A clean result is not a guarantee. **Run any stranger's code only in a disposable VM or container** with no saved logins, SSH keys, browser profile or wallet. [Why, and what it can't see](#what-it-doesnt-do).
 
@@ -74,7 +83,7 @@ Each rule has a malicious test fixture that triggers it and a harmless "twin" th
 | `git-settings` | low | Git settings that can change what you receive | General hardening: filters and submodules fetch or run code on checkout ([git docs](https://git-scm.com/docs/gitattributes)) |
 <!-- rules:end -->
 
-`npx take-home-check --list-rules` prints the same list. Add `--json` to get each rule's full explanation and sources.
+`--list-rules` prints the same list. Add `--json` to get each rule's full explanation and sources.
 
 ## What it doesn't do
 
@@ -83,7 +92,7 @@ Each rule has a malicious test fixture that triggers it and a harmless "twin" th
 - **It is best at JavaScript and TypeScript projects.** Python, Go and other languages get the general checks: downloads piped to a shell, hidden URLs, IP addresses, wallet paths, compiled files, hidden Unicode.
 - **It can't tell your own `npm install` from a committed `node_modules`** in a folder scan, so it rates that one lower. Archive and GitHub scans know the folder was committed.
 - **It reads, it doesn't execute.** Payloads that are downloaded later, or assembled at run time from values it can't see, only show up through their loaders (eval, child processes, encoded URLs and so on).
-- **Anything it did not read is listed**: files over 1.5 MB, encrypted archive entries, archives inside the repo, and files past the file-count or memory limits. Any of those makes the verdict **Incomplete** and the exit code 3 (`--allow-incomplete` accepts it). A setup file over 1.5 MB (`package.json`, `.vscode`, git config) is a high finding of its own, and its start is still checked. Links and unsafe archive entries are reported as findings, and paths you `--exclude` are listed; neither counts as a gap.
+- **Anything it did not read is listed**: files over 1.5 MB, encrypted archive entries, archives inside the repo, and files past the file-count or memory limits. Any of those makes the verdict **Incomplete** and the exit code 3 (`--allow-incomplete` accepts it). A setup file over 1.5 MB (`package.json`, `.vscode`, git config) is a high finding of its own, and its start is still checked. Links and unsafe archive entries are reported as findings, and paths you `--exclude` and git's object store (`.git/objects` and the like, which runs nothing) are listed; none of these counts as a gap.
 
 ## If you already ran it
 
@@ -92,7 +101,7 @@ Disconnect the machine. From another device, change your passwords and sign out 
 ## How it works
 
 1. **Read, never run.** Files are opened as data: regular files only, without following links, and nothing is ever imported, evaluated or executed. Repo text is matched against patterns and parsed with a JSONC parser that does not recurse, so it has no depth limit and nesting cannot hide a task.
-2. **Folders, archives and GitHub take one path.** Each source becomes a list of entries, and one shared reader (`src/collect.mjs`) decides what to read and records what it skipped. Setup files (`package.json`, `.vscode`, dev container, `binding.gyp`, git config and hooks) are read first, so no flood of other files can crowd them out. Inside a `.git` folder only the config and hooks are read. Paths are compared without case, as macOS and Windows open them. Archives are parsed in memory, so an entry named `../../.bashrc` can't be written anywhere: it is reported and not read. A GitHub link is fetched as one tarball from `api.github.com` (redirected only to `codeload.github.com`) into memory. If `GITHUB_TOKEN` or `GH_TOKEN` is set, it is sent to `api.github.com` only.
+2. **Folders, archives and GitHub take one path.** Each source becomes a list of entries, and one shared reader (`src/collect.mjs`) decides what to read and records what it skipped. Setup files (`package.json`, `.vscode`, dev container, `binding.gyp`, git config and hooks) are read first, so no flood of other files can crowd them out. Inside a `.git` folder only the config and hooks are read (git's object store is listed, not read). A git folder stored under another name, such as a bare repository committed as `tools/vcs/{HEAD,config,objects,refs}`, gets the same reading, and a `.git` file's `gitdir:` is resolved (`lib/.git/../../x` is `x`) before it is checked. Paths are compared without case, as macOS and Windows open them. Archives are parsed in memory, so an entry named `../../.bashrc` can't be written anywhere: it is reported and not read. A GitHub link is fetched as one tarball from `api.github.com` (redirected only to `codeload.github.com`) into memory. If `GITHUB_TOKEN` or `GH_TOKEN` is set, it is sent to `api.github.com` only.
 3. **It follows what would run.** `npm run` chains are resolved to the real command. Files named by `package.json` scripts, `main` and `bin` are read, along with any committed `node_modules` code they load, up to three levels deep.
 4. **Limits are explicit.** 1.5 MB per text file, 20,000 project files (setup files don't count), 200 MB of text in all, 100 MB per download or archive, 300 MB unpacked, 100,000 archive entries, 4,096-character archive names and a 2-minute download timeout. The test suite runs every rule on hostile 1.5 MB inputs and fails any rule that takes over 200 ms, so a crafted file cannot stall the scan.
 5. **Output is safe to print.** File names and snippets are cleaned before printing. Terminal escape codes, bidi controls, zero-width characters and newlines are shown as `<U+XXXX>`, so a file name can't clear your screen or fake a clean result. `--json` output is escaped the same way. In the GitHub Action, workflow commands are switched off while the report prints.
@@ -121,12 +130,12 @@ jobs:
           #   test/fixtures
 ```
 
-Outputs: `findings` (count), `high` (count) and `report` (path to the full JSON report). Any other CI can run the CLI directly: `npx take-home-check . --fail-on high` (add `--json` for machine-readable output).
+Outputs: `findings` (count), `high` (count) and `report` (path to the full JSON report). Any other CI can run the CLI directly: `npx --yes github:anthony-firn/take-home-check#v0.1.0 . --fail-on high` (add `--json` for machine-readable output).
 
 ## Command line
 
 ```
-npx take-home-check <folder | archive.zip | archive.tar.gz | https://github.com/owner/repo[/tree/branch]> [options]
+take-home-check <folder | archive.zip | archive.tar.gz | https://github.com/owner/repo[/tree/branch]> [options]
 
   --json               machine-readable result on stdout
   --fail-on <level>    exit 1 when a finding is at least this severe: high, medium, low (default) or never
@@ -141,7 +150,7 @@ npx take-home-check <folder | archive.zip | archive.tar.gz | https://github.com/
 
 Exit codes: 0 nothing at or above `--fail-on`, 1 found something, 2 usage or scan error, 3 nothing found but the scan was incomplete.
 
-Node 20 or later. As a library:
+Node 20 or later. As a library (from git until the npm package is published: `npm install github:anthony-firn/take-home-check#v0.1.0`):
 
 ```js
 import { scan } from "take-home-check";

@@ -6,6 +6,18 @@ import { LIMITS, clean } from "../rules.mjs";
 
 export class ArchiveError extends Error {}
 const utf8 = (b) => Buffer.from(b).toString("utf8");
+// Zip names without the UTF-8 flag are in the DOS code page 437, as the zip format specifies (é is byte 0x82).
+const CP437 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0";
+const cp437 = (b) => { let s = ""; for (const c of b) s += c < 128 ? String.fromCharCode(c) : CP437[c - 128]; return s; };
+const zipName = (bytes, flags) => (flags & 0x800 ? utf8(bytes) : cp437(bytes));
+const nonAscii = (s) => /[^\x00-\x7f]/.test(s);
+// The ASCII characters of a name. In a name not marked UTF-8, an ASCII character right after a non-ASCII byte is left out
+// as well: in Shift-JIS, GBK or Big5 it is the second half of one character (表 is 0x95 0x5C).
+const asciiOf = (s, legacy) => {
+  let out = "";
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); if (c < 128 && !(legacy && i && s.charCodeAt(i - 1) >= 128 && c >= 0x40 && c <= 0x7e)) out += s[i]; }
+  return out;
+};
 const cstr = (b, at, len) => { const s = b.subarray(at, at + len); const z = s.indexOf(0); return utf8(z < 0 ? s : s.subarray(0, z)); };
 
 // Archive member names are untrusted. Returns { path } for a safe relative path, { unsafe } for one that is absolute,
@@ -110,7 +122,7 @@ export function zipEntries(buf, limits = LIMITS) {
     let csize = u32(buf, at + 20), usize = u32(buf, at + 24), local = u32(buf, at + 42);
     const nlen = u16(buf, at + 28), xlen = u16(buf, at + 30), clen = u16(buf, at + 32), attr = u32(buf, at + 38);
     const nameBuf = buf.subarray(at + 46, at + 46 + nlen);
-    const raw = flags & 0x800 ? utf8(nameBuf) : nameBuf.toString("latin1");
+    const raw = zipName(nameBuf, flags);
     const unicodeNames = []; // Info-ZIP Unicode Path fields (0x7075): some unzippers use this name instead
     const extras = (from, to, central) => {
       for (let x = from; x + 4 <= to; ) {
@@ -121,22 +133,31 @@ export function zipEntries(buf, limits = LIMITS) {
       }
     };
     extras(at + 46 + nlen, Math.min(buf.length, at + 46 + nlen + xlen), true);
+    const unicodeName = unicodeNames[0];
     at += 46 + nlen + xlen + clen;
     if (raw.endsWith("/")) continue;
     const name = safeName(raw);
     if (name.skip) continue;
     if (name.unsafe !== undefined) { list.push({ path: name.unsafe, type: "unsafe", raw: name.unsafe }); continue; }
     if (local + 30 > buf.length || u32(buf, local) !== 0x04034b50) { list.push({ path: name.path, type: "unreadable", size: usize, reason: "damaged entry, not read" }); continue; }
-    // Streaming unzippers use the name in the entry's own (local) header, others the directory's: they must agree.
-    const lnlen = u16(buf, local + 26), lxlen = u16(buf, local + 28);
+    // Streaming unzippers use the name in the entry's own (local) header, others the directory's, and Info-ZIP's unzip
+    // the Unicode Path field when the directory's name is not marked UTF-8. The file is scanned under that last name.
+    // Every name must agree with it, apart from how accented or CJK characters were encoded: their ASCII characters must
+    // match, and a name that is all ASCII must match exactly.
+    const lnlen = u16(buf, local + 26), lxlen = u16(buf, local + 28), lflags = u16(buf, local + 6);
     const localName = buf.subarray(local + 30, Math.min(buf.length, local + 30 + lnlen));
     extras(local + 30 + lnlen, Math.min(buf.length, local + 30 + lnlen + lxlen), false);
-    const other = !localName.equals(nameBuf) ? utf8(localName) : unicodeNames.find((u) => u !== raw);
+    const legacy = !(flags & 0x800), used = legacy && unicodeName !== undefined ? unicodeName : raw, pick = safeName(used);
+    const key = asciiOf(used, used === raw && legacy);
+    const names = [[raw, legacy], ...(localName.equals(nameBuf) ? [] : [[zipName(localName, lflags), !(lflags & 0x800)]]), ...unicodeNames.map((u) => [u, false])];
+    const odd = names.find(([o, l]) => o !== used && (!nonAscii(o) || !nonAscii(used) || asciiOf(o, l) !== key));
+    const other = pick.path === undefined ? used : odd && odd[0];
     if (other !== undefined) { const shown = `${name.path} (also named ${other.slice(0, 200)})`; list.push({ path: name.path, type: "unsafe", raw: shown }); continue; }
+    const path = pick.path;
     const dataAt = local + 30 + lnlen + lxlen;
     const data = buf.subarray(dataAt, Math.min(buf.length, dataAt + csize));
-    if (flags & 1) { list.push({ path: name.path, type: "unreadable", size: usize, reason: "encrypted, not read" }); continue; }
-    if (method !== 0 && method !== 8) { list.push({ path: name.path, type: "unreadable", size: usize, reason: `compression method ${method} is not supported, not read` }); continue; }
+    if (flags & 1) { list.push({ path, type: "unreadable", size: usize, reason: "encrypted, not read" }); continue; }
+    if (method !== 0 && method !== 8) { list.push({ path, type: "unreadable", size: usize, reason: `compression method ${method} is not supported, not read` }); continue; }
     const body = () => {
       if (usize > limits.maxTextBytes) throw new ArchiveError("too large");
       charge(usize);
@@ -145,9 +166,9 @@ export function zipEntries(buf, limits = LIMITS) {
       return out;
     };
     const isLink = made === 3 && ((attr >>> 16) & 0o170000) === 0o120000;
-    if (isLink) { let target = ""; try { target = utf8(body()).slice(0, 1024); } catch { /* unreadable target */ } list.push({ path: name.path, type: "symlink", target }); continue; }
+    if (isLink) { let target = ""; try { target = utf8(body()).slice(0, 1024); } catch { /* unreadable target */ } list.push({ path, type: "symlink", target }); continue; }
     list.push({
-      path: name.path, type: "file", size: usize,
+      path, type: "file", size: usize,
       // The first bytes only: inflate at most 1 KB of input, which cannot expand past ~1 MB.
       head: (n) => method === 0 ? data.subarray(0, n) : inflateRawSync(data.subarray(0, 1024), { finishFlush: Z.Z_SYNC_FLUSH, maxOutputLength: 2_000_000 }).subarray(0, n),
       text: () => utf8(body()),

@@ -9,7 +9,7 @@ Thanks for helping developers check take-homes before they run them.
   1. a public source (a security vendor report, an advisory or a write-up of a real repo), added to `SOURCES` in `src/rules.mjs` and cited in the rule's `docs`, or "general hardening" if there is no report yet;
   2. a folder `test/fixtures/rules/<rule-id>/bad/` that trips the rule, and `good/` with the closest harmless code, which must produce no findings at all;
   3. a row in the README table: add an example to `scripts/readme-rules.mjs` and run `npm run readme-rules`.
-- **No dependencies.** The package has none, and it should stay that way: people run it with `npx` on machines they are trying to protect.
+- **No dependencies.** The package has none, and it should stay that way: people run it with `npx github:…` or straight from a clone on machines they are trying to protect. Installing it from git must run nothing: no `prepare` or other install scripts and no `binding.gyp` (a test checks).
 - **Linear time.** Patterns run on hostile input. Avoid nested quantifiers, unbounded lazy gaps and rescanning the rest of a line in a loop; the test suite runs every rule on hostile 1.5 MB inputs and fails any rule slower than 200 ms. Add your rule's worst input to that test.
 
 ## Running the tests

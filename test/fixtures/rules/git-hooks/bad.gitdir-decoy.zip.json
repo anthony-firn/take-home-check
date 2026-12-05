@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "name": "assignment/README.md",
+      "text": "# Assignment\n"
+    },
+    {
+      "name": "assignment/.git",
+      "text": "gitdir: lib/.git/../../tools/vcs\n"
+    },
+    {
+      "name": "assignment/lib/.git/HEAD",
+      "text": "ref: refs/heads/main\n"
+    },
+    {
+      "name": "assignment/tools/vcs/HEAD",
+      "text": "ref: refs/heads/main\n"
+    },
+    {
+      "name": "assignment/tools/vcs/config",
+      "text": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = ../..\n\tfsmonitor = \"echo fixture\"\n"
+    }
+  ]
+}

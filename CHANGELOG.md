@@ -4,7 +4,7 @@
 
 First standalone release. The rules started as the Take-home check page on evolvetech.dev.
 
-- Command line: `npx take-home-check <folder | .zip | .tar.gz | GitHub link>`, with `--json`, `--fail-on`, `--brief`, `--exclude` and `--list-rules`. Exit codes 0, 1 and 2.
+- Command line: `take-home-check <folder | .zip | .tar.gz | GitHub link>`, with `--json`, `--fail-on`, `--brief`, `--exclude` and `--list-rules`. Exit codes 0, 1 and 2. Run it with `npx github:anthony-firn/take-home-check#v0.1.0` or from a clone of the tag; the npm package is not published yet.
 - GitHub links are downloaded as a single tarball into memory. Nothing is written to disk, and a token is sent only to `api.github.com`.
 - Archives (.zip, .tar, .tar.gz) are read in memory. Unsafe entry names are reported and never read. Unpacked size, entry count and download size are capped.
 - GitHub Action (`node24`): annotations, a job summary, no comments, fails on high findings by default.
@@ -15,3 +15,5 @@ First standalone release. The rules started as the Take-home check page on evolv
 - Paths are matched without case, as macOS and Windows open them. `.code-workspace` files are read like `.vscode`.
 - `.git` folders in an archive or folder: config keys that run programs (`core.fsmonitor`, `core.sshCommand`, filters and more) and hooks other than the samples are flagged. `binding.gyp` counts as an install script.
 - Every rule finishes within 200 ms on hostile 1.5 MB inputs; the test suite enforces it.
+- Git folders outside `.git` are read like `.git`: a bare repository committed as ordinary files (HEAD, config, objects, refs), and the folder a `.git` or `commondir` file points to, whose `gitdir:` is resolved before it is checked. A link named `.git` is high.
+- Zip names without the UTF-8 flag are decoded as code page 437, and an Info-ZIP Unicode name that differs only in how accented or CJK characters are encoded is accepted (the file is read under it). Empty git config values, which reset a setting, are not flagged, and keys people often set themselves say so.

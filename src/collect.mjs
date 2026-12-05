@@ -1,6 +1,6 @@
 // Shared reader: turns a list of entries (a folder walk, an archive, or the files a browser page was given) into the
 // scanner's input, plus an honest account of what was and was not read. No I/O of its own; safe to load in a browser.
-import { LIMITS, coverageOf, disguisedAsset, isArchivePath, isGitControl, isGitDir, isSetupPath, isTextPath, isVendor, nodeModulesDirs, scriptedVendorDirs, vendorCandidates } from "./rules.mjs";
+import { LIMITS, coverageOf, disguisedAsset, gitFolders, inGitFolder, isArchivePath, isGitControl, isGitDir, isSetupPath, isTextPath, isVendor, nodeModulesDirs, scriptedVendorDirs, vendorCandidates } from "./rules.mjs";
 
 const kb = (n) => Math.round(n / 1000);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -16,7 +16,8 @@ const gitRoot = (p) => { const parts = p.split("/"); return parts.slice(0, parts
  * opts: { mode: "folder" | "archive", committed: true when node_modules came with the repo (archive), maxFiles, exclude: [prefix] }
  * Every entry is counted (up to LIMITS.maxListed), so the total is the real one. Setup files (package.json, .vscode,
  * git config and hooks, ...) are read first and do not count against maxFiles. Inside a .git folder only config files and
- * hooks are read; the object store is listed as not read.
+ * hooks are read; the object store is listed as not read. A git folder committed under another name (gitFolders) has its
+ * config and hooks read first as well.
  * Returns { files, skipped, truncated, total, read, coverage } where files is what scanFiles() takes.
  */
 export async function collect(entries, { mode = "folder", committed = mode !== "folder", maxFiles = LIMITS.maxFolderFiles, exclude = [] } = {}) {
@@ -37,10 +38,12 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
     }
     project.push({ e, setup: isSetupPath(p) });
   }
+  const gitDirs = gitFolders(project.map((x) => x.e.path));
+  for (const x of project) if (inGitFolder(x.e.path, gitDirs)) { x.setup = true; x.gitmeta = true; }
   // Pass 2: read setup files first, then the rest up to maxFiles and the total text budget.
   project.sort((a, b) => b.setup - a.setup); // stable: name order within each group
   let counted = 0, overCap = 0, overBudget = 0, textBytes = 0;
-  for (const { e, setup } of project) {
+  for (const { e, setup, gitmeta } of project) {
     const p = e.path;
     if (!setup && counted >= maxFiles) { overCap++; continue; }
     counted++;
@@ -53,9 +56,9 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
     let head;
     try { head = Array.from(await e.head(LIMITS.headBytes)); } catch { skipped.push({ path: p, reason: "could not be read" }); continue; }
     const disguised = disguisedAsset(p, head);
-    const mark = disguised ? { disguised } : {};
+    const mark = disguised ? { disguised } : gitmeta ? { gitmeta } : {};
     if (isArchivePath(p) && !disguised) { files.push({ path: p, size: e.size, head }); skipped.push({ path: p, reason: "archive inside the repo, not opened" }); continue; }
-    if (!isTextPath(p) && !disguised) { files.push({ path: p, size: e.size, head }); read++; continue; }
+    if (!isTextPath(p) && !disguised && !gitmeta) { files.push({ path: p, size: e.size, head }); read++; continue; }
     const big = e.size > LIMITS.maxTextBytes;
     if (big && !setup) {
       skipped.push({ path: p, reason: `too large to read (${kb(e.size)} KB, limit ${kb(LIMITS.maxTextBytes)} KB)` });

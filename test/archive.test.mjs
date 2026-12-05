@@ -120,6 +120,26 @@ test("zip: an entry whose two name records disagree, or a very long name, is uns
   assert.ok(long.unsafe && long.unsafe.length < 300 && /a name of 5002 characters/.test(long.unsafe));
 });
 
+test("zip: accented and CJK names from Info-ZIP or WinZip are read under their Unicode name, not flagged", async () => {
+  const cp437 = Buffer.from([0x72, 0x82, 0x73, 0x75, 0x6d, 0x82, 0x2e, 0x6a, 0x73]); // résumé.js in code page 437
+  const sjis = Buffer.from([0x93, 0xfa, 0x96, 0x7b, 0x2f, 0x95, 0x5c, 0x2e, 0x6d, 0x64]); // 日本/表.md in Shift-JIS (0x7b and 0x5c are second bytes)
+  const utf8Bytes = Buffer.from("p/文書.md"); // Info-ZIP on Linux: UTF-8 bytes without the flag, plus a 0x7075 field
+  const buf = zip([{ name: "p/README.md", text: "# hi" },
+    { nameBytes: Buffer.concat([Buffer.from("p/"), cp437]), unicodePath: "p/résumé.js", text: "eval(x)" },
+    { nameBytes: Buffer.concat([Buffer.from("p/"), sjis]), unicodePath: "p/日本/表.md", text: "notes" },
+    { nameBytes: utf8Bytes, unicodePath: "p/文書.md", text: "notes" },
+    { nameBytes: Buffer.from("p/caf\x82.txt", "latin1"), text: "notes" }]); // no Unicode field: decoded as code page 437
+  const got = await collect(archiveEntries(buf).entries, { mode: "archive" });
+  assert.deepEqual(got.files.map((f) => f.path), ["README.md", "résumé.js", "日本/表.md", "文書.md", "café.txt"]);
+  assert.deepEqual(scanFiles(got.files).map((f) => `${f.ruleId} ${f.path}`), ["eval-dynamic résumé.js"]);
+  // A Unicode name that changes the ASCII part, or a pure-ASCII name with something added, is still a disguise.
+  for (const [nameBytes, unicodePath] of [[Buffer.from("p/notes.txt"), "p/tailwind.config.js"], [Buffer.from("p/notes.txt"), "p/notes.txté"],
+    [Buffer.concat([Buffer.from("p/"), cp437]), "p/résumé.ts"], [Buffer.concat([Buffer.from("p/"), cp437]), "p/../résumé.js"]]) {
+    const one = await collect(archiveEntries(zip([{ name: "p/a.md", text: "1" }, { nameBytes, unicodePath, text: "1" }])).entries, { mode: "archive" });
+    assert.deepEqual(scanFiles(one.files).map((f) => f.ruleId), ["archive-path-escape"], unicodePath);
+  }
+});
+
 test("tar: hard links are called hard links", async () => {
   const got = await collect(archiveEntries(tar([{ name: "p/a.js", text: "1" }, { name: "p/b.js", type: "1", linkname: "p/a.js" }])).entries, { mode: "archive" });
   assert.equal(scanFiles(got.files).find((f) => f.ruleId === "symlink").detail, "hard link in the archive, not followed or read");
