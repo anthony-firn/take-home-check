@@ -47,3 +47,10 @@ export function failsAt(result, level) {
   if (level === "never") return false;
   return result.findings.some((f) => SEV_ORDER[f.severity] <= SEV_ORDER[level]);
 }
+
+// Exit code for the command line and the Action: 1 a finding at or above failOn; 3 none, but some files were not read
+// (unless allowIncomplete); 0 otherwise. 2 (usage or scan error) is decided by the caller.
+export function exitCode(result, { failOn = "low", allowIncomplete = false } = {}) {
+  if (failsAt(result, failOn)) return 1;
+  return result.coverage.incomplete && !allowIncomplete ? 3 : 0;
+}

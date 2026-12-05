@@ -19,7 +19,6 @@ export const SOURCES = [
   { id: "sekoia", title: "Sekoia TDR, From Contagious to ClickFake Interview: Lazarus leveraging the ClickFix tactic (31 Mar 2025)", url: "https://www.sekoia.com/blog/clickfake-interview-campaign-by-lazarus" },
   { id: "rl", title: "ReversingLabs, Fake recruiter coding tests target devs with malicious Python packages (10 Sep 2024)", url: "https://www.reversinglabs.com/blog/fake-recruiter-coding-tests-target-devs-with-malicious-python-packages" },
   { id: "osm-hooks", title: "OpenSourceMalware, Lazarus Group using git hooks to hide malware (6 May 2026)", url: "https://opensourcemalware.com/blog/lazarus-group-uses-git-hooks-to-hide-malware" },
-  { id: "jamf", title: "Jamf Threat Labs, Contagious Interview: trojanized macOS installers (3 Sep 2026)", url: "https://www.jamf.com/blog/contagious-interview-trojanized-macos-installers/" },
 ];
 const SRC = Object.fromEntries(SOURCES.map((s) => [s.id, s]));
 const cite = (id, title) => ({ title, url: SRC[id].url });
@@ -37,6 +36,9 @@ export const LIMITS = {
   maxFolderFiles: 20_000, maxVendorListed: 200_000, maxVendorFiles: 40, maxSvgs: 5,
   maxDownloadBytes: 100_000_000,  // command line GitHub path: largest archive downloaded (into memory, never to disk)
   maxUnpackedBytes: 300_000_000,  // largest archive content unpacked in memory
+  maxTotalTextBytes: 200_000_000, // all text read in one scan (keeps memory bounded on a folder of large files)
+  maxListed: 500_000,             // entries counted in one scan; past this the scan stops and says so
+  maxNameLength: 4096,            // longer archive entry names are treated as unsafe
   maxArchiveEntries: 100_000,
   downloadTimeoutMs: 120_000,
 };
@@ -49,8 +51,15 @@ export const limitText = {
 
 export const SEV_ORDER = { high: 0, medium: 1, low: 2 };
 const LIFECYCLE = ["preinstall", "install", "postinstall", "prepare", "prepublish", "preprepare", "postprepare"];
-// Well-known setup commands that carry no repo-chosen code of their own.
-const BENIGN_SCRIPT = /^(husky( install)?( \.husky)?|simple-git-hooks|lefthook install|patch-package|tsc( -b| --build)?|tsc -b && vite build|vite build|next build|node-gyp rebuild|prisma generate|ngcc|is-ci \|\| husky)$/;
+// Build commands whose only repo code is the project's config files, which are scanned anyway.
+const BENIGN_SCRIPT = /^(tsc( -b| --build)?|tsc -b && vite build|vite build|next build|ngcc)$/;
+// Well-known setup commands that run code the repo supplies elsewhere: reported low, with where to look.
+const INDIRECT_SCRIPT = [
+  [/^(husky( install)?( \.husky)?|is-ci \|\| husky|simple-git-hooks|lefthook install)$/, "installs git hooks from the repo, which run when you commit; read them first"],
+  [/^prisma generate$/, "runs the generator commands named in schema.prisma"],
+  [/^patch-package$/, "applies the repo's patches to installed packages"],
+  [/^node-gyp rebuild$/, "compiles binding.gyp, which can run shell commands"],
+];
 const RUN_SCRIPT = /^(?:npm|pnpm|yarn|bun)(?:\s+run(?:-script)?)?\s+([\w:.-]+)\s*$/;
 // What a script really runs: follow "npm run X" one or two levels so an allowlisted wrapper cannot hide the command.
 function resolveScript(scripts, cmd, depth = 0) {
@@ -85,22 +94,33 @@ const LFS_POINTER = "version https://git-lfs.github.com/spec/";
 
 const base = (p) => p.slice(p.lastIndexOf("/") + 1);
 const ext = (p) => { const b = base(p); const i = b.lastIndexOf("."); return i < 0 ? b.toLowerCase().replace(/^\./, "") : b.slice(i + 1).toLowerCase(); };
-const inDir = (p, d) => p === d || p.startsWith(d + "/") || p.includes("/" + d + "/");
+// Path tests ignore case: macOS and Windows open .VSCode/Tasks.json and Package.json as .vscode/tasks.json and package.json.
+const inDir = (p, d) => { p = p.toLowerCase(); return p === d || p.startsWith(d + "/") || p.includes("/" + d + "/"); };
 const JS_EXT = new Set(["js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx"]);
-export const isVendor = (p) => inDir(p, "node_modules") || inDir(p, ".git");
+export const isVendor = (p) => inDir(p, "node_modules");
 export const isGitDir = (p) => inDir(p, ".git");
+// Files inside a .git folder that make git run commands: config files and hooks (and a .git file that points elsewhere).
+export function isGitControl(p) {
+  const parts = p.toLowerCase().split("/"), at = parts.indexOf(".git"), n = parts.length;
+  if (at < 0) return false;
+  return at === n - 1 || parts[n - 1] === "config" || parts[n - 1] === "config.worktree" || (parts[n - 2] === "hooks" && at < n - 2);
+}
+const ARCHIVE_EXT = new Set(["zip", "tar", "tgz", "gz", "7z", "rar", "xz", "bz2", "tbz2", "txz", "zst"]);
+export const isArchivePath = (p) => ARCHIVE_EXT.has(ext(p));
 
 export function classify(path) {
-  const b = base(path), e = ext(path);
+  const p = path.toLowerCase(), b = base(p), e = ext(p);
+  if (isGitControl(p)) return "gitmeta";
   if (b === "package.json") return "pkg";
   if (/^(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock)$/.test(b)) return "lock";
   if (/^\.(npm|yarn)rc(\.ya?ml)?$/.test(b)) return "rc";
   if (/^\.env(\.[\w.-]+)?$|^[\w.-]*\.env$/.test(b)) return "env";
-  if (inDir(path, ".githooks") || inDir(path, ".husky") || inDir(path, ".git-hooks")) return "shell"; // hook scripts, often without an extension
+  if (inDir(p, ".githooks") || inDir(p, ".husky") || inDir(p, ".git-hooks")) return "shell"; // hook scripts, often without an extension
+  if (e === "gyp" || e === "gypi") return "gyp"; // node-gyp build files: npm builds a root binding.gyp on install
   if (/\.config\.[cm]?[jt]s$/.test(b) || /^\.?(eslint|babel|postcss|prettier|stylelint|mocha|lintstaged|commitlint)rc(\.[cm]?js)?$/.test(b)) return "config";
-  if (inDir(path, ".vscode")) return "vscode";
-  if (inDir(path, ".devcontainer") || b === ".devcontainer.json") return "devcontainer";
-  if (path.startsWith(".github/") || path.includes("/.github/")) return "ci";
+  if (inDir(p, ".vscode") || e === "code-workspace") return "vscode";
+  if (inDir(p, ".devcontainer") || b === ".devcontainer.json") return "devcontainer";
+  if (p.startsWith(".github/") || p.includes("/.github/")) return "ci";
   if (JS_EXT.has(e)) return "script";
   if (["sh", "bash", "zsh", "bat", "cmd", "ps1", "py", "rb"].includes(e)) return "shell";
   if (["md", "txt"].includes(e)) return "doc";
@@ -108,6 +128,9 @@ export function classify(path) {
 }
 const isCodeKind = (k) => k === "script" || k === "config" || k === "shell";
 export const isTextPath = (p) => TEXT_EXT.has(ext(p)) || classify(p) !== "other";
+// Files that npm, VS Code, git or a dev container act on by themselves. They are read first and regardless of the file cap.
+const SETUP_KINDS = new Set(["pkg", "vscode", "devcontainer", "rc", "config", "gyp", "gitmeta"]);
+export const isSetupPath = (p) => SETUP_KINDS.has(classify(p)) || /(^|\/)\.(githooks|husky|git-hooks)\/|(^|\/)\.git(attributes|modules)$/.test(p.toLowerCase());
 
 // True when the first bytes of a file named like an image or font are plain text rather than that format.
 export function disguisedAsset(path, head) {
@@ -216,13 +239,15 @@ const parseJson = (t) => { try { return JSON.parse(t); } catch { const r = parse
 // JSON.parse can still hold line numbers: reuse the JSONC parse for those, falling back to plain values.
 const parseWithLines = (t) => { const r = parseJsonc(t); if (r) return r; try { return { value: JSON.parse(t), lines: new WeakMap() }; } catch { return null; } };
 // Last-resort text for pattern matching when a JSON-like file will not parse: string escapes decoded, comments kept.
-// Block comments removed (newlines kept so line numbers hold); linear, unlike a lazy regex on an unclosed "/*".
+// Block comments removed (their newlines kept so line numbers hold); linear, unlike a lazy regex on an unclosed "/*".
 function stripBlockComments(t) {
-  let out = "", at = 0;
+  let out = "", at = 0, nl = -2; // nl: the next newline at or after the current comment (found once, reused)
   for (;;) {
     const a = t.indexOf("/*", at); if (a < 0) return out + t.slice(at);
     const b = t.indexOf("*/", a + 2); if (b < 0) return out + t.slice(at);
-    out += t.slice(at, a) + t.slice(a, b + 2).replace(/[^\n]/g, " "); at = b + 2;
+    if (nl !== -1 && nl < a) nl = t.indexOf("\n", a);
+    let lines = 0; while (nl !== -1 && nl < b) { lines++; nl = t.indexOf("\n", nl + 1); }
+    out += t.slice(at, a) + " " + "\n".repeat(lines); at = b + 2;
   }
 }
 const decodeEscapes = (t) => t.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\\//g, "/");
@@ -232,7 +257,7 @@ const lineIn = (file, parsed, obj, key) => (parsed && parsed.lines.get(obj) && p
 // A downloader followed within 400 characters by a pipe or && into a shell or interpreter, or an encoded PowerShell command.
 // Two regexes walked forward together: one regex with a 400-character lazy gap retried from every "curl" is slow on hostile lines.
 const FETCHER = /\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b/gi;
-const RUNNER = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da)?sh|node|python3?|perl|ruby|iex|Invoke-Expression)\b|(?:&&|;)\s*(?:(?:ba|z)?sh|node|python3?|chmod|\.\/)|\|\s*cmd\b/gi;
+const RUNNER = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da)?sh|node|python3?|perl|ruby|iex|Invoke-Expression)\b|(?:&&|;)\s*(?:(?:(?:ba|z)?sh|node|python3?|chmod|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32|msiexec|start|nohup)\b|\.\/)|\|\s*cmd\b/gi;
 const ENCODED_PS = /-(?:enc|EncodedCommand)\s+[A-Za-z0-9+\/=]{20,}|\biex\s*\(\s*(?:iwr|irm|\(?New-Object)/i;
 function downloadThenRun(line) {
   FETCHER.lastIndex = 0; let r = null, f;
@@ -253,18 +278,53 @@ const SUSPECT_HOSTS = /(?:https?:\/\/|['"`])([a-z0-9.-]{0,100}(?:vercel\.app|wor
 // keychain and Solana key paths in Socket's write-up. A take-home project has no reason to name any of them.
 const WALLET_IDS = ["fhbohimaelbohpjbbldcngcnapndodjp", "aeachknmefphepccionboohckonoeemg", "hnfanknocfeofbddgcijnmhnfnkdnaad", "hifafgmccdpekplomjjkcfgodnhcellj",
   "nkbihfbeogaeaoehlefnkodbefgpgknn", "ejbalbakoplchlghecdalmeeeajnimhm", "bfnaelmomeimhlpmgjnjophhpkkoljpa", "fnjhmkhhmkbjkkabndcnnogagogbneec", "ibnejdfjmmkpcnlpebklmnkoeoihofec"];
-const STEALER = new RegExp(`\\b(?:${WALLET_IDS.join("|")})\\b|[\\/\\\\]Login Data\\b|Firefox[^\\n]{0,200}?logins\\.json|\\.config[\\/\\\\]{1,2}solana[\\/\\\\]{1,2}id\\.json|Keychains[\\/\\\\]{1,2}login\\.keychain`);
+const STEALER_RE = new RegExp(`\\b(?:${WALLET_IDS.join("|")})\\b|[\\/\\\\]Login Data\\b|logins\\.json|\\.config[\\/\\\\]{1,2}solana[\\/\\\\]{1,2}id\\.json|Keychains[\\/\\\\]{1,2}login\\.keychain`, "g");
+// logins.json counts only with "Firefox" in the 200 characters before it (a lazy regex gap would retry from every "Firefox").
+function stealer(line) {
+  STEALER_RE.lastIndex = 0;
+  for (let m; (m = STEALER_RE.exec(line)); ) {
+    if (m[0] !== "logins.json") return m;
+    const from = Math.max(0, m.index - 207), f = line.slice(from, m.index).lastIndexOf("Firefox");
+    if (f >= 0) return { index: from + f, 0: line.slice(from + f, m.index + 11) };
+  }
+  return null;
+}
 const WEB_STORE = /chrome\.google\.com\/webstore|chromewebstore\.google\.com|microsoftedge\.microsoft\.com\/addons/;
 
-// Top-level keys of a JSON/JSONC file that match `key`, with escapes decoded (falls back to text matching if it will not parse).
-function topKeys(file, key, make) {
+// Top-level keys of a JSON/JSONC file (or of its `under` object) that match `key`, with escapes decoded (falls back to
+// text matching if it will not parse).
+function topKeys(file, key, make, under) {
   const parsed = parseWithLines(file.text);
-  if (parsed && parsed.value && typeof parsed.value === "object" && !Array.isArray(parsed.value)) {
-    return Object.keys(parsed.value).filter((k) => key.test(k)).slice(0, LIMITS.maxPerRuleFile)
-      .map((k) => { const line = lineIn(file, parsed, parsed.value, k); return { line, snippet: snippetOf(file.lines[line - 1] || "", 0), ...(make ? make(k) : {}) }; });
+  const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+  if (parsed && isObj(parsed.value)) {
+    const obj = under ? parsed.value[under] : parsed.value;
+    if (!isObj(obj)) return [];
+    return Object.keys(obj).filter((k) => key.test(k)).slice(0, LIMITS.maxPerRuleFile)
+      .map((k) => { const line = lineIn(file, parsed, obj, k); return { line, snippet: snippetOf(file.lines[line - 1] || "", 0), ...(make ? make(k) : {}) }; });
   }
   const dec = { ...file, lines: fallbackLines(file.text) };
   return lineScan(dec, new RegExp('"(' + key.source.replace(/^\^|\$$/g, "") + ')"\\s*:'), make ? (m) => make(m[1]) : undefined);
+}
+
+// git config keys that name a program git runs: on status (fsmonitor), on fetch or push (sshCommand), when it pages, edits,
+// asks for a password, filters or diffs a file, or reads another config file. A fresh clone writes none of them.
+const GIT_RUNS = /^(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy)|sequence\.editor|diff\.external|credential\.helper|gpg\.(\w+\.)?program|include\.path|includeif\..+\.path|filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.driver|alias\..+)$/;
+function gitConfigHits(file) {
+  const out = []; let section = "";
+  for (let i = 0; i < file.lines.length && out.length < LIMITS.maxPerRuleFile; i++) {
+    let l = file.lines[i];
+    const h = /^\s*\[\s*([A-Za-z0-9.-]{1,100})(?:\s+"((?:[^"\\\n]|\\.){0,200})")?\s*\]/.exec(l);
+    if (h) { section = h[1].toLowerCase() + (h[2] !== undefined ? "." + h[2].toLowerCase() : ""); l = l.slice(h[0].length); }
+    const m = /^\s*([A-Za-z][A-Za-z0-9-]{0,100})\s*(?:=\s*(.*))?$/.exec(l);
+    if (!m || !section) continue;
+    const key = `${section}.${m[1].toLowerCase()}`, value = (m[2] || "").trim();
+    if (!GIT_RUNS.test(key)) continue;
+    if (key === "core.fsmonitor" && /^(true|false|yes|no|on|off|1|0|)$/i.test(value)) continue; // git's built-in daemon
+    if (section === "filter.lfs" && /^git-lfs /.test(value)) continue; // written by git lfs install --local
+    if (key.startsWith("alias.") && !value.startsWith("!")) continue; // runs a git command, not a program
+    out.push({ line: i + 1, snippet: snippetOf(file.lines[i], 0), detail: `git runs a program from ${key}`, ...(key.startsWith("alias.") ? { severity: "medium" } : {}) });
+  }
+  return out;
 }
 
 // Public IPv4 addresses only: loopback, private, link-local, carrier-grade NAT, documentation and reserved ranges are fine.
@@ -291,24 +351,31 @@ function decodeUrl(s) {
 export const RULES = [
   {
     id: "lifecycle-script", severity: "medium", title: "Install-time script",
-    why: "npm runs these scripts automatically during npm install, before you have run anything yourself. Real projects use them (for example to build native code), but they are a common way for a fake take-home to run its payload; Socket documents a postinstall script that fetched code from a remote server and ran it with eval. If a script just runs npm run something, the check follows it to the command that really runs.",
+    why: "npm runs these scripts automatically during npm install, before you have run anything yourself. Real projects use them (for example to build native code), but they are a common way for a fake take-home to run its payload; Socket documents a postinstall script that fetched code from a remote server and ran it with eval. If a script just runs npm run something, the check follows it to the command that really runs. A binding.gyp file is an install script too: npm compiles it on install, and gyp runs any <!(...) in it as a shell command.",
     docs: [{ title: "npm scripts", url: "https://docs.npmjs.com/cli/v10/using-npm/scripts" }, cite("socket", "Socket research")],
     check(file) {
+      if (file.kind === "gyp") {
+        // npm runs node-gyp rebuild on install when a package has a binding.gyp and no install script; gyp runs <!(...) as shell.
+        const cmd = lineScan(file, /<!@?\(/, () => ({ severity: "high", detail: "gyp runs <!(...) as a shell command when it builds" }));
+        if (cmd.length) return cmd;
+        return base(file.lpath) === "binding.gyp" ? [{ line: 0, snippet: clean(file.path), detail: "npm builds this on install (node-gyp rebuild) when package.json has no install script" }] : [];
+      }
       if (file.kind !== "pkg") return [];
       const parsed = parseWithLines(file.text); const pkg = parsed && parsed.value; const out = [];
       if (!pkg || typeof pkg.scripts !== "object" || !pkg.scripts) return out;
       for (const [name, raw] of Object.entries(pkg.scripts)) {
         if (typeof raw !== "string") continue;
-        const { cmd, chain } = resolveScript(pkg.scripts, raw);
-        if (BENIGN_SCRIPT.test(cmd)) continue;
         const life = LIFECYCLE.includes(name);
         const hook = /^(pre|post)(dev|start|build|serve|test)$/.test(name);
         if (!life && !hook) continue;
-        const bad = FETCH_CMD.test(cmd) || SHELL_CALL.test(cmd);
+        const { cmd, chain } = resolveScript(pkg.scripts, raw);
+        if (BENIGN_SCRIPT.test(cmd)) continue;
+        const indirect = INDIRECT_SCRIPT.find(([re]) => re.test(cmd));
+        const bad = !indirect && (FETCH_CMD.test(cmd) || SHELL_CALL.test(cmd));
         const via = chain.length ? ` (through npm run ${chain.join(" > ")}, which runs ${JSON.stringify(clean(cmd).slice(0, 80))})` : "";
         out.push({ line: lineIn(file, parsed, pkg.scripts, name), snippet: clean(`"${name}": ${JSON.stringify(raw)}`).slice(0, LIMITS.snippet),
-          severity: bad ? "high" : life ? "medium" : "low",
-          detail: (bad ? `${name} downloads or decodes something, or starts a shell` : life ? `${name} runs when you install` : `${name} runs before or after npm run ${name.replace(/^(pre|post)/, "")}`) + via });
+          severity: bad ? "high" : indirect ? "low" : life ? "medium" : "low",
+          detail: (bad ? `${name} downloads or decodes something, or starts a shell` : indirect ? `${name} ${indirect[1]}` : life ? `${name} runs when you install` : `${name} runs before or after npm run ${name.replace(/^(pre|post)/, "")}`) + via });
       }
       return out;
     },
@@ -318,7 +385,7 @@ export const RULES = [
     why: "A task with runOn folderOpen starts a command as soon as you open the folder in VS Code (or Cursor and other VS Code-based editors) and click Trust. NTT, SEAL and OpenSourceMalware document fake-interview repos doing exactly this, often with a task named like a linter; a normal project has no reason to. The .vscode folder is hidden in many file browsers. Recent VS Code versions ask before running automatic tasks (the task.allowAutomaticTasks setting); do not count on that.",
     docs: [{ title: "VS Code Workspace Trust", url: "https://code.visualstudio.com/docs/editor/workspace-trust" }, { title: "VS Code tasks", url: "https://code.visualstudio.com/docs/editor/tasks" }, cite("ntt", "NTT: StoatWaffle"), cite("seal", "SEAL report"), cite("osm-font", "OpenSourceMalware report"), cite("ms", "Microsoft advisory")],
     check(file) {
-      if (file.kind !== "vscode" || !/tasks\.json$/.test(file.path)) return [];
+      if (file.kind !== "vscode" || !/(tasks\.json|\.code-workspace)$/.test(file.lpath)) return [];
       const parsed = parseWithLines(file.text); const out = [];
       const add = (line, detail, severity) => { if (!out.some((h) => h.line === line)) out.push({ line, snippet: snippetOf(file.lines[line - 1] || "", 0), ...(detail ? { detail } : {}), ...(severity ? { severity } : {}) }); };
       if (parsed) {
@@ -352,9 +419,10 @@ export const RULES = [
     why: "Settings can swap the shell or terminal profile for a program of the repo's choosing, so the next terminal you open runs it. Look at what the profile points to.",
     docs: [{ title: "Workspace Trust", url: "https://code.visualstudio.com/docs/editor/workspace-trust" }],
     check(file) {
-      if (file.kind !== "vscode" || !/settings\.json$/.test(file.path)) return [];
+      const workspace = /\.code-workspace$/.test(file.lpath);
+      if (file.kind !== "vscode" || (!workspace && !/settings\.json$/.test(file.lpath))) return [];
       const key = /^(terminal\.integrated\.(profiles|automationProfile|shell|defaultProfile)[^"]*|npm\.[a-zA-Z]+|git\.path|python\.defaultInterpreterPath)$/;
-      return topKeys(file, key);
+      return topKeys(file, key, undefined, workspace ? "settings" : undefined);
     },
   },
   {
@@ -389,7 +457,7 @@ export const RULES = [
   {
     id: "base64-decode", severity: "medium", title: "Decodes hidden text",
     why: "atob and Buffer.from(…, 'base64') turn encoded text back into readable code or URLs. Combined with eval, a child process or a network call it is how loaders hide what they do. It is also common in harmless code, so read what happens to the result.",
-    docs: [cite("elastic", "Elastic research")],
+    docs: [{ title: "MDN: atob", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/atob" }, { title: "Node.js Buffer.from", url: "https://nodejs.org/api/buffer.html#static-method-bufferfromstring-encoding" }],
     check(file) {
       if (!isCodeKind(file.kind)) return [];
       const hits = lineScan(file, /\batob\s*\(|Buffer\.from\([^)]{0,200}['"`]base64['"`]|\bfromBase64\b|b64decode\s*\(/);
@@ -439,9 +507,9 @@ export const RULES = [
   {
     id: "packed-line", severity: "medium", title: "Very long line or large encoded blob",
     why: "Minified or packed code in a file you would expect to read, or a long run of encoded characters, can hide a payload off the edge of the screen. Long lines in .min.js files and lockfiles are normal and are not checked.",
-    docs: [cite("trend", "Trend research"), cite("elastic", "Elastic research")],
+    docs: [cite("trend", "Trend research")],
     check(file) {
-      if (!isCodeKind(file.kind) || /\.min\.[cm]?js$/.test(file.path)) return [];
+      if (!isCodeKind(file.kind) || /\.min\.[cm]?js$/.test(file.lpath)) return [];
       const hits = [];
       file.lines.forEach((l, i) => {
         if (hits.length >= LIMITS.maxPerRuleFile) return;
@@ -461,10 +529,13 @@ export const RULES = [
       const hits = lineScan(file, /\S[ \t]{60,}\S/);
       // Code after a block comment of 150+ characters on the same line (indexOf scan: linear on any input).
       for (let i = 0; i < file.lines.length && hits.length < LIMITS.maxPerRuleFile; i++) {
-        const l = file.lines[i];
+        const l = file.lines[i]; let last = -2; // index of the line's last letter, found once when first needed
         for (let at = l.indexOf("/*"); at >= 0; ) {
           const end = l.indexOf("*/", at + 2); if (end < 0) break;
-          if (end - at >= 150 && /[A-Za-z_$]/.test(l.slice(end + 2)) && !hits.some((h) => h.line === i + 1)) { hits.push({ line: i + 1, snippet: snippetOf(l, end), detail: "code after a long comment" }); break; }
+          if (end - at >= 150) {
+            if (last === -2) { last = l.length - 1; while (last >= 0 && !/[A-Za-z_$]/.test(l[last])) last--; }
+            if (last > end + 1) { if (!hits.some((h) => h.line === i + 1)) hits.push({ line: i + 1, snippet: snippetOf(l, end), detail: "code after a long comment" }); break; }
+          }
           at = l.indexOf("/*", end + 2);
         }
       }
@@ -493,12 +564,15 @@ export const RULES = [
     check(file) {
       const out = [];
       if (file.kind === "pkg") {
-        const pkg = parseJson(file.text);
+        const parsed = parseWithLines(file.text); const pkg = parsed && parsed.value;
         for (const sec of ["dependencies", "devDependencies", "optionalDependencies"]) {
-          for (const [name, spec] of Object.entries((pkg && pkg[sec]) || {})) {
+          const deps = pkg && pkg[sec];
+          if (!deps || typeof deps !== "object") continue;
+          for (const [name, spec] of Object.entries(deps)) {
+            if (out.length >= LIMITS.maxPerRuleFile) break;
             if (typeof spec !== "string") continue;
             if (/^(git(\+\w+)?:|github:|gitlab:|bitbucket:|gist:|https?:|[\w.-]+\/[\w.-]+(#.*)?$)/i.test(spec))
-              out.push({ line: lineOfText(file.lines, `"${name}"`), snippet: clean(`"${name}": "${spec}"`), severity: /^http:/i.test(spec) ? "high" : "medium", detail: `${sec} entry is not from the npm registry` });
+              out.push({ line: lineIn(file, parsed, deps, name), snippet: clean(`"${name}": "${spec}"`).slice(0, LIMITS.snippet), severity: /^http:/i.test(spec) ? "high" : "medium", detail: `${sec} entry is not from the npm registry` });
           }
         }
       } else if (file.kind === "rc") {
@@ -522,11 +596,14 @@ export const RULES = [
     docs: [cite("socket", "Socket research"), { title: "npm package page", url: "https://www.npmjs.com/" }],
     check(file) {
       if (file.kind !== "pkg") return [];
-      const pkg = parseJson(file.text); const out = [];
+      const parsed = parseWithLines(file.text); const pkg = parsed && parsed.value; const out = [];
       for (const sec of ["dependencies", "devDependencies", "optionalDependencies"]) {
-        for (const name of Object.keys((pkg && pkg[sec]) || {})) {
+        const deps = pkg && pkg[sec];
+        if (!deps || typeof deps !== "object") continue;
+        for (const name of Object.keys(deps).slice(0, 1000)) { // a real package.json has a few hundred at most
+          if (out.length >= LIMITS.maxPerRuleFile) break;
           const near = nearPopular(name);
-          if (near) out.push({ line: lineOfText(file.lines, `"${name}"`), snippet: clean(`"${name}" (looks like "${near}")`), detail: `${sec} entry` });
+          if (near) out.push({ line: lineIn(file, parsed, deps, name), snippet: clean(`"${name}" (looks like "${near}")`).slice(0, LIMITS.snippet), detail: `${sec} entry` });
         }
       }
       return out;
@@ -554,8 +631,8 @@ export const RULES = [
     docs: [cite("osm-font", "OpenSourceMalware: fake font"), cite("seal", "SEAL report"), cite("trend", "Trend research")],
     check(file) {
       if (file.disguised) return [{ line: 0, snippet: clean(`${file.path}: starts with ${JSON.stringify(String.fromCharCode(...Array.from(file.head || []).slice(0, 24)))}`), detail: `named .${ext(file.path)} but the contents are text` }];
-      if (!["pkg", "vscode", "shell", "script", "config", "devcontainer", "ci", "doc"].includes(file.kind)) return [];
-      return lineScan(file, /\b(?:node|nodemon|bun|deno run)\s+(?:-[-\w=]+\s+)*["']?[\w@.\/\\-]{0,200}\.(?:woff2?|ttf|otf|eot|png|jpe?g|gif|ico|bmp|webp|svg|css|map)\b/i,
+      if (!["pkg", "vscode", "shell", "script", "config", "devcontainer", "ci", "doc", "gitmeta"].includes(file.kind)) return [];
+      return lineScan(file, /(?<![\w@.\/\\-])(?:node|nodemon|bun|deno run)\s+(?:-[-\w=]{1,64}\s+){0,8}["']?[\w@.\/\\-]{0,200}\.(?:woff2?|ttf|otf|eot|png|jpe?g|gif|ico|bmp|webp|svg|css|map)\b/i,
         () => ({ detail: "runs an image, font or stylesheet as a program", ...(file.kind === "doc" ? { severity: "medium" } : {}) }));
     },
   },
@@ -564,7 +641,7 @@ export const RULES = [
     why: "Elastic documented fake take-home repos that split a payload into base64 fragments inside HTML comments in SVG files. A real SVG icon almost never has a long comment of encoded text.",
     docs: [cite("elastic", "Elastic research")],
     check(file) {
-      if (ext(file.path) !== "svg") return [];
+      if (ext(file.lpath) !== "svg") return [];
       const out = [];
       file.lines.forEach((l, i) => { if (out.length < LIMITS.maxPerRuleFile && /<!--[^>]{0,40}?[A-Za-z0-9+\/=]{150,}/.test(l)) out.push({ line: i + 1, snippet: snippetOf(l, l.indexOf("<!--")) }); });
       return out;
@@ -573,9 +650,9 @@ export const RULES = [
   {
     id: "encoded-url", severity: "medium", title: "Web address hidden as base64 or hex",
     why: "Loaders keep the address of their next stage encoded so it does not show up when you skim the code or search for http. NVISO found fake-interview repos with a base64 value in server/config/.config.env, dressed up as an API key, that decodes to a JSON storage URL holding the payload. Honest projects have no reason to encode a URL. The decoded address is shown so you can see where it points.",
-    docs: [cite("nviso", "NVISO: JSON storage"), cite("osm-font", "OpenSourceMalware report")],
+    docs: [cite("nviso", "NVISO: JSON storage")],
     check(file) {
-      if (file.kind === "lock" || file.kind === "doc" || (file.kind === "other" && !/\.(json|ya?ml|toml|ini|cfg|html?)$/i.test(file.path))) return [];
+      if (file.kind === "lock" || file.kind === "doc" || (file.kind === "other" && !/\.(json|ya?ml|toml|ini|cfg|html?)$/.test(file.lpath))) return [];
       const out = [];
       const g = new RegExp(ENCODED_URL.source, "g");
       for (let i = 0; i < file.lines.length && out.length < LIMITS.maxPerRuleFile; i++) {
@@ -596,7 +673,7 @@ export const RULES = [
     docs: [cite("unit42-2024", "Unit 42 (2024)"), cite("unit42-2023", "Unit 42 (2023)"), cite("eset", "ESET research")],
     check(file) {
       const kinds = ["script", "config", "shell", "env", "pkg", "vscode", "devcontainer", "rc"];
-      if (!kinds.includes(file.kind) && !/\.(json|ya?ml|toml|ini|cfg)$/i.test(file.path)) return [];
+      if (!kinds.includes(file.kind) && !/\.(json|ya?ml|toml|ini|cfg)$/.test(file.lpath)) return [];
       const out = [];
       for (let i = 0; i < file.lines.length && out.length < LIMITS.maxPerRuleFile; i++) {
         const l = file.lines[i]; if (l.length > 20_000) continue;
@@ -616,16 +693,23 @@ export const RULES = [
     docs: [cite("unit42-2023", "Unit 42: BeaverTail wallet list"), cite("socket-npm", "Socket: malicious npm package"), cite("eset", "ESET research")],
     check(file) {
       if (!isCodeKind(file.kind) && file.kind !== "env") return [];
-      return lineScan(file, STEALER, (m) => ({ detail: `mentions ${clean(m[0]).slice(0, 60)}` }), WEB_STORE);
+      return lineScan(file, stealer, (m) => ({ detail: `mentions ${clean(m[0]).slice(0, 60)}` }), WEB_STORE);
     },
   },
   {
-    id: "git-hooks", severity: "high", title: "Git hooks the repo installs for you",
-    why: "Git runs hook scripts on commit and checkout. Normally they live inside .git, which a clone never fills, but git config core.hooksPath points git at a folder in the repo instead; OpenSourceMalware and Jamf report fake-interview repos hiding their loader in .githooks/pre-commit and post-checkout that way, so it runs the first time you commit your solution. Husky's standard setup is not flagged; read any hook it installs.",
-    docs: [cite("osm-hooks", "OpenSourceMalware: git hooks"), cite("jamf", "Jamf Threat Labs"), { title: "githooks", url: "https://git-scm.com/docs/githooks" }],
+    id: "git-hooks", severity: "high", title: "Git hooks and git settings that run commands",
+    why: "Git runs hook scripts on commit and checkout, and some git settings name a program git starts by itself (core.fsmonitor runs on every git status, including the one your shell prompt or editor runs). A clone never brings these, but git config core.hooksPath points git at a folder in the repo instead: OpenSourceMalware reports fake-interview repos hiding their loader in .githooks/pre-commit and post-checkout that way, so it runs the first time you commit your solution. A zip or folder that comes with its own .git folder can carry the settings and hooks directly. Husky's .husky folder is not flagged here (a script that installs it is reported as a low finding); read any hook before you commit.",
+    docs: [cite("osm-hooks", "OpenSourceMalware: git hooks"), { title: "githooks", url: "https://git-scm.com/docs/githooks" }, { title: "git config: core.fsmonitor", url: "https://git-scm.com/docs/git-config#Documentation/git-config.txt-corefsmonitor" }],
     check(file) {
       const out = [];
-      if (/(^|\/)\.git-?hooks\/[^/]+$/.test(file.path) && /^(pre|post|prepare|commit|applypatch|update|push|reference|fsmonitor|sendemail|p4)-?[\w-]*$/.test(base(file.path)))
+      if (file.kind === "gitmeta") {
+        const b = base(file.lpath);
+        // git worktrees and submodules use a .git file that points into a real .git folder; anywhere else is a disguise.
+        if (b === ".git") return lineScan(file, /^\s*gitdir\s*:(?!.*(?:^|[\/\\])\.git[\/\\])/i, () => ({ detail: "this .git file points git at a folder of the repo's choosing, whose config and hooks git then uses" }));
+        if (/\/hooks\/[^/]+$/.test(file.lpath)) return b.endsWith(".sample") ? [] : [{ line: 0, snippet: clean(file.path), detail: "git runs this hook (git commit, checkout or merge)" }];
+        return gitConfigHits(file);
+      }
+      if (/(^|\/)\.git-?hooks\/[^/]+$/.test(file.lpath) && /^(pre|post|prepare|commit|applypatch|update|push|reference|fsmonitor|sendemail|p4)-?[\w-]*$/.test(base(file.lpath)))
         out.push({ line: 0, snippet: clean(file.path), severity: "medium", detail: "hook script: git runs it if core.hooksPath points at this folder" });
       if (file.kind !== "lock" && file.kind !== "other")
         out.push(...lineScan(file, /\bcore\.hooks[Pp]ath\b/, () => (file.kind === "doc" ? { severity: "medium", detail: "documentation asks you to set it" } : { detail: "sets git's hook folder to one in the repo" })));
@@ -633,22 +717,22 @@ export const RULES = [
     },
   },
   {
-    id: "symlink", severity: "medium", title: "Symbolic link",
+    id: "symlink", severity: "medium", title: "Symbolic or hard link",
     why: "A symbolic link makes one path show the contents of another, possibly outside the repository, and this check does not follow it. A link named .vscode, .devcontainer or .github, or one that points at a startup file, can hide the files the other rules look for.",
     docs: [{ title: "Git: symbolic links", url: "https://git-scm.com/docs/git-config#Documentation/git-config.txt-coresymlinks" }],
     check(file) {
       if (file.symlink === undefined) return [];
-      const watched = /(^|\/)(\.vscode|\.devcontainer|\.github|\.husky|\.npmrc|\.yarnrc(\.ya?ml)?|package\.json|[^/]*\.config\.[cm]?[jt]s)$/.test(file.path);
-      return [{ line: 0, snippet: clean(file.path + (file.symlink ? " -> " + file.symlink : "")), severity: watched ? "high" : "medium", detail: "symbolic link, not followed or read" }];
+      const watched = /(^|\/)(\.vscode|\.devcontainer|\.github|\.husky|\.npmrc|\.yarnrc(\.ya?ml)?|package\.json|[^/]*\.config\.[cm]?[jt]s)$/.test(file.lpath);
+      return [{ line: 0, snippet: clean(file.path + (file.symlink ? " -> " + file.symlink : "")), severity: watched ? "high" : "medium", detail: file.hardlink ? "hard link in the archive, not followed or read" : "symbolic link, not followed or read" }];
     },
   },
   {
     id: "archive-path-escape", severity: "high", title: "Archive entry that writes outside the folder",
-    why: "An entry in a zip or tar file whose name starts with / or climbs up with ../ makes some unpacking tools write files outside the folder you chose, for example over a shell startup file (the Zip Slip attack). A take-home archive has no reason to contain one. It was not read; unpack the archive only with a tool that refuses such paths, or not at all.",
+    why: "An entry in a zip or tar file whose name starts with / or climbs up with ../ makes some unpacking tools write files outside the folder you chose, for example over a shell startup file (the Zip Slip attack). A zip entry whose two name records disagree is the same trick aimed at a scanner: one unzipper writes the name this check read, another writes the other one. A take-home archive has no reason to contain either. It was not read; unpack the archive only with a tool that refuses such paths, or not at all.",
     docs: [{ title: "Snyk: Zip Slip", url: "https://security.snyk.io/research/zip-slip-vulnerability" }],
     check(file) {
       if (file.unsafe === undefined) return [];
-      return [{ line: 0, snippet: clean(file.unsafe), detail: "archive entry path is absolute or contains .." }];
+      return [{ line: 0, snippet: clean(file.unsafe), detail: "archive entry name is absolute, climbs out with .., is too long, or differs between the zip's name records" }];
     },
   },
   {
@@ -656,9 +740,18 @@ export const RULES = [
     why: "package.json, .vscode/tasks.json, .vscode/settings.json and dev container files are read by npm, VS Code and Docker tooling, which are more forgiving than this check (comments, trailing commas) or differ in small ways. If a file will not parse here, the checks that depend on it may have missed something: read it by hand.",
     docs: [{ title: "VS Code: JSON with comments", url: "https://code.visualstudio.com/docs/languages/json#_json-with-comments" }],
     check(file) {
-      const watched = file.kind === "pkg" || file.kind === "devcontainer" || (file.kind === "vscode" && /(tasks|settings)\.json$/.test(file.path));
+      const watched = file.kind === "pkg" || file.kind === "devcontainer" || (file.kind === "vscode" && /((tasks|settings)\.json|\.code-workspace)$/.test(file.lpath));
       if (!watched || !file.text.trim() || parseWithLines(file.text)) return [];
       return [{ line: 1, snippet: snippetOf(file.lines[0] || "", 0), detail: "could not be parsed as JSON or JSON with comments" }];
+    },
+  },
+  {
+    id: "oversized-setup-file", severity: "high", title: "Setup file too large to check",
+    why: "package.json, VS Code task and settings files, dev container files and git config are read in full by npm, VS Code and git, however large they are. A setup file bigger than this check's read limit is either generated by mistake or padded on purpose to push something past a scanner. Only its first part was checked: open it in a plain text viewer, not in VS Code, and look at the end.",
+    docs: [{ title: "VS Code tasks", url: "https://code.visualstudio.com/docs/editor/tasks" }, { title: "npm scripts", url: "https://docs.npmjs.com/cli/v10/using-npm/scripts" }],
+    check(file) {
+      if (!file.oversized) return [];
+      return [{ line: 0, snippet: clean(`${file.path} (${Math.round(file.size / 1000)} KB)`), detail: `larger than the ${Math.round(LIMITS.maxTextBytes / 1000)} KB read limit; only the start was checked` }];
     },
   },
   {
@@ -680,7 +773,7 @@ export const RULES = [
     why: "A .gitattributes filter or a .gitmodules submodule pulls code from elsewhere or runs a command when files are checked out. Plain git clone does not run repo code, but a later submodule update or checkout can fetch from the listed URL. Git LFS filters are common and not flagged.",
     docs: [{ title: "gitattributes", url: "https://git-scm.com/docs/gitattributes" }, { title: "gitmodules", url: "https://git-scm.com/docs/gitmodules" }],
     check(file) {
-      const b = base(file.path);
+      const b = base(file.lpath);
       if (b === ".gitattributes") return lineScan(file, /\b(filter|diff|merge)=(?!lfs\b)\S+/);
       if (b === ".gitmodules") return lineScan(file, /^\s*url\s*=/);
       return [];
@@ -697,15 +790,15 @@ function lev(a, b) {
     d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
   return d[a.length][b.length];
 }
+const POPULAR_SET = new Set(POPULAR), POPULAR_FLAT = POPULAR.filter((p) => p.length >= 5).map((p) => [p, p.replace(/[-_.]/g, "")]);
 export function nearPopular(name) {
   const n = name.toLowerCase();
-  if (POPULAR.includes(n) || NEIGHBOURS.has(n) || n.startsWith("@") || n.length > 60) return null;
+  if (POPULAR_SET.has(n) || NEIGHBOURS.has(n) || n.startsWith("@") || n.length > 60) return null;
   const flat = n.replace(/[-_.]/g, "");
-  for (const p of POPULAR) {
-    if (p.length < 5) continue;
-    if (flat === p.replace(/[-_.]/g, "")) return p;
+  for (const [p, pf] of POPULAR_FLAT) {
+    if (flat === pf) return p;
     const lim = p.length >= 9 ? 2 : 1;
-    if (Math.abs(p.length - n.length) <= lim && lev(n, p) <= lim && n[0] === p[0]) return p;
+    if (n[0] === p[0] && Math.abs(p.length - n.length) <= lim && lev(n, p) <= lim) return p;
   }
   return null;
 }
@@ -714,20 +807,21 @@ export function makeFile(path, text, size, head, extra = {}) {
   let kind = classify(path);
   if (extra.vendor) kind = JS_EXT.has(ext(path)) ? "script" : "other";
   if (extra.disguised) kind = "script";
-  return { path, kind, size: size ?? (text ? text.length : 0), head, text: text ?? "", lines: text == null ? [] : text.split(/\r\n|\r|\n/), ...extra };
+  return { path, lpath: path.toLowerCase(), kind, size: size ?? (text ? text.length : 0), head, text: text ?? "", lines: text == null ? [] : text.split(/\r\n|\r|\n/), ...extra };
 }
 
 // files: [{path, text?, size?, head?: number[]}]. text omitted for files that were not read.
 // Special entries: {path, vendor: true, text} is a node_modules file the project loads (scanned as code);
 // {path, vendorDir: {count, read, committed, scripted}} reports a node_modules directory; {path, symlink: target} reports a
 // link; {path, unsafe: rawName} is an archive entry with an unsafe path; {path, disguised: true, text} is an image or
-// font file whose contents are text (scanned as code).
+// font file whose contents are text (scanned as code); {path, oversized: true, size, text} is a setup file of which only
+// the start was read; {path, symlink, hardlink: true} is a hard link in an archive.
 export function scanFiles(files, rules = RULES) {
   const findings = [];
   for (const f of files) {
     if (isVendor(f.path) && !f.vendor && !f.vendorDir && f.unsafe === undefined) continue;
     const extra = {};
-    for (const k of ["vendor", "vendorDir", "disguised"]) if (f[k]) extra[k] = f[k];
+    for (const k of ["vendor", "vendorDir", "disguised", "oversized", "hardlink"]) if (f[k]) extra[k] = f[k];
     for (const k of ["symlink", "unsafe"]) if (f[k] !== undefined) extra[k] = f[k];
     const file = makeFile(f.path, f.text, f.size, f.head, extra);
     for (const rule of rules) {
@@ -741,19 +835,21 @@ export function scanFiles(files, rules = RULES) {
   return findings;
 }
 
-// coverage: { read, total, skipped: [{path, reason}], truncated: [{path, reason}], mode?: "folder" | "archive" | "github" }.
+// coverage: { read, total, skipped: [{path, reason, deliberate?}], truncated: [{path, reason}], mode?: "folder" | "archive" | "github" }.
 // "github" is the web page's partial read through the GitHub API; "archive" is a whole archive (including a GitHub
 // tarball fetched by the command line). "skipped" and "truncated" are files that were not read in full; any of them
-// makes the result incomplete.
+// makes the result incomplete, except skips marked deliberate: paths you excluded, links and unsafe archive entries
+// (each reported as a finding) and git's object store.
 export function coverageOf({ read = 0, total = 0, skipped = [], truncated = [], mode = "folder" } = {}) {
   const notRead = Math.max(0, total - read);
-  return { read, total, notRead, skipped, truncated, mode, incomplete: skipped.length > 0 || truncated.length > 0 || read === 0 };
+  const gaps = skipped.filter((s) => !s.deliberate).length;
+  return { read, total, notRead, skipped, truncated, mode, gaps, incomplete: gaps > 0 || truncated.length > 0 || read === 0 };
 }
 export function verdict(findings, cov) {
   const n = findings.length;
   const high = findings.filter((f) => f.severity === "high").length;
   const c = cov && "incomplete" in cov ? cov : cov ? coverageOf(cov) : null;
-  const part = c ? [c.skipped.length && `${c.skipped.length} file${c.skipped.length === 1 ? " was" : "s were"} skipped`, c.truncated.length && `${c.truncated.length} ${c.truncated.length === 1 ? "was" : "were"} cut short`].filter(Boolean).join(" and ") : "";
+  const part = c ? [c.gaps && `${c.gaps} file${c.gaps === 1 ? " was" : "s were"} skipped`, c.truncated.length && `${c.truncated.length} ${c.truncated.length === 1 ? "was" : "were"} cut short`].filter(Boolean).join(" and ") : "";
   const scope = c ? ` in the ${c.read} file${c.read === 1 ? "" : "s"} read${c.notRead ? `; ${c.notRead} file${c.notRead === 1 ? " was" : "s were"} not read` : ""}` : "";
   const how = c && c.mode === "github" ? " From GitHub only setup, config and entry files are read; clone the repo and use the folder option to check every file." : "";
   const caveat = c && c.incomplete ? ` Some files the checks care about were not read in full${part ? " (" + part + ")" : ""}; they are listed below, so this covers less than the whole repo.` : "";
@@ -827,13 +923,18 @@ export function vendorCandidates(files, allPaths, have = new Set(), cap = LIMITS
   }
   return chosen;
 }
-// True when a package.json script, main or bin names a file inside this node_modules directory.
-export function scriptsPointInto(files, dir) {
-  return files.some((f) => f.text && /(^|\/)package\.json$/.test(f.path) && scriptTargets(f.text, f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "").some((t) => t.startsWith(dir + "/")));
+// The node_modules directories (as nodeModulesDirs names them) that a package.json script, main or bin points into.
+export function scriptedVendorDirs(files) {
+  const dirs = new Set();
+  for (const f of files) {
+    if (!f.text || !/(^|\/)package\.json$/.test(f.path.toLowerCase())) continue;
+    for (const t of scriptTargets(f.text, f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "")) { const m = NODE_ROOT.exec(t); if (m) dirs.add(m[0]); }
+  }
+  return dirs;
 }
 
 // Which repo paths are worth reading through the GitHub API (web page). tree: [{path, size, type, mode?}].
-// Returns {fetch, binaries, symlinks, skipped, vendorDirs, total}.
+// Returns {fetch, binaries, symlinks, skipped, oversized, vendorDirs, total}.
 export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = LIMITS.githubFileBytes } = {}) {
   const all = tree.filter((t) => t.type === "blob");
   const symlinks = all.filter((t) => t.mode === "120000").map((t) => t.path);
@@ -843,7 +944,7 @@ export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = L
   const prio = (p) => {
     const k = classify(p), depth = p.split("/").length, b = base(p);
     if (k === "vscode" || k === "devcontainer") return 0;
-    if (k === "pkg") return depth === 1 ? 1 : 3;
+    if (k === "pkg" || k === "gyp") return depth === 1 ? 1 : 3;
     if (k === "rc" || k === "env" || b === ".gitattributes" || b === ".gitmodules") return 2;
     if (k === "config") return 4;
     if (k === "ci" && /\.ya?ml$/.test(p)) return 5;
@@ -855,16 +956,20 @@ export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = L
     return -1;
   };
   const cand = blobs.map((t) => ({ ...t, p: prio(t.path) })).filter((t) => t.p >= 0).sort((a, b) => a.p - b.p || a.path.localeCompare(b.path));
-  const svgs = []; const fetch = []; const skipped = [];
+  const svgs = []; const fetch = []; const skipped = []; const oversized = [];
   for (const t of cand) {
     const cap = t.p === 7 ? LIMITS.maxTextBytes : maxBytes;
-    if (t.size > cap) { skipped.push({ path: t.path, reason: `too large to read (${Math.round(t.size / 1000)} KB, limit ${Math.round(cap / 1000)} KB)` }); continue; }
+    if (t.size > cap) {
+      skipped.push({ path: t.path, reason: `too large to read (${Math.round(t.size / 1000)} KB, limit ${Math.round(cap / 1000)} KB)` });
+      if (t.size > LIMITS.maxTextBytes && isSetupPath(t.path)) oversized.push({ path: t.path, size: t.size });
+      continue;
+    }
     if (t.p === 9) { if (svgs.length >= LIMITS.maxSvgs) { skipped.push({ path: t.path, reason: `more than ${LIMITS.maxSvgs} SVG files; the rest were not read` }); continue; } svgs.push(t.path); }
     if (fetch.length >= maxFiles) { skipped.push({ path: t.path, reason: `file budget reached (${maxFiles} files)` }); continue; }
     fetch.push(t.path);
   }
   const binaries = blobs.filter((t) => { const e = ext(t.path); return BIN_EXEC.has(e) || e === "node"; });
-  return { fetch, binaries, symlinks, skipped, vendorDirs, total: all.length };
+  return { fetch, binaries, symlinks, skipped, oversized, vendorDirs, total: all.length };
 }
 
 // Script files named in package.json: scripts (node server/index.js, nodemon app.js ...), main and bin.
@@ -873,7 +978,7 @@ export function scriptTargets(pkgText, dir = "") {
   const join = (p) => { p = String(p).replace(/^\.\//, ""); if (!p.includes("..") && !p.startsWith("/") && /\.(?:[cm]?js|ts|py|sh)$/.test(p)) out.add((dir ? dir + "/" : "") + p); };
   for (const cmd of Object.values((pkg && pkg.scripts) || {})) {
     if (typeof cmd !== "string") continue;
-    for (const m of cmd.matchAll(/(?:^|[\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run|python3?|sh|bash)\s+(?:-[-\w=]+\s+)*([\w@./-]+\.(?:[cm]?js|ts|py|sh))/g)) join(m[1]);
+    for (const m of cmd.matchAll(/(?:^|[\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run|python3?|sh|bash)\s+(?:-[-\w=]{1,64}\s+){0,8}([\w@./-]{1,200}\.(?:[cm]?js|ts|py|sh))/g)) join(m[1]);
   }
   if (pkg && typeof pkg.main === "string") join(pkg.main);
   if (pkg && pkg.bin) for (const b of typeof pkg.bin === "string" ? [pkg.bin] : Object.values(pkg.bin)) if (typeof b === "string") join(b);

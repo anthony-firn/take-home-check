@@ -41,7 +41,7 @@
     "action.yml"
   ],
   "engines": {
-    "node": ">=18.17"
+    "node": ">=20"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",

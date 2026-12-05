@@ -37,7 +37,7 @@ test("--fail-on, --brief and --exclude", async () => {
     put(d, "test/fixtures/x/.vscode/tasks.json", '{"tasks":[{"runOptions":{"runOn":"folderOpen"}}]}');
     assert.equal(run([d, "--fail-on", "high"]).status, 1);
     const ex = run([d, "--fail-on", "high", "--exclude", "test/fixtures"]);
-    assert.equal(ex.status, 0); assert.match(ex.stdout, /Not read: test\/fixtures \(excluded \(1 file\)\)/); assert.match(ex.stdout, /Incomplete/);
+    assert.equal(ex.status, 0); assert.match(ex.stdout, /Not read: test\/fixtures \(excluded \(1 file\)\)/); assert.doesNotMatch(ex.stdout, /Incomplete/, "what you exclude is listed, not a gap");
   });
 });
 

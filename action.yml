@@ -14,6 +14,9 @@ inputs:
   exclude:
     description: Paths to skip, one per line (for example test fixtures). Skipped files are listed in the report.
     default: ""
+  allow-incomplete:
+    description: Pass when nothing was found but some files could not be read ("true" or "false"). By default an incomplete scan fails the step.
+    default: "false"
   summary:
     description: Write the findings to the job summary ("true" or "false"). Nothing is ever posted as a comment.
     default: "true"

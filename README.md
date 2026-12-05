@@ -13,7 +13,8 @@ Since 2023, attackers linked to North Korea have posed as recruiters and sent de
 ## 60-second quickstart
 
 ```sh
-# 1. Get the code without running it. git clone runs nothing from the repo.
+# 1. Get the code without running it. A plain clone runs nothing from the repo: use an up-to-date git
+#    and no --recursive (submodule clones have had code-execution bugs, such as CVE-2024-32002).
 git clone https://github.com/<owner>/<assignment> the-take-home
 
 # 2. Check it. Don't open it in an editor or run npm install first.
@@ -27,7 +28,9 @@ npx take-home-check https://github.com/<owner>/<assignment>    # downloaded into
 npx take-home-check ./assignment.zip                            # .zip, .tar or .tar.gz, read without unpacking
 ```
 
-Each finding names the file, the line, the reason it matters and a public report of the technique. Exit code 0 means nothing matched, 1 means it found something, 2 means a usage or scan error.
+Also: a [GitHub Action](#use-it-in-ci-github-action) for CI, and a [web page](#in-the-browser) that needs no install.
+
+Each finding names the file, the line, the reason it matters and a public report of the technique. Exit code 0 means nothing matched, 1 means it found something, 2 means a usage or scan error, and 3 means nothing was found but some files could not be read (the report lists them).
 
 > `npx` downloads and runs this package, so it follows its own rules. It has **zero dependencies and no install scripts**; `npm view take-home-check dependencies scripts` shows no dependencies and only the `test` and docs scripts. The scanner makes no network calls except the GitHub download you ask for.
 
@@ -35,7 +38,7 @@ A clean result is not a guarantee. **Run any stranger's code only in a disposabl
 
 ## What it catches
 
-Each rule has a malicious test fixture that triggers it and a harmless "twin" that must not ([`test/fixtures/rules`](test/fixtures/rules)). Trimmed copies of the Vite, Next.js, Hardhat and Express starter templates are scanned in the test suite as well, so false positives show up there. Severity can go up with context. For example, `eval` inside a config file is high.
+Each rule has a malicious test fixture that triggers it and a harmless "twin" that must not ([`test/fixtures/rules`](test/fixtures/rules)). Trimmed copies of the Vite, Next.js, Hardhat and Express starter templates are scanned in the test suite as well, so false positives show up there: the four give exactly one finding, a medium `remote-dependency`, because Hardhat's template installs `forge-std` straight from GitHub. Severity can go up with context. For example, `eval` inside a config file is high.
 
 <!-- rules:start -->
 | Rule | Default severity | What it catches | Real-world example |
@@ -49,23 +52,24 @@ Each rule has a malicious test fixture that triggers it and a harmless "twin" th
 | `binary-file` | high | Executable or disguised binary committed | Downloader shipped in both `__init__.py` and its compiled `.pyc` ([ReversingLabs](https://www.reversinglabs.com/blog/fake-recruiter-coding-tests-target-devs-with-malicious-python-packages)) |
 | `disguised-asset` | high | Image or font file that is really text or code | `node public/fonts/fa-brands-regular.woff2`: the "font" was obfuscated JavaScript ([OpenSourceMalware](https://opensourcemalware.com/blog/dprk-contagious-interview-campaign-fake-font-uses-malicious-vs-code-fonts)) |
 | `wallet-and-browser-data` | high | Reads crypto wallets or saved browser passwords | BeaverTail searches nine wallet extensions, MetaMask among them, and browser password stores ([Unit 42](https://unit42.paloaltonetworks.com/two-campaigns-by-north-korea-bad-actors-target-job-hunters/)) |
-| `git-hooks` | high | Git hooks the repo installs for you | Loader hidden in `.githooks/pre-commit`, switched on with `git config core.hooksPath` ([OpenSourceMalware](https://opensourcemalware.com/blog/lazarus-group-uses-git-hooks-to-hide-malware)) |
+| `git-hooks` | high | Git hooks and git settings that run commands | Loader hidden in `.githooks/pre-commit`, switched on with `git config core.hooksPath` ([OpenSourceMalware](https://opensourcemalware.com/blog/lazarus-group-uses-git-hooks-to-hide-malware)) |
 | `archive-path-escape` | high | Archive entry that writes outside the folder | Zip Slip: `../` entries overwrite files outside the folder you unpack into ([Snyk](https://security.snyk.io/research/zip-slip-vulnerability)) |
+| `oversized-setup-file` | high | Setup file too large to check | General hardening: a setup file padded past a scanner's size limit; npm and VS Code still read all of it ([VS Code docs](https://code.visualstudio.com/docs/editor/tasks)) |
 | `committed-dependencies` | high | node_modules present (dependency code) | General hardening: committed `node_modules` code runs like project code and is rarely read ([npm docs](https://docs.npmjs.com/cli/v10/configuring-npm/folders)) |
 | `lifecycle-script` | medium | Install-time script | A `postinstall` script fetched code from a remote server and ran it with eval ([Socket](https://socket.dev/blog/north-korea-contagious-interview-npm-attacks)) |
 | `vscode-terminal-override` | medium | VS Code settings that change the terminal or shell | General hardening: workspace settings can point the terminal at the repo's own program ([VS Code docs](https://code.visualstudio.com/docs/editor/workspace-trust)) |
 | `devcontainer-command` | medium | Dev container commands | General hardening: `initializeCommand` runs on your machine, outside the container ([Dev Containers spec](https://containers.dev/implementors/json_reference/#lifecycle-scripts)) |
 | `eval-dynamic` | medium | Runs text as code | `new Function('require', data)` runs a payload fetched with axios ([OpenSourceMalware](https://opensourcemalware.com/blog/dprk-contagious-interview-campaign-fake-font-uses-malicious-vs-code-fonts)) |
-| `base64-decode` | medium | Decodes hidden text | Payload split into base64 fragments and decoded at run time ([Elastic](https://www.elastic.co/security-labs/contagious-interview-malware-svg-steganography)) |
+| `base64-decode` | medium | Decodes hidden text | General hardening: decoded text that is then run is the shape of a loader. This campaign now hand-rolls its decoder to avoid exactly this check ([Elastic](https://www.elastic.co/security-labs/contagious-interview-malware-svg-steganography)) |
 | `child-process` | medium | Starts other programs | Malware appended to otherwise normal config files ([Trend Micro](https://www.trendmicro.com/en/research/26/d/void-dokkaebi-uses-fake-job-interview-lure-to-spread-malware-via-code-repositories.html)) |
 | `suspicious-host` | medium | Code talks to a throwaway or hidden-storage host | Payloads hosted on JSON Keeper, JSONsilo and npoint.io ([NVISO](https://blog.nviso.eu/2025/11/13/contagious-interview-actors-now-utilize-json-storage-services-for-malware-delivery/)) |
-| `packed-line` | medium | Very long line or large encoded blob | Long encoded blobs inside source files ([Elastic](https://www.elastic.co/security-labs/contagious-interview-malware-svg-steganography)) |
+| `packed-line` | medium | Very long line or large encoded blob | Code placed far past the edge of the screen on one long, padded line ([Trend Micro](https://www.trendmicro.com/en/research/26/d/void-dokkaebi-uses-fake-job-interview-lure-to-spread-malware-via-code-repositories.html)) |
 | `remote-dependency` | medium | Dependency from a URL, git repo or unusual registry | General hardening: git, URL and custom-registry dependencies skip registry checks ([npm docs](https://docs.npmjs.com/cli/v10/configuring-npm/package-json#dependencies)) |
 | `typosquat-name` | medium | Dependency name close to a popular package | General hardening: near-miss names of popular packages ([npm](https://www.npmjs.com/)) |
 | `svg-comment-payload` | medium | Large encoded comment inside an image file | Payload split across base64 comments in SVG files ([Elastic](https://www.elastic.co/security-labs/contagious-interview-malware-svg-steganography)) |
 | `encoded-url` | medium | Web address hidden as base64 or hex | A base64 "API key" in `server/config/.config.env` decodes to the payload's URL ([NVISO](https://blog.nviso.eu/2025/11/13/contagious-interview-actors-now-utilize-json-storage-services-for-malware-delivery/)) |
 | `ip-address-endpoint` | medium | Code contacts a bare public IP address | BeaverTail talks to its server at a bare IP address on port 1224 ([Unit 42](https://unit42.paloaltonetworks.com/north-korean-threat-actors-lure-tech-job-seekers-as-fake-recruiters/)) |
-| `symlink` | medium | Symbolic link | General hardening: a link can hide `.vscode` or a config file from a scan ([git docs](https://git-scm.com/docs/git-config#Documentation/git-config.txt-coresymlinks)) |
+| `symlink` | medium | Symbolic or hard link | General hardening: a link can hide `.vscode` or a config file from a scan ([git docs](https://git-scm.com/docs/git-config#Documentation/git-config.txt-coresymlinks)) |
 | `unparseable-json` | medium | Setup file that cannot be read as JSON | General hardening: a parser that disagrees with VS Code must not hide a task ([VS Code docs](https://code.visualstudio.com/docs/languages/json#_json-with-comments)) |
 | `git-settings` | low | Git settings that can change what you receive | General hardening: filters and submodules fetch or run code on checkout ([git docs](https://git-scm.com/docs/gitattributes)) |
 <!-- rules:end -->
@@ -79,7 +83,7 @@ Each rule has a malicious test fixture that triggers it and a harmless "twin" th
 - **It is best at JavaScript and TypeScript projects.** Python, Go and other languages get the general checks: downloads piped to a shell, hidden URLs, IP addresses, wallet paths, compiled files, hidden Unicode.
 - **It can't tell your own `npm install` from a committed `node_modules`** in a folder scan, so it rates that one lower. Archive and GitHub scans know the folder was committed.
 - **It reads, it doesn't execute.** Payloads that are downloaded later, or assembled at run time from values it can't see, only show up through their loaders (eval, child processes, encoded URLs and so on).
-- Anything it skipped is listed: files over 1.5 MB, symbolic links (reported, never followed), encrypted archive entries and excluded paths. If anything was skipped, the verdict says **Incomplete**.
+- **Anything it did not read is listed**: files over 1.5 MB, encrypted archive entries, archives inside the repo, and files past the file-count or memory limits. Any of those makes the verdict **Incomplete** and the exit code 3 (`--allow-incomplete` accepts it). A setup file over 1.5 MB (`package.json`, `.vscode`, git config) is a high finding of its own, and its start is still checked. Links and unsafe archive entries are reported as findings, and paths you `--exclude` are listed; neither counts as a gap.
 
 ## If you already ran it
 
@@ -88,14 +92,14 @@ Disconnect the machine. From another device, change your passwords and sign out 
 ## How it works
 
 1. **Read, never run.** Files are opened as data: regular files only, without following links, and nothing is ever imported, evaluated or executed. Repo text is matched against patterns and parsed with a JSONC parser that does not recurse, so it has no depth limit and nesting cannot hide a task.
-2. **Folders, archives and GitHub take one path.** Each source becomes a list of entries, and one shared reader (`src/collect.mjs`) decides what to read and records what it skipped. Archives are parsed in memory, so an entry named `../../.bashrc` can't be written anywhere: it is reported and not read. A GitHub link is fetched as one tarball from `api.github.com` (redirected only to `codeload.github.com`) into memory. If `GITHUB_TOKEN` or `GH_TOKEN` is set, it is sent to `api.github.com` only.
+2. **Folders, archives and GitHub take one path.** Each source becomes a list of entries, and one shared reader (`src/collect.mjs`) decides what to read and records what it skipped. Setup files (`package.json`, `.vscode`, dev container, `binding.gyp`, git config and hooks) are read first, so no flood of other files can crowd them out. Inside a `.git` folder only the config and hooks are read. Paths are compared without case, as macOS and Windows open them. Archives are parsed in memory, so an entry named `../../.bashrc` can't be written anywhere: it is reported and not read. A GitHub link is fetched as one tarball from `api.github.com` (redirected only to `codeload.github.com`) into memory. If `GITHUB_TOKEN` or `GH_TOKEN` is set, it is sent to `api.github.com` only.
 3. **It follows what would run.** `npm run` chains are resolved to the real command. Files named by `package.json` scripts, `main` and `bin` are read, along with any committed `node_modules` code they load, up to three levels deep.
-4. **Limits are explicit.** 1.5 MB per text file, 20,000 project files, 100 MB per download or archive, 300 MB unpacked, 100,000 archive entries and a 2-minute download timeout. Every pattern is tested against 1.5 MB single-line inputs, so a hostile file cannot slow the scan to a crawl.
+4. **Limits are explicit.** 1.5 MB per text file, 20,000 project files (setup files don't count), 200 MB of text in all, 100 MB per download or archive, 300 MB unpacked, 100,000 archive entries, 4,096-character archive names and a 2-minute download timeout. The test suite runs every rule on hostile 1.5 MB inputs and fails any rule that takes over 200 ms, so a crafted file cannot stall the scan.
 5. **Output is safe to print.** File names and snippets are cleaned before printing. Terminal escape codes, bidi controls, zero-width characters and newlines are shown as `<U+XXXX>`, so a file name can't clear your screen or fake a clean result. `--json` output is escaped the same way. In the GitHub Action, workflow commands are switched off while the report prints.
 
 ## Use it in CI (GitHub Action)
 
-The Action scans the checked-out workspace. It posts no comments and needs no token or permissions. It writes annotations and a job summary, and fails the step on high-severity findings by default. Use it to check take-homes you've forked into a throwaway repo, or to guard an assignment template your team sends out.
+The Action scans the checked-out workspace. It posts no comments and needs no token or permissions. It writes annotations and a job summary, and fails the step on high-severity findings, or when it could not read every file, by default. Use it to check take-homes you've forked into a throwaway repo, or to guard an assignment template your team sends out.
 
 ```yaml
 name: take-home-check
@@ -106,12 +110,13 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4          # checkout runs no repo code
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; checkout runs no repo code
         with:
           persist-credentials: false
       - uses: anthony-firn/take-home-check@v0   # pin to a full commit SHA in production
         with:
           fail-on: high        # high (default), medium, low or never
+          # allow-incomplete: true   # pass when nothing was found but some files could not be read
           # exclude: |         # paths to skip, one per line; they are listed as not read
           #   test/fixtures
 ```
@@ -126,14 +131,17 @@ npx take-home-check <folder | archive.zip | archive.tar.gz | https://github.com/
   --json               machine-readable result on stdout
   --fail-on <level>    exit 1 when a finding is at least this severe: high, medium, low (default) or never
   --brief              findings only, without the explanation and links for each rule
-  --exclude <path>     skip a folder or file (repeatable); skipped files are listed and the result says incomplete
+  --exclude <path>     skip a folder or file (repeatable); excluded paths are listed as not read
+  --allow-incomplete   exit 0 rather than 3 when nothing was found but some files could not be read
   --color / --no-color force colour on or off (default: on for a terminal, off when NO_COLOR is set)
   --max-download-mb N  largest GitHub download or archive file (default 100)
   --timeout <seconds>  GitHub download time limit (default 120)
   --list-rules         print the rules (with --json: ids, severities, explanations and sources)
 ```
 
-Node 18.17 or later. As a library:
+Exit codes: 0 nothing at or above `--fail-on`, 1 found something, 2 usage or scan error, 3 nothing found but the scan was incomplete.
+
+Node 20 or later. As a library:
 
 ```js
 import { scan } from "take-home-check";
@@ -165,7 +173,6 @@ The rules follow techniques described in these public reports. Rules with no cam
 - Security Alliance (SEAL), [VS Code tasks abuse by Contagious Interview](https://radar.securityalliance.org/vs-code-tasks-abuse-by-contagious-interview-dprk/) (Jan 2026)
 - OpenSourceMalware, [DPRK Contagious Interview "Fake Font" abuses VS Code tasks](https://opensourcemalware.com/blog/dprk-contagious-interview-campaign-fake-font-uses-malicious-vs-code-fonts) (Jan 2026)
 - OpenSourceMalware, [Lazarus Group using git hooks to hide malware](https://opensourcemalware.com/blog/lazarus-group-uses-git-hooks-to-hide-malware) (May 2026)
-- Jamf Threat Labs, [Contagious Interview: trojanized macOS installers](https://www.jamf.com/blog/contagious-interview-trojanized-macos-installers/) (Sep 2026)
 - NVISO Labs, [Contagious Interview actors now utilize JSON storage services for malware delivery](https://blog.nviso.eu/2025/11/13/contagious-interview-actors-now-utilize-json-storage-services-for-malware-delivery/) (Nov 2025)
 - Google Threat Intelligence Group, [DPRK adopts EtherHiding](https://cloud.google.com/blog/topics/threat-intelligence/dprk-adopts-etherhiding) (Oct 2025)
 - Sekoia, [From Contagious to ClickFake Interview](https://www.sekoia.com/blog/clickfake-interview-campaign-by-lazarus) (Mar 2025)

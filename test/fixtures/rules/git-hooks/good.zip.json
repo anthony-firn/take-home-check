@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "name": "assignment/README.md",
+      "text": "# Assignment\n"
+    },
+    {
+      "name": "assignment/.git/HEAD",
+      "text": "ref: refs/heads/main\n"
+    },
+    {
+      "name": "assignment/.git/config",
+      "text": "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tfsmonitor = false\n[remote \"origin\"]\n\turl = https://example.invalid/assignment.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n[alias]\n\tst = status\n"
+    },
+    {
+      "name": "assignment/.git/hooks/pre-commit.sample",
+      "text": "#!/bin/sh\nexit 0\n"
+    },
+    {
+      "name": "assignment/.git/objects/pack/pack-0000.pack",
+      "text": "PACK"
+    }
+  ]
+}

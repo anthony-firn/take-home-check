@@ -36,6 +36,11 @@ test("fails on high findings by default, passes on medium-only, and writes outpu
     const high = await runAction({ path: "repo" }, d);
     assert.equal(high.code, 1); assert.match(high.log, /::error::take-home-check found 2 finding\(s\) at or above high/);
     assert.equal((await runAction({ path: "repo", "fail-on": "bogus" }, d)).code, 2);
+    put(d, "big/data.js", "// " + "x".repeat(1_600_000));
+    const partial = await runAction({ path: "big" }, d);
+    assert.equal(partial.code, 3, "an incomplete scan fails the step"); assert.match(partial.log, /::error::take-home-check could not read every file/);
+    assert.match(partial.summary, /Incomplete: read 0 of 1 files/);
+    assert.equal((await runAction({ path: "big", "allow-incomplete": "true" }, d)).code, 0);
     assert.equal((await runAction({ path: "missing" }, d)).code, 2);
   });
 });

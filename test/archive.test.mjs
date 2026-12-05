@@ -45,7 +45,7 @@ test("tar and zip: entries that escape are reported as findings and never read",
     const found = scanFiles(got.files);
     assert.deepEqual(found.filter((f) => f.ruleId === "archive-path-escape").map((f) => f.snippet).sort(), ["/etc/cron.d/x", "a/../../../home/u/.bashrc"], make.name);
     assert.ok(!found.some((f) => f.ruleId === "download-and-run"), "the escaping entry's content was not read");
-    assert.equal(got.coverage.incomplete, true);
+    assert.equal(got.coverage.incomplete, false, "unsafe entries are reported as findings, not as gaps");
   }
 });
 
@@ -97,4 +97,30 @@ test("command line scans .zip and .tar.gz files without unpacking them", async (
     const bad = run([join(d, "junk.zip")]);
     assert.equal(bad.status, 2); assert.match(bad.stderr, /zip/);
   });
+});
+
+test("zip: an entry whose two name records disagree, or a very long name, is unsafe and not read", async () => {
+  // Streaming unzippers write the local header's name; this one climbs out while the directory's looks harmless.
+  const buf = zip([{ name: "proj/README.md", text: "# hi" }, { name: "proj/aaaaaaaa.js", text: "eval(x)" }]);
+  const at = buf.indexOf("proj/aaaaaaaa.js"); buf.write("../../a.js__x", at + 3, "latin1"); // local name only; same length
+  let got = await collect(archiveEntries(buf).entries, { mode: "archive" });
+  let found = scanFiles(got.files);
+  assert.deepEqual(found.map((f) => f.ruleId), ["archive-path-escape"]);
+  assert.match(found[0].snippet, /aaaaaaaa\.js \(also named pro\.\.\/\.\.\/a\.js__x\)/);
+  // Info-ZIP Unicode Path field (0x7075) that names a different file
+  const up = Buffer.from("../evil.js"); const extra = Buffer.alloc(9 + up.length);
+  extra.writeUInt16LE(0x7075, 0); extra.writeUInt16LE(5 + up.length, 2); extra[4] = 1; up.copy(extra, 9);
+  const plain = zip([{ name: "proj/a.js", text: "1" }]);
+  const cd = plain.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])), nlen = plain.readUInt16LE(cd + 28);
+  const patched = Buffer.concat([plain.subarray(0, cd + 46 + nlen), extra, plain.subarray(cd + 46 + nlen)]);
+  patched.writeUInt16LE(extra.length, cd + 30); patched.writeUInt32LE(plain.readUInt32LE(plain.length - 10) + extra.length, patched.length - 10);
+  got = await collect(archiveEntries(patched).entries, { mode: "archive" });
+  assert.deepEqual(scanFiles(got.files).map((f) => f.ruleId), ["archive-path-escape"]);
+  const long = safeName("a/" + "b".repeat(5000));
+  assert.ok(long.unsafe && long.unsafe.length < 300 && /a name of 5002 characters/.test(long.unsafe));
+});
+
+test("tar: hard links are called hard links", async () => {
+  const got = await collect(archiveEntries(tar([{ name: "p/a.js", text: "1" }, { name: "p/b.js", type: "1", linkname: "p/a.js" }])).entries, { mode: "archive" });
+  assert.equal(scanFiles(got.files).find((f) => f.ruleId === "symlink").detail, "hard link in the archive, not followed or read");
 });

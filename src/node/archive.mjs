@@ -8,10 +8,12 @@ export class ArchiveError extends Error {}
 const utf8 = (b) => Buffer.from(b).toString("utf8");
 const cstr = (b, at, len) => { const s = b.subarray(at, at + len); const z = s.indexOf(0); return utf8(z < 0 ? s : s.subarray(0, z)); };
 
-// Archive member names are untrusted. Returns { path } for a safe relative path, { unsafe } for one that is absolute or
-// climbs out with .., or { skip } for an empty name. Backslashes count as separators (Windows tools treat them so).
+// Archive member names are untrusted. Returns { path } for a safe relative path, { unsafe } for one that is absolute,
+// climbs out with .. or is absurdly long, or { skip } for an empty name. Backslashes count as separators (Windows tools
+// treat them so).
 export function safeName(raw) {
   const s = String(raw).replace(/\\/g, "/");
+  if (s.length > LIMITS.maxNameLength) return { unsafe: `${s.slice(0, 200)}… (a name of ${s.length} characters)` };
   if (s.includes("\0")) return { unsafe: s };
   if (s.startsWith("/") || /^[A-Za-z]:/.test(s)) return { unsafe: s };
   const parts = s.split("/").filter((p) => p !== "" && p !== ".");
@@ -109,18 +111,29 @@ export function zipEntries(buf, limits = LIMITS) {
     const nlen = u16(buf, at + 28), xlen = u16(buf, at + 30), clen = u16(buf, at + 32), attr = u32(buf, at + 38);
     const nameBuf = buf.subarray(at + 46, at + 46 + nlen);
     const raw = flags & 0x800 ? utf8(nameBuf) : nameBuf.toString("latin1");
-    for (let x = at + 46 + nlen, xe = x + xlen; x + 4 <= xe; ) { // zip64 extra field
-      const id = u16(buf, x), len = u16(buf, x + 2); let p = x + 4;
-      if (id === 1) { if (usize === 0xffffffff) { usize = u64(buf, p); p += 8; } if (csize === 0xffffffff) { csize = u64(buf, p); p += 8; } if (local === 0xffffffff) local = u64(buf, p); }
-      x += 4 + len;
-    }
+    const unicodeNames = []; // Info-ZIP Unicode Path fields (0x7075): some unzippers use this name instead
+    const extras = (from, to, central) => {
+      for (let x = from; x + 4 <= to; ) {
+        const id = u16(buf, x), len = u16(buf, x + 2); let p = x + 4;
+        if (id === 1 && central) { if (usize === 0xffffffff) { usize = u64(buf, p); p += 8; } if (csize === 0xffffffff) { csize = u64(buf, p); p += 8; } if (local === 0xffffffff) local = u64(buf, p); } // zip64
+        if (id === 0x7075 && len > 5 && x + 4 + len <= to) unicodeNames.push(utf8(buf.subarray(x + 9, x + 4 + len)));
+        x += 4 + len;
+      }
+    };
+    extras(at + 46 + nlen, Math.min(buf.length, at + 46 + nlen + xlen), true);
     at += 46 + nlen + xlen + clen;
     if (raw.endsWith("/")) continue;
     const name = safeName(raw);
     if (name.skip) continue;
     if (name.unsafe !== undefined) { list.push({ path: name.unsafe, type: "unsafe", raw: name.unsafe }); continue; }
     if (local + 30 > buf.length || u32(buf, local) !== 0x04034b50) { list.push({ path: name.path, type: "unreadable", size: usize, reason: "damaged entry, not read" }); continue; }
-    const dataAt = local + 30 + u16(buf, local + 26) + u16(buf, local + 28);
+    // Streaming unzippers use the name in the entry's own (local) header, others the directory's: they must agree.
+    const lnlen = u16(buf, local + 26), lxlen = u16(buf, local + 28);
+    const localName = buf.subarray(local + 30, Math.min(buf.length, local + 30 + lnlen));
+    extras(local + 30 + lnlen, Math.min(buf.length, local + 30 + lnlen + lxlen), false);
+    const other = !localName.equals(nameBuf) ? utf8(localName) : unicodeNames.find((u) => u !== raw);
+    if (other !== undefined) { const shown = `${name.path} (also named ${other.slice(0, 200)})`; list.push({ path: name.path, type: "unsafe", raw: shown }); continue; }
+    const dataAt = local + 30 + lnlen + lxlen;
     const data = buf.subarray(dataAt, Math.min(buf.length, dataAt + csize));
     if (flags & 1) { list.push({ path: name.path, type: "unreadable", size: usize, reason: "encrypted, not read" }); continue; }
     if (method !== 0 && method !== 8) { list.push({ path: name.path, type: "unreadable", size: usize, reason: `compression method ${method} is not supported, not read` }); continue; }

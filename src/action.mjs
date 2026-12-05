@@ -1,11 +1,12 @@
 // GitHub Action entry. Scans a folder in the workspace, prints the report, annotates findings, writes a job summary
-// and fails on findings at or above fail-on. It posts no comments and needs no token or permissions.
+// and fails on findings at or above fail-on, or on an incomplete scan unless allow-incomplete is true. It posts no
+// comments and needs no token or permissions.
 import { appendFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { clean } from "./rules.mjs";
-import { failsAt, scan } from "./index.mjs";
+import { exitCode, scan } from "./index.mjs";
 import { formatJson, formatText } from "./format.mjs";
 
 const input = (name, env) => (env[`INPUT_${name.toUpperCase()}`] ?? "").trim();
@@ -44,11 +45,13 @@ export async function run({ env = process.env, out = (s) => process.stdout.write
       "## take-home-check", "", `**${clean(result.verdict.headline)}**`, "", clean(result.verdict.body), "",
       ...(rows.length ? ["| Severity | Rule | Where | Snippet | Detail |", "| --- | --- | --- | --- | --- |", ...rows, ""] : []),
       ...(result.findings.length > 200 ? [`${result.findings.length - 200} more in the JSON report.`, ""] : []),
-      `Read ${result.coverage.read} of ${result.coverage.total} files. Nothing was run.`, "",
+      `${result.coverage.incomplete ? "Incomplete: read" : "Read"} ${result.coverage.read} of ${result.coverage.total} files. Nothing was run.`, "",
     ].join("\n"));
   }
-  if (failsAt(result, failOn)) { out(`::error::${escData(`take-home-check found ${result.findings.length} finding(s) at or above ${failOn}`)}\n`); return 1; }
-  return 0;
+  const code = exitCode(result, { failOn, allowIncomplete: input("allow-incomplete", env) === "true" });
+  if (code === 1) out(`::error::${escData(`take-home-check found ${result.findings.length} finding(s) at or above ${failOn}`)}\n`);
+  if (code === 3) out(`::error::${escData("take-home-check could not read every file, so the scan is incomplete (see the report); set allow-incomplete: true to accept that")}\n`);
+  return code;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) run().then((code) => { process.exitCode = code; });

@@ -17,7 +17,7 @@
   <p class="lede">A recruiter sent you a coding assignment and wants you to run it. Fake recruiters, tied to a North Korean campaign called Contagious Interview, hide malware in these repos. It starts when you run <code>npm install</code>, or when you open the folder in VS Code. This page reads the repo as text and points at the files those campaigns use, before you run anything.</p>
 
   <aside class="caution" aria-label="Before you scan">
-    <strong>Before you scan a folder.</strong> Use <code>git clone</code>; it does not run the repo's code. Do not open the folder in VS Code or another editor first, and do not run <code>npm install</code>, <code>npm start</code> or any script. Scan it here, or with <code>npx take-home-check ./folder</code>.
+    <strong>Before you scan a folder.</strong> Use <code>git clone</code> with an up-to-date git and without <code>--recursive</code>; a plain clone does not run the repo's code. Do not open the folder in VS Code or another editor first, and do not run <code>npm install</code>, <code>npm start</code> or any script. Scan it here, or with <code>npx take-home-check ./folder</code>.
   </aside>
 
   <div class="thc-grid">

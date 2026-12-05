@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "expresss": "^4.18.0",
-    "left-padd": "github:example-user/left-padd",
+    "left-padd": "github:fixture.invalid/left-padd",
     "lodash": "^4.17.21"
   }
 }

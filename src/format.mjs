@@ -20,7 +20,7 @@ export function formatText(result, { color = false, brief = false, width = 100 }
   const where = clean(t.kind === "github" ? `${t.label}${t.ref ? " at " + t.ref : ""}${t.commit ? ` (commit ${t.commit.slice(0, 7)})` : ""}` : t.label);
   const how = t.kind === "github" ? "downloaded into memory; nothing was written to disk or run" : t.kind === "archive" ? "read in memory; nothing was unpacked or run" : "nothing was run";
   out.push(`${c("bold", "take-home-check " + result.version)}  ${where}`);
-  out.push(c("dim", `Read ${cov.read} of ${cov.total} files (${how}).`));
+  out.push(cov.incomplete ? c("partial", `Incomplete: read ${cov.read} of ${cov.total} files (${how}).`) : c("dim", `Read ${cov.read} of ${cov.total} files (${how}).`));
   if (t.subpath) out.push(c("dim", clean(`Your link points at the folder ${t.subpath}; the whole repository was scanned.`)));
   out.push("");
   for (const { rule, list, severity } of report(result.findings)) {
@@ -34,11 +34,11 @@ export function formatText(result, { color = false, brief = false, width = 100 }
   }
   out.push(c(v.level, v.headline));
   out.push(...wrap(v.body, width, ""));
-  const skipped = result.skipped || [];
-  if (skipped.length) {
+  const gaps = [...(cov.truncated || []).map((t) => `Cut short: ${t.path} (${t.reason})`), ...(result.skipped || []).map((s) => `Not read: ${s.path} (${s.reason})`)];
+  if (gaps.length) {
     out.push("");
-    for (const s of skipped.slice(0, 40)) out.push(clean(`Not read: ${s.path} (${s.reason})`));
-    if (skipped.length > 40) out.push(`... and ${skipped.length - 40} more (use --json for the full list)`);
+    for (const g of gaps.slice(0, 40)) out.push(clean(g));
+    if (gaps.length > 40) out.push(`... and ${gaps.length - 40} more (use --json for the full list)`);
   }
   // A clean verdict already says this; with findings it is the one line that matters most.
   if (result.findings.length) out.push("", ...wrap("Whatever the result: run unknown code only in a disposable VM or container with no credentials, no SSH keys and no wallet.", width, "").map((l) => c("bold", l)));

@@ -1,6 +1,7 @@
-// Command line. Exit codes: 0 nothing at or above --fail-on, 1 findings at or above it, 2 usage or scan error.
+// Command line. Exit codes: 0 nothing at or above --fail-on, 1 findings at or above it, 2 usage or scan error,
+// 3 nothing at or above --fail-on but some files were not read (the result says which).
 import { LIMITS, clean } from "./rules.mjs";
-import { UsageError, VERSION, failsAt, scan } from "./index.mjs";
+import { UsageError, VERSION, exitCode, scan } from "./index.mjs";
 import { formatJson, formatRules, formatText } from "./format.mjs";
 import { ArchiveError } from "./node/archive.mjs";
 import { GithubError } from "./node/github.mjs";
@@ -15,7 +16,8 @@ Options
   --json               machine-readable result on stdout
   --fail-on <level>    exit 1 when a finding is at least this severe: high, medium, low (default) or never
   --brief              findings only, without the explanation and links for each rule
-  --exclude <path>     skip a folder or file (repeatable); skipped files are listed and the result says incomplete
+  --exclude <path>     skip a folder or file (repeatable); excluded paths are listed as not read
+  --allow-incomplete   exit 0 rather than 3 when some files could not be read
   --color / --no-color force colour on or off (default: on for a terminal, off when NO_COLOR is set)
   --max-download-mb N  largest GitHub download or archive file (default ${Math.round(LIMITS.maxDownloadBytes / 1e6)})
   --timeout <seconds>  GitHub download time limit (default ${Math.round(LIMITS.downloadTimeoutMs / 1000)})
@@ -25,11 +27,12 @@ Options
 A github.com link is downloaded as one archive into memory (GITHUB_TOKEN or GH_TOKEN is used if set, only with
 api.github.com); nothing is written to disk. That is the only network access.
 
-Exit codes: 0 nothing at or above --fail-on, 1 found something, 2 usage or scan error.
+Exit codes: 0 nothing at or above --fail-on, 1 found something, 2 usage or scan error,
+3 nothing found but the scan was incomplete (a file too large, encrypted or over a limit; the report lists them).
 `;
 
 export function parseArgs(argv) {
-  const o = { exclude: [], failOn: "low", json: false, brief: false, color: undefined, target: undefined };
+  const o = { exclude: [], failOn: "low", json: false, brief: false, color: undefined, target: undefined, allowIncomplete: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { const v = argv[++i]; if (v === undefined) throw new UsageError(`${a} needs a value`); return v; };
@@ -41,6 +44,7 @@ export function parseArgs(argv) {
     else if (a === "--exclude") o.exclude.push(val());
     else if (a === "--max-download-mb") { const n = Number(val()); if (!(n > 0)) throw new UsageError("--max-download-mb takes a positive number"); o.maxDownloadBytes = n * 1e6; }
     else if (a === "--timeout") { const n = Number(val()); if (!(n > 0)) throw new UsageError("--timeout takes a positive number of seconds"); o.timeoutMs = n * 1000; }
+    else if (a === "--allow-incomplete") o.allowIncomplete = true;
     else if (a === "--list-rules") o.listRules = true;
     else if (a === "--version" || a === "-v") o.version = true;
     else if (a === "--help" || a === "-h") o.help = true;
@@ -68,5 +72,5 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
     return 2;
   }
   stdout.write(o.json ? formatJson(result) : formatText(result, { color, brief: o.brief }));
-  return failsAt(result, o.failOn) ? 1 : 0;
+  return exitCode(result, o);
 }

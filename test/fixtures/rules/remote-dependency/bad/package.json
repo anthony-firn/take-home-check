@@ -1,6 +1,6 @@
 {
   "name": "fixture",
   "dependencies": {
-    "helper": "github:example-user/helper"
+    "helper": "github:fixture.invalid/helper"
   }
 }

@@ -1,6 +1,6 @@
 # Starter templates (false-positive check)
 
-Trimmed copies of popular starter templates, pinned to a commit. Binary assets are cut to their first 1 KB (the header is what the scanner reads). All are MIT licensed by their authors.
+Trimmed copies of popular starter templates, pinned to a commit. Binary assets are cut to their first 1 KB (the header is what the scanner reads). All are MIT licensed by their authors; their notices are in [LICENSES.md](LICENSES.md).
 
 | Folder | Source | Commit |
 | --- | --- | --- |

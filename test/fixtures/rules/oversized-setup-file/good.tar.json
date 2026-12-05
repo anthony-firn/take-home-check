@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "name": "assignment/package.json",
+      "text": "{\n  \"name\": \"assignment\",\n  \"private\": true\n}\n"
+    },
+    {
+      "name": "assignment/.vscode/tasks.json",
+      "text": "{\n  \"version\": \"2.0.0\",\n  \"tasks\": []\n}\n"
+    },
+    {
+      "name": "assignment/data/prices.csv",
+      "text": "day,price\n",
+      "padEnd": 1600000
+    }
+  ]
+}

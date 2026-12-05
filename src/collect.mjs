@@ -1,55 +1,75 @@
 // Shared reader: turns a list of entries (a folder walk, an archive, or the files a browser page was given) into the
 // scanner's input, plus an honest account of what was and was not read. No I/O of its own; safe to load in a browser.
-import { LIMITS, coverageOf, disguisedAsset, isGitDir, isTextPath, isVendor, nodeModulesDirs, scriptsPointInto, vendorCandidates } from "./rules.mjs";
+import { LIMITS, coverageOf, disguisedAsset, isArchivePath, isGitControl, isGitDir, isSetupPath, isTextPath, isVendor, nodeModulesDirs, scriptedVendorDirs, vendorCandidates } from "./rules.mjs";
 
 const kb = (n) => Math.round(n / 1000);
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const under = (p, prefix) => p === prefix || p.startsWith(prefix + "/");
+const gitRoot = (p) => { const parts = p.split("/"); return parts.slice(0, parts.findIndex((x) => x.toLowerCase() === ".git") + 1).join("/"); };
 
 /**
  * entries: iterable or async iterable of
  *   { path, type: "file", size, head(n) -> bytes, text() -> string }   a regular file (head and text may be async)
  *   { path, type: "symlink" | "hardlink", target }                       a link: reported, never followed
- *   { path, type: "unsafe", raw }                                        an archive entry whose name is absolute or climbs out
+ *   { path, type: "unsafe", raw }                                        an archive entry whose name is unsafe
  *   { path, type: "unreadable", size?, reason }                          listed but cannot be read (encrypted, device, ...)
  * opts: { mode: "folder" | "archive", committed: true when node_modules came with the repo (archive), maxFiles, exclude: [prefix] }
+ * Every entry is counted (up to LIMITS.maxListed), so the total is the real one. Setup files (package.json, .vscode,
+ * git config and hooks, ...) are read first and do not count against maxFiles. Inside a .git folder only config files and
+ * hooks are read; the object store is listed as not read.
  * Returns { files, skipped, truncated, total, read, coverage } where files is what scanFiles() takes.
  */
 export async function collect(entries, { mode = "folder", committed = mode !== "folder", maxFiles = LIMITS.maxFolderFiles, exclude = [] } = {}) {
-  const files = [], skipped = [], truncated = [], vendor = new Map(), excluded = new Map();
+  const files = [], skipped = [], truncated = [], vendor = new Map(), excluded = new Map(), gitData = new Map(), project = [];
   const prefixes = exclude.map((x) => String(x).replace(/^\.\//, "").replace(/\/+$/, "")).filter(Boolean);
-  let total = 0, read = 0, overflow = false, vendorCapped = false;
+  let total = 0, read = 0, vendorUnlisted = 0, listCut = false;
+  // Pass 1: list every entry. Nothing is read yet.
   for await (const e of entries) {
     const p = e.path;
-    if (isGitDir(p)) continue; // git's own data: never read, not counted
+    if (isGitDir(p) && !isGitControl(p)) { const r = gitRoot(p); gitData.set(r, (gitData.get(r) || 0) + 1); continue; } // git's object store
+    if (total >= LIMITS.maxListed) { listCut = true; break; }
+    total++;
     const ex = prefixes.find((x) => under(p, x));
     if (ex !== undefined) { excluded.set(ex, (excluded.get(ex) || 0) + 1); continue; }
-    if (e.type === "file" && isVendor(p)) {  // counted apart: node_modules never crowds out project files
-      if (vendor.size >= LIMITS.maxVendorListed) { vendorCapped = true; continue; }
-      vendor.set(p, e); continue;
+    if (e.type === "file" && isVendor(p)) { // apart: node_modules never crowds out project files
+      if (vendor.size < LIMITS.maxVendorListed) vendor.set(p, e); else vendorUnlisted++;
+      continue;
     }
-    if (total >= maxFiles) { overflow = true; break; }
-    total++;
+    project.push({ e, setup: isSetupPath(p) });
+  }
+  // Pass 2: read setup files first, then the rest up to maxFiles and the total text budget.
+  project.sort((a, b) => b.setup - a.setup); // stable: name order within each group
+  let counted = 0, overCap = 0, overBudget = 0, textBytes = 0;
+  for (const { e, setup } of project) {
+    const p = e.path;
+    if (!setup && counted >= maxFiles) { overCap++; continue; }
+    counted++;
     if (e.type === "symlink" || e.type === "hardlink") {
-      files.push({ path: p, symlink: e.target || "" });
-      skipped.push({ path: p, reason: e.type === "hardlink" ? "hard link, not followed" : "symbolic link, not followed" }); continue;
+      files.push({ path: p, symlink: e.target || "", ...(e.type === "hardlink" ? { hardlink: true } : {}) });
+      skipped.push({ path: p, reason: `${e.type === "hardlink" ? "hard" : "symbolic"} link, not followed`, deliberate: true }); continue;
     }
-    if (e.type === "unsafe") { files.push({ path: p, unsafe: e.raw }); skipped.push({ path: p, reason: "unsafe path in archive, not read" }); continue; }
+    if (e.type === "unsafe") { files.push({ path: p, unsafe: e.raw }); skipped.push({ path: p, reason: "unsafe name in archive, not read", deliberate: true }); continue; }
     if (e.type === "unreadable") { files.push({ path: p, size: e.size }); skipped.push({ path: p, reason: e.reason }); continue; }
     let head;
     try { head = Array.from(await e.head(LIMITS.headBytes)); } catch { skipped.push({ path: p, reason: "could not be read" }); continue; }
     const disguised = disguisedAsset(p, head);
+    const mark = disguised ? { disguised } : {};
+    if (isArchivePath(p) && !disguised) { files.push({ path: p, size: e.size, head }); skipped.push({ path: p, reason: "archive inside the repo, not opened" }); continue; }
     if (!isTextPath(p) && !disguised) { files.push({ path: p, size: e.size, head }); read++; continue; }
-    if (e.size > LIMITS.maxTextBytes) {
+    const big = e.size > LIMITS.maxTextBytes;
+    if (big && !setup) {
       skipped.push({ path: p, reason: `too large to read (${kb(e.size)} KB, limit ${kb(LIMITS.maxTextBytes)} KB)` });
-      files.push({ path: p, size: e.size, head, ...(disguised ? { disguised } : {}) }); continue;
+      files.push({ path: p, size: e.size, head, ...mark }); continue;
     }
+    if (textBytes + Math.min(e.size, LIMITS.maxTextBytes) > LIMITS.maxTotalTextBytes) { overBudget++; files.push({ path: p, size: e.size, head }); continue; }
     let text;
-    try { text = await e.text(); } catch { skipped.push({ path: p, reason: "could not be read" }); files.push({ path: p, size: e.size, head }); continue; }
-    files.push({ path: p, size: e.size, head, text, ...(disguised ? { disguised } : {}) }); read++;
+    // An oversized setup file is a finding by itself (npm and VS Code read all of it); its start is still checked.
+    try { text = big ? new TextDecoder().decode(await e.head(LIMITS.maxTextBytes)) : await e.text(); }
+    catch { skipped.push({ path: p, reason: "could not be read" }); files.push({ path: p, size: e.size, head }); continue; }
+    textBytes += text.length;
+    if (big) truncated.push({ path: p, reason: `too large to read in full (${kb(e.size)} KB, limit ${kb(LIMITS.maxTextBytes)} KB); only the start was checked` });
+    files.push({ path: p, size: e.size, head, text, ...mark, ...(big ? { oversized: true } : {}) }); read++;
   }
-  for (const [x, n] of excluded) skipped.push({ path: x, reason: `excluded (${n} file${n === 1 ? "" : "s"})` });
-  if (vendorCapped) skipped.push({ path: "(node_modules)", reason: `more than ${LIMITS.maxVendorListed} files listed; the rest were not counted` });
-  if (overflow) skipped.push({ path: "(rest of the files)", reason: `more than ${maxFiles} files; the rest were not read` });
   // node_modules: read only what the project's own files load, up to three levels, and report each directory.
   const vendorPaths = [...vendor.keys()]; const have = new Set();
   let round = files.filter((f) => f.text !== undefined);
@@ -58,16 +78,23 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
     for (const p of vendorCandidates(round, vendorPaths, have)) {
       have.add(p); const e = vendor.get(p);
       if (e.size > LIMITS.maxTextBytes) { skipped.push({ path: p, reason: "too large to read" }); continue; }
-      try { const f = { path: p, vendor: true, size: e.size, text: await e.text() }; files.push(f); next.push(f); read++; }
+      if (textBytes + e.size > LIMITS.maxTotalTextBytes) { overBudget++; continue; }
+      try { const f = { path: p, vendor: true, size: e.size, text: await e.text() }; textBytes += f.text.length; files.push(f); next.push(f); read++; }
       catch { skipped.push({ path: p, reason: "could not be read" }); }
     }
     round = next;
   }
+  const scripted = scriptedVendorDirs(files);
   for (const { dir, count } of nodeModulesDirs(vendorPaths)) {
     const n = [...have].filter((p) => p.startsWith(dir + "/")).length;
-    files.push({ path: dir, vendorDir: { count, read: n, committed, scripted: scriptsPointInto(files, dir) } });
+    files.push({ path: dir, vendorDir: { count, read: n, committed, scripted: scripted.has(dir) } });
     if (count - n > 0) skipped.push({ path: dir, reason: `node_modules: ${count - n} of ${count} files not read` });
   }
-  total += vendor.size + [...excluded.values()].reduce((a, b) => a + b, 0);
+  for (const [x, n] of excluded) skipped.push({ path: x, reason: `excluded (${plural(n, "file")})`, deliberate: true });
+  for (const [r, n] of gitData) skipped.push({ path: r, reason: `git's own data (${plural(n, "file")}), not read; its config and hooks were read`, deliberate: true });
+  if (vendorUnlisted) skipped.push({ path: "(node_modules)", reason: `more than ${LIMITS.maxVendorListed} files; ${vendorUnlisted} more were counted but not listed or read` });
+  if (overCap) skipped.push({ path: "(more files)", reason: `more than ${maxFiles} project files: ${plural(overCap, "file")} not read (setup files were read first)` });
+  if (overBudget) skipped.push({ path: "(more files)", reason: `${plural(overBudget, "file")} not read: the ${Math.round(LIMITS.maxTotalTextBytes / 1e6)} MB reading budget was used up` });
+  if (listCut) skipped.push({ path: "(rest of the files)", reason: `more than ${LIMITS.maxListed} files; the rest were not counted or read` });
   return { files, skipped, truncated, total, read, coverage: coverageOf({ read, total, skipped, truncated, mode }) };
 }
