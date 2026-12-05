@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { RULES, SOURCES } from "../src/rules.mjs";
 import { ROOT } from "./helpers.mjs";
 import { rulesTable } from "../scripts/readme-rules.mjs";
+import { demoBlock } from "../scripts/demo-svg.mjs";
 
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 
@@ -31,6 +32,12 @@ test("README rule table matches the rules (run npm run readme-rules after changi
   assert.ok(block, "README has the generated rules block");
   assert.equal(block[1], rulesTable());
   for (const r of RULES) assert.ok(block[1].includes(`\`${r.id}\``), r.id);
+});
+
+test("README's text demo is the CLI's real output (run npm run demo-svg after changing the output)", () => {
+  const block = /<!-- demo:start -->\n([\s\S]*?)<!-- demo:end -->/.exec(readFileSync(join(ROOT, "README.md"), "utf8"));
+  assert.ok(block, "README has the generated demo block");
+  assert.equal(block[1], demoBlock());
 });
 
 test("docs run a pinned release from git until the npm package is published", () => {

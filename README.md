@@ -10,6 +10,44 @@ The `#v0.1.0` pins a release tag, so you run a reviewed release rather than what
 
 ![take-home-check flagging a VS Code task that runs on folder open, a font file that is really obfuscated JavaScript, and a base64-hidden payload URL](docs/demo.svg)
 
+<details>
+<summary>The same output as text</summary>
+
+<!-- demo:start -->
+```console
+$ npx github:anthony-firn/take-home-check#v0.1.0 ./crypto-dashboard
+take-home-check 0.1.0  ./crypto-dashboard
+Read 7 of 7 files (nothing was run).
+
+[HIGH] VS Code task that runs when you open the folder  (vscode-folder-open)
+  - high .vscode/tasks.json:7  "command": "node public/fonts/fa-brands-regular.woff2",  [what that task runs]
+  - high .vscode/tasks.json:12  "runOn": "folderOpen"
+
+[HIGH] Image or font file that is really text or code  (disguised-asset)
+  - high .vscode/tasks.json:7  "command": "node public/fonts/fa-brands-regular.woff2",  [runs an image, font or stylesheet as a program]
+  - high public/fonts/fa-brands-regular.woff2  public/fonts/fa-brands-regular.woff2: starts with "const _0x2f1a=['log','de"  [named .woff2 but the contents are text]
+
+[HIGH] Obfuscated JavaScript  (obfuscated-js)
+  - high public/fonts/fa-brands-regular.woff2:1  const _0x2f1a=['log','demo'],_0x3b2c=function(_0x1d4e){return _0x2f1a[_0x1d4e];};
+  - high public/fonts/fa-brands-regular.woff2:2  module.exports=_0x3b2c; // inert demo fixture: text where a font should be
+
+[HIGH] Web address hidden as base64 or hex  (encoded-url)
+  - high server/config/.config.env:2  API_KEY="aHR0cHM6Ly9hLmludmFsaWQubnBvaW50LmlvL3A="  [decodes to https://a.invalid.npoint.io/p]
+
+[MEDIUM] Install-time script  (lifecycle-script)
+  - medium package.json:6  "postinstall": "node server/setup.js"  [postinstall runs when you install]
+
+Found 8 things to look at, 7 of them high priority.
+A finding is a reason to read that code, not proof of malware. Do not run npm install, npm run or
+open the folder in an editor until you have read the listed files.
+
+Whatever the result: run unknown code only in a disposable VM or container with no credentials, no
+SSH keys and no wallet.
+```
+<!-- demo:end -->
+
+</details>
+
 Since 2023, attackers linked to North Korea have posed as recruiters and sent developers "take-home assignments" that steal passwords, SSH keys and crypto wallets. Security teams call the campaign Contagious Interview or DeceptiveDevelopment. Nothing in the repo looks wrong at first glance. The malware starts when you run `npm install`, or as soon as you open the folder in VS Code and click Trust ([Microsoft](https://www.microsoft.com/en-us/security/blog/2026/03/11/contagious-interview-malware-delivered-through-fake-developer-job-interviews/), [Unit 42](https://unit42.paloaltonetworks.com/north-korean-threat-actors-lure-tech-job-seekers-as-fake-recruiters/), [ESET](https://www.welivesecurity.com/en/eset-research/deceptivedevelopment-targets-freelance-developers/)). take-home-check looks before you do either.
 
 ## 60-second quickstart
@@ -143,7 +181,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; checkout runs no repo code
         with:
           persist-credentials: false
-      - uses: anthony-firn/take-home-check@v0   # pin to a full commit SHA in production
+      - uses: anthony-firn/take-home-check@v0   # v0 moves to each 0.x release; for a fixed version, pin a full commit SHA
         with:
           fail-on: high        # high (default), medium, low or never
           # allow-incomplete: true   # pass when nothing was found but some files could not be read
