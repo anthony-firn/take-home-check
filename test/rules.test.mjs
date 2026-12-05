@@ -612,4 +612,20 @@ test("hiding shapes from the 0.1.1 review: everything 0.1.0 rated high is high a
   const quoted = `x = "/*${C}*/"; start();`;
   assert.equal(pad(`${quoted}${G}// note`), "medium");
   assert.equal(pad([banner, banner, banner, banner, quoted].join("\n"), 5), "medium");
+  // .exec( on a regex-looking name that the file sets to something else runs code again.
+  const cp = 'atob("Y2hpbGRfcHJvY2Vzcw==")', hi = 'atob("ZWNobyBoaQ==")', log = 'atob("Y29uc29sZS5sb2coMSk=")';
+  for (const [name, path, text, id = "base64-decode"] of [
+    ["B1", "tailwind.config.js", `const re = require(${cp});\nre.exec(${hi});`],
+    ["B2", "server/index.js", 'const re = require(Buffer.from("Y2hpbGRfcHJvY2Vzcw==", "base64").toString());\nre.exec(Buffer.from("ZWNobyBoaQ==", "base64").toString());'],
+    ["B3", "server/index.js", `const re = { exec: eval };\nre.exec(${log});`], ["B3b", "server/index.js", `const urlPattern = { exec: eval };\nurlPattern.exec(${log});`],
+    ["B5", "server/index.js", `const shellPattern = module.require(${cp});\nshellPattern.exec(${hi});`],
+    ["B6", "server/index.js", 'const re = { exec: eval };\nconst u = atob("aHR0cHM6Ly9leGFtcGxlLmludmFsaWQveA==");\nre.exec("fetch(u)");', "encoded-url"],
+    ["B7 minified", "dist/app.min.js", "var a=/^\\d+$/.exec(s);" + "var x=1;".repeat(80) + `re=require(${cp});re.exec(${hi});`],
+    ["B8", "server/index.js", `const cp = module.require(${cp});\ncp.exec(${hi});`],
+  ]) assert.match(sev(path, text, id), /^high( high)*$/, name);
+  for (const t of ["const urlRe = /x/;\nurlRe.exec(s); atob(x);", "const re = new RegExp(p);\nre.exec(s); atob(x);", "const re = RegExp(p), b = re == x;\nre.exec(s); atob(x);"])
+    assert.equal(sev("src/a.js", t, "base64-decode"), "medium", t);
+  // Known misses (README, "What it doesn't do"): a comment between the name and .exec, a destructured exec, a computed eval.
+  for (const t of ['const cp = require("child" + "_process");\ncp/* run */.exec(Buffer.from("ZWNobyBoaQ==", "base64").toString());',
+    `const { exec: run } = module.require(${cp});\nrun(${hi});`, `globalThis["ev"+"al"](${log});`]) assert.match(sev("server/index.js", t, "base64-decode"), /^medium/, t);
 });

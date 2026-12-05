@@ -358,6 +358,10 @@ const NETWORK = /\b(fetch\s*\(|axios|XMLHttpRequest|https?\.(get|request)\s*\(|r
 // .exec( counts unless its receiver is plainly a regular expression (/x/g.exec, re.exec, urlRegex.exec, NAME_RE.exec):
 // RegExp's exec runs nothing, and child_process's exec needs child_process named somewhere, which counts by itself.
 const RUNS_STRINGS = /(?<![\w.$])eval\s*(?:\?\.\s*)?\(|\(\s*0\s*,\s*eval\s*\)|globalThis\.eval|new\s+Function|(?<![\w.$])Function\s*\(\s*['"`]|child_process|execSync|(?<!\/[dgimsuvy]{0,8}|(?<![\w$])(?:re|rx|regex|regexp|pattern)|[a-z\d_$](?:Re|RE|Rx|Regex|RegExp|Regexp|REGEX|Pattern|PATTERN))\.exec\(|(?<![\w.])exec\s*\(|vm\.run/;
+// A regex-looking name that the file sets to something other than a regex (re = require(…), urlPattern = { exec: eval })
+// makes .exec( count again. The lookahead takes the spaces itself, so it cannot backtrack into "re = /x/" and match.
+const EXEC_ALIAS = /(?<![\w$.])(?:re|rx|regex|regexp|pattern|[\w$]*[a-z\d_$](?:Re|RE|Rx|Regex|RegExp|Regexp|REGEX|Pattern|PATTERN))\s*=(?![=>])(?!\s*(?:\/|(?:new\s+)?RegExp\b))/;
+const runsStrings = (t) => RUNS_STRINGS.test(t) || (/\.exec\s*\(/.test(t) && EXEC_ALIAS.test(t));
 const SUSPECT_HOSTS = /(?:https?:\/\/|['"`])([a-z0-9.-]{0,100}(?:vercel\.app|workers\.dev|pages\.dev|netlify\.app|ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com|bit\.ly|tinyurl\.com|t\.ly|is\.gd|cutt\.ly|rb\.gy|shorturl\.at|jsonkeeper\.com|npoint\.io|jsonsilo\.com|jsonbin\.io|pastebin\.com|paste\.ee|rentry\.co|discord(?:app)?\.com\/api\/webhooks|api\.telegram\.org\/bot|api\.trongrid\.io|fullnode\.mainnet\.aptoslabs\.com|bsc-dataseed[0-9.a-z-]*\.(?:binance|bnbchain)\.org|bsc-testnet[a-z0-9.-]*|binplorer\.com|blockchair\.com|blockcypher\.com|ethplorer\.io|eth-mainnet\.[a-z.]*|cloudflare-eth\.com|rpc\.ankr\.com)[^\s'"`)]{0,200})/i;
 // Paths and extension IDs a credential stealer reads: the wallet extensions in Unit 42's BeaverTail table and the browser,
 // keychain and Solana key paths in Socket's write-up. A take-home project has no reason to name any of them.
@@ -548,7 +552,7 @@ export const RULES = [
     check(file) {
       if (!isCodeKind(file.kind)) return [];
       const hits = lineScan(file, /\batob\s*\(|Buffer\.from\([^)]{0,200}['"`]base64['"`]|\bfromBase64\b|b64decode\s*\(/);
-      const combo = RUNS_STRINGS.test(file.text);
+      const combo = runsStrings(file.text);
       return hits.map((h) => combo ? { ...h, severity: "high", detail: "this file also runs code from strings or starts processes" } : h);
     },
   },
@@ -773,7 +777,7 @@ export const RULES = [
           const url = decodeUrl(m[0]);
           if (!url) continue;
           out.push({ line: i + 1, snippet: snippetOf(file.lines[i], m.index), detail: `decodes to ${clean(url).slice(0, 100)}`,
-            ...(RUNS_STRINGS.test(file.text) || file.kind === "config" || SUSPECT_HOSTS.test(url) ? { severity: "high" } : {}) });
+            ...(runsStrings(file.text) || file.kind === "config" || SUSPECT_HOSTS.test(url) ? { severity: "high" } : {}) });
           break;
         }
       }
