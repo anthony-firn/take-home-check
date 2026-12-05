@@ -673,7 +673,7 @@ export const RULES = [
   {
     id: "typosquat-name", severity: "medium", title: "Dependency name close to a popular package",
     why: "Attackers publish packages whose names differ from a famous one by a letter, a dash or a swapped character, hoping you install the wrong one. This uses a small built-in list, so it only catches near-misses of well-known names. Check that the name is the one you meant.",
-    docs: [cite("socket", "Socket research"), { title: "npm package page", url: "https://www.npmjs.com/" }],
+    docs: [cite("socket", "Socket research"), { title: "SpellBound: defending against package typosquatting (Taylor et al., 2020)", url: "https://arxiv.org/abs/2003.03471" }],
     check(file) {
       if (file.kind !== "pkg") return [];
       const parsed = parseWithLines(file.text); const pkg = parsed && parsed.value; const out = [];
