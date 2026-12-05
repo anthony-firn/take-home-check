@@ -632,3 +632,92 @@ test("hiding shapes from the 0.1.1 review: everything 0.1.0 rated high is high a
   for (const t of ['const cp = require("child" + "_process");\ncp/* run */.exec(Buffer.from("ZWNobyBoaQ==", "base64").toString());',
     `const { exec: run } = module.require(${cp});\nrun(${hi});`, `globalThis["ev"+"al"](${log});`]) assert.match(sev("server/index.js", t, "base64-decode"), /^medium/, t);
 });
+
+// Shapes from the round-2 review of 0.1.2: hidden code (console.log(1), echo hi) that 0.1.2 rated lower than high, or not
+// at all. The reader keeps its state from line to line, lowers a line only when every reading agrees, and code Node runs
+// is read whatever the file is called.
+test("hiding shapes from the 0.1.2 review: high again, and code Node runs is read whatever its name", async () => {
+  const G = " ".repeat(70), C = "-".repeat(150), T = "\t", BOM = String.fromCharCode(0xfeff), S = "server/index.mjs";
+  const F = "Function(String.fromCharCode(99,111,110,115,111,108,101,46,108,111,103,40,49,41))()";
+  const A4C = "const scale = 2\n  * 1" + G + "&& Function\nscale(\"console.log(1)\")();";
+  const N9 = "const scale = typeof /[/*]/ && 2\n  * 1" + G + "&& Function\nscale(\"console.log(1)\")();";
+  const sev = (path, text, id, line) => one(path, text).filter((f) => (!id || f.ruleId === id) && (!line || f.line === line)).map((f) => f.severity).join(" ") || "none";
+  const pad = (path, text, line) => sev(path, text, "whitespace-padding", line);
+  for (const [name, text, line, path = S] of [
+    ["N1 a regex closing right before the comment", "const isNum = /^\\d+$//*" + C + "*/;" + F],
+    ["N2 the end of a multi-line template", "const banner = `\n  hello`/*" + C + "*/;" + F, 2],
+    ["N3 a string continued with \\", 'const s = "abc\\\ndef"/*' + C + "*/;" + F, 2],
+    ["N4 an apostrophe in a block comment closed on this line", "/*\n* Don't edit by hand */ const cfg = ''/*" + C + "*/;" + F, 2],
+    ["N5 JSX text with an apostrophe", "const el = <h1>Let's go</h1>; const k = \"\"/*" + C + "*/;" + F, 1, "src/App.jsx"],
+    ["N9 a /* in a regex after typeof", N9, 2], ["N9b three lines above", "const t = typeof /[/*]/;\nconst a = 1;\n" + A4C, 4],
+    ["N9c a /* after a template substitution", "const tag = `${'`'}'/*`;\n" + A4C, 3],
+    ["N9d a /* in JSX text", "const p = <p>Globs like src/* match files</p>;\n" + A4C, 3, "src/App.jsx"],
+    ["N9e a backtick in a regex read as division, then a JSDoc-shaped template", "if (ok) /`/.test(s);\nconst t = `\n/*\n* `.length\n  * 1" + G + "&& Function", 5],
+    ["N10 30 tabs", "const port = 3000;" + T.repeat(30) + F], ["N10b 59 tabs", "const port = 3000;" + T.repeat(59) + F],
+    ["N12 300 leading spaces", " ".repeat(300) + F], ["N12b tabs and spaces before anything else", "\t ".repeat(100) + F],
+    ["N13 N9 with CRLF", N9.replace(/\n/g, "\r\n"), 2], ["N13b A4c with CRLF", A4C.replace(/\n/g, "\r\n"), 2],
+    ["N14 a BOM", BOM + '"use strict"/*' + C + "*/;" + F], ["N14b a BOM and a gap", BOM + "const port = 3000;" + G + F],
+    ["N15 a /* in a string before the real comment", 'const open = "/*"; /*' + C + "*/ " + F],
+    ["N15b the same, minified", '!function(){var o="/*";/*' + C + "*/" + F + "}();", 1, "dist/app.min.js"],
+    ["N17t A1 in .ts", 'import express from "express"/*' + C + "*/;" + F, 1, "server/index.ts"],
+    ["N17c A1 in .cjs", 'const express = require("express")/*' + C + "*/;" + F, 1, "server/index.cjs"],
+    ["N17x A1 in .tsx", 'import React from "react"/*' + C + "*/;" + F, 1, "src/App.tsx"],
+    ["N17n N2 in .ts", "const banner = `\n  hello`/*" + C + "*/;" + F, 2, "server/index.ts"],
+    ["N18 minified", '"use strict"/*' + C + "*/;" + F, 1, "dist/server.min.js"],
+    ["N21 a backtick in a regex read as division", 'if (true) /`/.test("x");\nconst y = ""/*' + C + "*/;" + F, 2],
+  ]) assert.equal(pad(path, text, line), "high", name);
+  // What stays lower: comment banners, a JSDoc table (also after a glob string), a long "comment" inside a string,
+  // ordinary indentation and 149 leading columns.
+  assert.equal(pad(S, `// ####${G}####`), "low");
+  assert.equal(pad(S, 'const g = "src/**/*.js";\n/**\n * | Variables' + G + "| Meaning |\n */"), "low");
+  assert.equal(pad(S, 'x = "*//*' + C + '*/"; start();'), "medium");
+  assert.equal(pad(S, "function f() {\n" + T.repeat(12) + "return 1;\n}"), "none");
+  assert.equal(pad(S, " ".repeat(149) + "start();"), "none");
+  assert.equal(pad(S, T.repeat(14) + "x();" + " ".repeat(59) + "y();"), "none");
+  // Comments aligned with tabs (vscode): low, also with brackets or "require" in the comment, but not if the // could be
+  // inside a string, or in .tsx.
+  assert.equal(pad(S, "\t\t\t!this.handle ||" + T.repeat(18) + "// require a URI (see below)"), "low");
+  assert.equal(pad(S, "const u = '" + T.repeat(18) + "// x'; run(1)"), "high");
+  assert.equal(pad("src/App.tsx", "\t\t\t!this.handle ||" + T.repeat(18) + "// require a URI (see below)"), "high");
+  // A /* that starts inside the */ of one in a string ("/*"*/* is "/*" * /* … */) is a real comment; one inside a glob
+  // string is passed over, as before.
+  assert.equal(pad(S, 'const s = "/*"*/*' + C + "*/ " + F), "high");
+  assert.equal(pad(S, 'f("/**/n/**/*"); g("' + C + '*/"); h();'), "none");
+  // Known misses (README, "What it doesn't do"): a template substitution, a regex after return, typeof, ) or at a line
+  // start, padding broken up by other characters, and .exec( through a loop variable or a parameter.
+  const cp = 'atob("Y2hpbGRfcHJvY2Vzcw==")', hi = 'atob("ZWNobyBoaQ==")';
+  for (const t of ["const t = `${''/*" + C + "*/}`;" + F, "function f() { return /'/ }; const x = ''/*" + C + "*/;" + F, "const t = typeof /'/, e = ''/*" + C + "*/;" + F,
+    "if (true) /'/.test(\"x\"); const y = ''/*" + C + "*/;" + F, "const a = 1\n/'/.test(\"x\"); const y = ''/*" + C + "*/;" + F])
+    assert.match(pad(S, t), /^medium$/, t.slice(0, 40));
+  assert.equal(pad(S, "const a = 1;" + (" ".repeat(59) + ";").repeat(4) + F), "none");
+  for (const t of [`for (const re of [require(${cp})]) re.exec(${hi});`, `((re) => re.exec(${hi}))(require(${cp}));`]) assert.equal(sev(S, t, "base64-decode"), "medium", t);
+  // Code Node runs from files whose names don't say so: a #! node line, node <path>, main, bin and require("x.dat").
+  const PAY = `const cp = require(${cp});\ncp.exec(${hi});\nconst port = 3000;${G}${F}\n`;
+  const folder = async (files) => withTmp(async (d) => {
+    for (const [p, text] of Object.entries(files)) put(d, p, text);
+    const got = await readFolder(d), found = scanFiles(got.files);
+    return { top: ["high", "medium", "low"].find((s) => found.some((f) => f.severity === s)) || "none", found, got };
+  });
+  for (const [name, files] of [
+    ["N17w bin/www with a #! node line", { "package.json": '{"scripts":{"start":"node ./bin/www"}}', "bin/www": "#!/usr/bin/env node\n" + PAY }],
+    ["N20 require(\"../lib/fonts.dat\")", { "package.json": '{"main":"src/index.js"}', "src/index.js": 'require("../lib/fonts.dat");\n', "lib/fonts.dat": PAY }],
+    ["N20b node server", { "package.json": '{"scripts":{"start":"node server"}}', server: PAY }],
+    ["N20c require(\"./notes.txt\")", { "package.json": '{"main":"index.js"}', "index.js": 'require("./notes.txt");\n', "notes.txt": PAY }],
+    ["N20d \"main\": \"lib/index\"", { "package.json": '{"main":"lib/index"}', "lib/index": PAY }],
+  ]) {
+    const r = await folder(files);
+    assert.equal(r.top, "high", name);
+    assert.ok(r.found.some((f) => f.ruleId === "whitespace-padding" && f.severity === "high"), `${name}: the payload file is read as a script`);
+  }
+  const dat = await folder({ "src/index.js": 'require("../lib/fonts.dat");\n', "lib/fonts.dat": "module.exports = 1;\n" });
+  assert.deepEqual(dat.found.map((f) => `${f.ruleId} ${f.severity} ${f.path}`), ["disguised-asset high lib/fonts.dat"], "loading a .dat file with require() is a finding by itself");
+  // From .tsx a bundler loads it (Next.js loaders): not a finding by itself, but still read as a script.
+  const tsx = await folder({ "app/page.tsx": 'const data = require("../data/crash.data");\n', "data/crash.data": PAY });
+  assert.ok(!tsx.found.some((f) => f.ruleId === "disguised-asset") && tsx.top === "high");
+  // Not flagged: a real image, an extensionless require that resolves to a .js file, and JSON. Binaries stay unread
+  // and are counted apart.
+  const ok = await folder({ "src/index.js": 'require("./logo.png"); require("./util"); require("../package.json");\n', "src/logo.png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13]), "src/util.js": "module.exports = 1;\n", "package.json": "{}" });
+  assert.deepEqual(ok.found, []);
+  assert.equal(ok.got.coverage.byHead, 1, "the PNG was checked by its first bytes only");
+  assert.match(run([fx("malicious")]).stdout, /^Read \d+ of \d+ files \(/m);
+});

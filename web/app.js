@@ -167,7 +167,7 @@ async function scanFolder(list) {
   const got = await collect(entries, { mode: "folder", committed: false });
   const findings = scanFiles(got.files);
   say("Done. Everything was read on this device. Nothing was uploaded.");
-  show(findings, got.coverage, `Read ${got.read} of ${got.total} files in the folder you chose.`);
+  show(findings, got.coverage, `Read ${got.read} of ${got.total} files in the folder you chose${got.byHead ? ` (${got.byHead} only by their first bytes)` : ""}.`);
 }
 
 async function guarded(job, button) {

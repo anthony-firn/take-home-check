@@ -1,6 +1,6 @@
 // Shared reader: turns a list of entries (a folder walk, an archive, or the files a browser page was given) into the
 // scanner's input, plus an honest account of what was and was not read. No I/O of its own; safe to load in a browser.
-import { LIMITS, coverageOf, disguisedAsset, gitFolders, inGitFolder, inGitFolderDir, isArchivePath, isGitControl, isGitDir, isSetupPath, isTextPath, isVendor, nodeModulesDirs, scriptedVendorDirs, vendorCandidates } from "./rules.mjs";
+import { LIMITS, classify, coverageOf, disguisedAsset, gitFolders, inGitFolder, inGitFolderDir, isArchivePath, isGitControl, isGitDir, isSetupPath, isTextPath, isVendor, nodeModulesDirs, runTargets, scriptedVendorDirs, textHead, vendorCandidates } from "./rules.mjs";
 
 const kb = (n) => Math.round(n / 1000);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -18,7 +18,9 @@ const gitRoot = (p) => { const parts = p.split("/"); return parts.slice(0, parts
  * git config and hooks, ...) are read first and do not count against maxFiles. Inside a .git folder only config files and
  * hooks are read, and links are reported; the object store is listed as not read. A git folder committed under another name (gitFolders) has its
  * config and hooks read first as well.
- * Returns { files, skipped, truncated, total, read, coverage } where files is what scanFiles() takes.
+ * Files that Node runs although their names do not say so (a #! node line, node <path> in a package.json script, main,
+ * bin, or a require of a name Node does not know) are read as scripts. Every other file is checked by its first bytes only.
+ * Returns { files, skipped, truncated, total, read, byHead, coverage } where files is what scanFiles() takes.
  */
 export async function collect(entries, { mode = "folder", committed = mode !== "folder", maxFiles = LIMITS.maxFolderFiles, exclude = [] } = {}) {
   const files = [], skipped = [], truncated = [], vendor = new Map(), excluded = new Map(), gitData = new Map(), project = [];
@@ -44,7 +46,8 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
   for (const x of project) if (inGitFolder(x.e.path, gitDirs) || (isLink(x.e) && (isGitDir(x.e.path) || inGitFolderDir(x.e.path, gitDirs)))) { x.setup = true; x.gitmeta = true; }
   // Pass 2: read setup files first, then the rest up to maxFiles and the total text budget.
   project.sort((a, b) => b.setup - a.setup); // stable: name order within each group
-  let counted = 0, overCap = 0, overBudget = 0, textBytes = 0;
+  let counted = 0, overCap = 0, overBudget = 0, textBytes = 0, byHead = 0;
+  const headOnly = new Map(); // path -> { e, head, k }: files checked by their first bytes only, until something runs them
   for (const { e, setup, gitmeta } of project) {
     const p = e.path;
     if (!setup && counted >= maxFiles) { overCap++; continue; }
@@ -58,9 +61,11 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
     let head;
     try { head = Array.from(await e.head(LIMITS.headBytes)); } catch { skipped.push({ path: p, reason: "could not be read" }); continue; }
     const disguised = disguisedAsset(p, head);
-    const mark = disguised ? { disguised } : gitmeta ? { gitmeta } : {};
+    // A file without a code extension that starts with #!/usr/bin/env node (express-generator's bin/www) is a program.
+    const shebang = !isTextPath(p) && !disguised && /^#![^\n]{0,60}\b(?:node|nodejs|bun|deno|tsx|ts-node)\b/.test(String.fromCharCode(...head));
+    const mark = disguised ? { disguised } : gitmeta ? { gitmeta } : shebang ? { runs: "#!" } : {};
     if (isArchivePath(p) && !disguised) { files.push({ path: p, size: e.size, head }); skipped.push({ path: p, reason: "archive inside the repo, not opened" }); continue; }
-    if (!isTextPath(p) && !disguised && !gitmeta) { files.push({ path: p, size: e.size, head }); read++; continue; }
+    if (!isTextPath(p) && !disguised && !gitmeta && !shebang) { headOnly.set(p, { e, head, k: files.length }); files.push({ path: p, size: e.size, head }); read++; byHead++; continue; }
     const big = e.size > LIMITS.maxTextBytes;
     if (big && !setup) {
       skipped.push({ path: p, reason: `too large to read (${kb(e.size)} KB, limit ${kb(LIMITS.maxTextBytes)} KB)` });
@@ -74,6 +79,21 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
     textBytes += text.length;
     if (big) truncated.push({ path: p, reason: `too large to read in full (${kb(e.size)} KB, limit ${kb(LIMITS.maxTextBytes)} KB); only the start was checked` });
     files.push({ path: p, size: e.size, head, text, ...mark, ...(big ? { oversized: true } : {}) }); read++;
+  }
+  // Files Node runs or loads as code although their names do not say so: read them as scripts. Up to three rounds, as a
+  // file read this way can load another.
+  for (let round = 0; round < 3; round++) {
+    const at = new Map(files.map((f, k) => [f.path, k])); let added = 0;
+    for (const [p, why] of runTargets(files)) {
+      const k = at.get(p); if (k === undefined || isVendor(p)) continue;
+      const f = files[k], h = headOnly.get(p);
+      if (h) {
+        if (!textHead(h.head) || h.e.size > LIMITS.maxTextBytes || textBytes + h.e.size > LIMITS.maxTotalTextBytes) continue;
+        let text; try { text = await h.e.text(); } catch { continue; }
+        textBytes += text.length; files[k] = { path: p, size: h.e.size, head: h.head, text, runs: why }; headOnly.delete(p); byHead--; added++;
+      } else if (f.text !== undefined && !f.runs && ["doc", "other"].includes(classify(p))) { f.runs = why; added++; } // notes.txt; not a .js file under .github
+    }
+    if (!added) break;
   }
   // node_modules: read only what the project's own files load, up to three levels, and report each directory.
   const vendorPaths = [...vendor.keys()]; const have = new Set();
@@ -101,5 +121,5 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
   if (overCap) skipped.push({ path: "(more files)", reason: `more than ${maxFiles} project files: ${plural(overCap, "file")} not read (setup files were read first)` });
   if (overBudget) skipped.push({ path: "(more files)", reason: `${plural(overBudget, "file")} not read: the ${Math.round(LIMITS.maxTotalTextBytes / 1e6)} MB reading budget was used up` });
   if (listCut) skipped.push({ path: "(rest of the files)", reason: `more than ${LIMITS.maxListed} files; the rest were not counted or read` });
-  return { files, skipped, truncated, total, read, coverage: coverageOf({ read, total, skipped, truncated, mode }) };
+  return { files, skipped, truncated, total, read, byHead, coverage: coverageOf({ read, total, skipped, truncated, mode, byHead }) };
 }

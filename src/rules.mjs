@@ -189,7 +189,7 @@ export function disguisedAsset(path, head) {
   if (!magic || !head || head.length < 8) return false;
   if (magic.some((m) => m.every((b, i) => head[i] === b))) return false;
   if (String.fromCharCode(...Array.from(head).slice(0, LFS_POINTER.length)) === LFS_POINTER) return false; // Git LFS pointer
-  return Array.from(head).every((b) => b === 9 || b === 10 || b === 13 || (b >= 0x20 && b < 0x7f) || b >= 0x80);
+  return textHead(head);
 }
 
 // Show every control, invisible and direction-changing character as <U+XXXX> so no repo-derived text can move the
@@ -782,9 +782,14 @@ export const RULES = [
     docs: [cite("osm-font", "OpenSourceMalware: fake font"), cite("seal", "SEAL report"), cite("trend", "Trend research")],
     check(file) {
       if (file.disguised) return [{ line: 0, snippet: clean(`${file.path}: starts with ${JSON.stringify(String.fromCharCode(...Array.from(file.head || []).slice(0, 24)))}`), detail: `named .${ext(file.path)} but the contents are text` }];
-      if (!["pkg", "vscode", "shell", "script", "config", "devcontainer", "ci", "doc", "gitmeta"].includes(file.kind)) return [];
-      return lineScan(file, /(?<![\w@.\/\\-])(?:node|nodemon|bun|deno run)\s+(?:-[-\w=]{1,64}\s+){0,8}["']?[\w@.\/\\-]{0,200}\.(?:woff2?|ttf|otf|eot|png|jpe?g|gif|ico|bmp|webp|svg|css|map)\b/i,
-        () => ({ detail: "runs an image, font or stylesheet as a program", ...(file.kind === "doc" ? { severity: "medium" } : {}) }));
+      // require() runs any file whose extension Node doesn't know as JavaScript: require("../lib/fonts.dat"). Not from .jsx
+      // or .tsx, which a bundler compiles: its loaders decide what a .data file is (next.config.js), and the file is still
+      // read as a script.
+      const from = typeof file.runs === "string" && file.runs.startsWith("require ") && !/\.[jt]sx$/.test(file.runs) ? file.runs.slice(8) : "";
+      const named = from && base(file.lpath).includes(".") ? [{ line: 0, snippet: clean(`${file.path}: loaded by ${from}`), detail: `named .${ext(file.path)}, but require() runs it as JavaScript` }] : [];
+      if (!["pkg", "vscode", "shell", "script", "config", "devcontainer", "ci", "doc", "gitmeta"].includes(file.kind)) return named;
+      return named.concat(lineScan(file, /(?<![\w@.\/\\-])(?:node|nodemon|bun|deno run)\s+(?:-[-\w=]{1,64}\s+){0,8}["']?[\w@.\/\\-]{0,200}\.(?:woff2?|ttf|otf|eot|png|jpe?g|gif|ico|bmp|webp|svg|css|map)\b/i,
+        () => ({ detail: "runs an image, font or stylesheet as a program", ...(file.kind === "doc" ? { severity: "medium" } : {}) })));
     },
   },
   {
@@ -969,7 +974,7 @@ export function nearPopular(name) {
 export function makeFile(path, text, size, head, extra = {}) {
   let kind = classify(path);
   if (extra.vendor) kind = JS_EXT.has(ext(path)) ? "script" : "other";
-  if (extra.disguised) kind = "script";
+  if (extra.disguised || extra.runs) kind = "script"; // runs: Node runs or loads it as code (#! node, node <path>, main, bin, require)
   if (extra.gitmeta && kind === "other") kind = "gitmeta"; // config and hooks of a git folder outside .git (gitFolders)
   return { path, lpath: path.toLowerCase(), kind, size: size ?? (text ? text.length : 0), head, text: text ?? "", lines: text == null ? [] : text.split(/\r\n|\r|\n/), ...extra };
 }
@@ -986,7 +991,7 @@ export function scanFiles(files, rules = RULES) {
   for (const f of files) {
     if (isVendor(f.path) && !f.vendor && !f.vendorDir && f.unsafe === undefined) continue;
     const extra = {};
-    for (const k of ["vendor", "vendorDir", "disguised", "oversized", "hardlink", "gitmeta"]) if (f[k]) extra[k] = f[k];
+    for (const k of ["vendor", "vendorDir", "disguised", "oversized", "hardlink", "gitmeta", "runs"]) if (f[k]) extra[k] = f[k];
     for (const k of ["symlink", "unsafe"]) if (f[k] !== undefined) extra[k] = f[k];
     const file = makeFile(f.path, f.text, f.size, f.head, extra);
     for (const rule of rules) {
@@ -1005,10 +1010,11 @@ export function scanFiles(files, rules = RULES) {
 // tarball fetched by the command line). "skipped" and "truncated" are files that were not read in full; any of them
 // makes the result incomplete, except skips marked deliberate: paths you excluded, links and unsafe archive entries
 // (each reported as a finding) and git's object store.
-export function coverageOf({ read = 0, total = 0, skipped = [], truncated = [], mode = "folder" } = {}) {
+// byHead: files checked only by their first bytes (images, fonts, binaries): counted as read, and said separately.
+export function coverageOf({ read = 0, total = 0, skipped = [], truncated = [], mode = "folder", byHead = 0 } = {}) {
   const notRead = Math.max(0, total - read);
   const gaps = skipped.filter((s) => !s.deliberate).length;
-  return { read, total, notRead, skipped, truncated, mode, gaps, incomplete: gaps > 0 || truncated.length > 0 || read === 0 };
+  return { read, total, notRead, byHead, skipped, truncated, mode, gaps, incomplete: gaps > 0 || truncated.length > 0 || read === 0 };
 }
 export function verdict(findings, cov) {
   const n = findings.length;
@@ -1142,17 +1148,52 @@ export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = L
 }
 
 // Script files named in package.json: scripts (node server/index.js, nodemon app.js ...), main and bin.
-export function scriptTargets(pkgText, dir = "") {
+// any: every path Node is told to run, whatever its extension (node server, "main": "lib/index"), for the shared reader.
+export function scriptTargets(pkgText, dir = "", any = false) {
   const pkg = parseJson(pkgText); const out = new Set();
-  const join = (p) => { p = String(p).replace(/^\.\//, ""); if (!p.includes("..") && !p.startsWith("/") && /\.(?:[cm]?js|ts|py|sh)$/.test(p)) out.add((dir ? dir + "/" : "") + p); };
+  const join = (p) => { p = String(p).replace(/^\.\//, "").replace(/\/+$/, ""); if (!p.includes("..") && !p.startsWith("/") && (any ? /^[\w@-][\w@./-]*$/.test(p) : /\.(?:[cm]?js|ts|py|sh)$/.test(p))) out.add((dir ? dir + "/" : "") + p); };
   for (const cmd of Object.values((pkg && pkg.scripts) || {})) {
     if (typeof cmd !== "string") continue;
-    for (const m of cmd.matchAll(/(?:^|[\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run|python3?|sh|bash)\s+(?:-[-\w=]{1,64}\s+){0,8}([\w@./-]{1,200}\.(?:[cm]?js|ts|py|sh))/g)) join(m[1]);
+    const re = any ? /(?:^|[\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run)\s+(?:-[-\w=]{1,64}\s+){0,8}([\w@./-]{1,200})/g
+      : /(?:^|[\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run|python3?|sh|bash)\s+(?:-[-\w=]{1,64}\s+){0,8}([\w@./-]{1,200}\.(?:[cm]?js|ts|py|sh))/g;
+    for (const m of cmd.matchAll(re)) join(m[1]);
   }
   if (pkg && typeof pkg.main === "string") join(pkg.main);
   if (pkg && pkg.bin) for (const b of typeof pkg.bin === "string" ? [pkg.bin] : Object.values(pkg.bin)) if (typeof b === "string") join(b);
   return [...out];
 }
+
+// Extensions Node loads as something other than JavaScript, or that bundlers load (Node could not run those anyway).
+const LOADS_AS_DATA = new Set([...JS_EXT, "json", "jsonc", "json5", "node", "wasm", "css", "scss", "sass", "less", "styl", "pcss", "png", "jpg", "jpeg", "gif",
+  "svg", "webp", "avif", "ico", "bmp", "woff", "woff2", "ttf", "otf", "eot", "mp3", "mp4", "webm", "ogg", "wav", "html", "htm", "md", "mdx", "vue", "svelte",
+  "astro", "graphql", "gql", "yaml", "yml", "toml", "csv", "xml", "glsl", "wgsl", "frag", "vert", "hbs", "ejs", "pug"]);
+const REQUIRE_REL = /\brequire\s*\(\s*['"](\.{1,2}\/[^'"?!\n]{1,200})['"]\s*\)/g;
+// dir + a relative path, with . and .. resolved; null if it leaves the repo.
+function joinRel(dir, rel) {
+  const out = dir ? dir.split("/") : [];
+  for (const seg of rel.split("/")) { if (seg === "" || seg === ".") continue; if (seg === "..") { if (!out.length) return null; out.pop(); } else out.push(seg); }
+  return out.join("/") || null;
+}
+// Files that Node runs or loads as code although their names don't say so: what package.json scripts run with node,
+// main and bin (any extension, or none: "node server", "main": "lib/index"), and what require() loads by a name Node
+// doesn't know (it runs those as JavaScript: require("../lib/fonts.dat")). files: [{path, text}].
+// Returns Map(path -> "package.json" | "require <path of the file that loads it>").
+export function runTargets(files) {
+  const out = new Map();
+  for (const f of files) {
+    if (f.text === undefined || f.vendor) continue;
+    const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
+    if (classify(f.path) === "pkg") { for (const t of scriptTargets(f.text, dir, true)) if (!out.has(t)) out.set(t, "package.json"); continue; }
+    if (!JS_EXT.has(ext(f.path)) && !f.runs) continue;
+    for (const m of f.text.matchAll(REQUIRE_REL)) {
+      const t = joinRel(dir, m[1]);
+      if (t && !(base(t).includes(".") && LOADS_AS_DATA.has(ext(t))) && !out.has(t)) out.set(t, `require ${f.path}`);
+    }
+  }
+  return out;
+}
+// True when a file's first bytes are plain text (ASCII or UTF-8), not a binary format.
+export const textHead = (head) => Array.from(head || []).every((b) => b === 9 || b === 10 || b === 13 || (b >= 0x20 && b < 0x7f) || b >= 0x80);
 
 // Accepts github.com/owner/repo, with an optional .git, trailing slash, ?query, #fragment, and /tree/<ref>[/<subpath>].
 // Returns { owner, repo, rest } where rest is the path after /tree/ as segments (empty when the link names no ref),
