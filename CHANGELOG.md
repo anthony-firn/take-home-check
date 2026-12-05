@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.2 (2026-12-05)
+
+Fixes a regression in 0.1.1: some real hidden code was rated lower than in 0.1.0, or not listed at all. Two claims in the 0.1.1 notes were false:
+
+- "Padding followed by anything that could … run something, stays high" was not true. A line starting with `*` counted as comment text even when it was code, so `&& Function` hidden after the gap was rated low. That happened when a JSDoc comment closed before the gap (` * @returns */ const render = String<gap>&& Function`) or when a multiplication was continued on the next line. A long comment right after a closing quote (`import x from "x"/* … */ code`) or after a comment that had just ended (`*//*`) was rated medium, although the code after it runs.
+- "These lines no longer use up the per-file limit before a real hit" was not true either. The medium for a long comment shared its limit with the lows, so four comment banners anywhere in the file dropped it. On a line that also had an aligned `// comment`, the low won.
+
+The Action fails only on high by default, so with `@v0` on 0.1.1 these shapes passed CI. `v0` now points at 0.1.2.
+
+- `whitespace-padding`:
+  - A line starting with `*` is comment text only while a `/* */` comment is still open where the gap ends. A small reader decides this: it follows strings, comments and regular expressions, so a `/*` inside `"src/**/*.js"` opens nothing.
+  - A long comment is rated medium only when it starts inside a string or a regular expression (bundled code). It stays high after a closing quote, after a `*` outside a string, or after a comment that just ended.
+  - Mediums and lows have separate limits, and each line keeps its most severe finding.
+- `whitespace-padding` also counts any whitespace in the gap: no-break spaces, U+3000 and U+2028 too. 0.1.0 and 0.1.1 missed gaps made of no-break or ideographic spaces.
+- `base64-decode` and `encoded-url`: `.exec(` on a regex-looking name counts as running code again when the file sets that name to something that isn't a regular expression (`re = require(…)`, `urlPattern = { exec: eval }`).
+- Tests cover every shape from an adversarial review of 0.1.1. Each is high again except `cp/* x */.exec(…)` (high in 0.1.0, medium now, because catching it brings back noise from regular expressions in bundled code). Two shapes that 0.1.0 already rated medium stay medium. The README's "What it doesn't do" lists all three. The malicious fixtures give exactly the findings they gave in 0.1.0.
+- No finding changes against 0.1.1 on the five repos in the README's false-positive table, or on 17,245 third-party JavaScript files.
+
 ## 0.1.1 (2026-12-05)
 
 Fewer false positives on large projects, docs that state exactly what each mode reads, and a timing test that a busy machine does not fail.

@@ -3,10 +3,10 @@
 **Check a recruiter's coding take-home for malware before you run it.** It reads the repo as text and flags the tricks fake-interview campaigns use: VS Code tasks that run when you open the folder, install scripts, "fonts" that are really JavaScript, payload URLs hidden in `.env`. It never runs anything.
 
 ```sh
-npx github:anthony-firn/take-home-check#v0.1.1 ./the-take-home
+npx github:anthony-firn/take-home-check#v0.1.2 ./the-take-home
 ```
 
-The `#v0.1.1` pins a release tag, so you run a reviewed release rather than whatever is on `main` today. The npm package is not published yet.
+The `#v0.1.2` pins a release tag, so you run a reviewed release rather than whatever is on `main` today. The npm package is not published yet.
 
 ![take-home-check flagging a VS Code task that runs on folder open, a font file that is really obfuscated JavaScript, and a base64-hidden payload URL](docs/demo.svg)
 
@@ -15,8 +15,8 @@ The `#v0.1.1` pins a release tag, so you run a reviewed release rather than what
 
 <!-- demo:start -->
 ```console
-$ npx github:anthony-firn/take-home-check#v0.1.1 ./crypto-dashboard
-take-home-check 0.1.1  ./crypto-dashboard
+$ npx github:anthony-firn/take-home-check#v0.1.2 ./crypto-dashboard
+take-home-check 0.1.2  ./crypto-dashboard
 Read 7 of 7 files (nothing was run).
 
 [HIGH] VS Code task that runs when you open the folder  (vscode-folder-open)
@@ -58,20 +58,20 @@ Since 2023, attackers linked to North Korea have posed as recruiters and sent de
 git clone https://github.com/<owner>/<assignment> the-take-home
 
 # 2. Check it. Don't open it in an editor or run npm install first.
-npx github:anthony-firn/take-home-check#v0.1.1 ./the-take-home
+npx github:anthony-firn/take-home-check#v0.1.2 ./the-take-home
 ```
 
 Or skip the clone:
 
 ```sh
-npx github:anthony-firn/take-home-check#v0.1.1 https://github.com/<owner>/<assignment>   # into memory; nothing written to disk
-npx github:anthony-firn/take-home-check#v0.1.1 ./assignment.zip                           # .zip, .tar or .tar.gz, read without unpacking
+npx github:anthony-firn/take-home-check#v0.1.2 https://github.com/<owner>/<assignment>   # into memory; nothing written to disk
+npx github:anthony-firn/take-home-check#v0.1.2 ./assignment.zip                           # .zip, .tar or .tar.gz, read without unpacking
 ```
 
 Without npx, clone the tool at the release tag and run it with Node 20 or later:
 
 ```sh
-git clone --branch v0.1.1 https://github.com/anthony-firn/take-home-check
+git clone --branch v0.1.2 https://github.com/anthony-firn/take-home-check
 node take-home-check/bin/take-home-check.mjs ./the-take-home
 ```
 
@@ -142,7 +142,7 @@ take-home-check is built for take-home-sized repos: a few hundred files you are 
 | expressjs/express (`43fca52`) | 231 of 231 | 0 | 2 | 0 | None. The two mediums are `eval(` inside an XSS test string. |
 | facebook/react (`1b7f0e2`) | 7,310 of 7,310 | 0 (0.1.0: 2) | 334 | 33 | None. |
 | vitejs/vite (`c126c33`) | 3,021 of 3,041 | 1 | 62 | 1 | `obfuscated-js` on a test file full of hex-escaped strings. |
-| microsoft/vscode (`b2edd04d`) | 17,496 of 22,347 | 39 (0.1.0: 113) | 1,034 | 65 | 11 `base64-decode` in files that also start processes; 11 `whitespace-padding` on long runs of spaces inside strings (grammar and test data); 6 `download-and-run` (`curl … \| bash` in CI, docs, setup scripts and a string that describes it); 6 `binary-file` (committed `.exe` and `.dll` build helpers, `.bin` test data); 2 `git-hooks` (code that names `core.hooksPath`); 2 `obfuscated-js` (tests); 1 `vscode-folder-open` (a real `runOn: folderOpen` build task). |
+| microsoft/vscode (`b2edd04d`) | 17,497 of 22,347 | 39 (0.1.0: 113) | 1,034 | 65 | 11 `base64-decode` in files that also start processes; 11 `whitespace-padding` on long runs of spaces inside strings (grammar and test data); 6 `download-and-run` (`curl … \| bash` in CI, docs, setup scripts and a string that describes it); 6 `binary-file` (committed `.exe` and `.dll` build helpers, `.bin` test data); 2 `git-hooks` (code that names `core.hooksPath`); 2 `obfuscated-js` (tests); 1 `vscode-folder-open` (a real `runOn: folderOpen` build task). |
 | vercel/next.js (`57aa387f`) | 20,022 of 35,885 | 104 (0.1.0: 114) | 1,132 | 10 | 46 `whitespace-padding`, 43 of them generated test outputs that put an `import` after a long comment, the exact shape of the trick; 20 `obfuscated-js` and 14 `base64-decode` in bundled third-party code; 18 `suspicious-host` (`*.vercel.app` in tests); 2 `child-process` and 1 `disguised-asset` (a deliberately broken `favicon.ico`) in tests; 2 `git-hooks`; 1 `download-and-run` in CI. |
 
 None of these findings is malware. Every high is either an honest use of a technique the rules look for (a `curl | sh` installer, a folder-open task, a committed `.exe`) or text that only looks like one (padding inside a string, bundled code). Mediums are mostly `packed-line`, `child-process` and `eval-dynamic` in build scripts, tests and bundles. VS Code and Next.js also pass the 20,000-file limit, so their scans are incomplete. Two harmless shapes are rated lower: padding followed only by comment text (`// ###    ###` banners, aligned comments, lines inside a `/* */` comment) is low, and a "long comment" that starts inside a string or a regular expression (bundled code) is medium. A regular expression's `.exec(` doesn't count as running code, unless the file sets that name to something that isn't a regular expression. Version 0.1.1 lowered more than that, including some real hidden code; 0.1.2 fixed it (see the [changelog](CHANGELOG.md)). Tests keep every malicious fixture, and every hiding shape from a review of 0.1.1, at the rating it should have.
@@ -190,7 +190,7 @@ jobs:
           #   test/fixtures
 ```
 
-Outputs: `findings` (count), `high` (count) and `report` (path to the full JSON report). Any other CI can run the CLI directly: `npx --yes github:anthony-firn/take-home-check#v0.1.1 . --fail-on high` (add `--json` for machine-readable output).
+Outputs: `findings` (count), `high` (count) and `report` (path to the full JSON report). Any other CI can run the CLI directly: `npx --yes github:anthony-firn/take-home-check#v0.1.2 . --fail-on high` (add `--json` for machine-readable output).
 
 ## Command line
 
@@ -210,7 +210,7 @@ take-home-check <folder | archive.zip | archive.tar.gz | https://github.com/owne
 
 Exit codes: 0 nothing at or above `--fail-on`, 1 found something, 2 usage or scan error, 3 nothing found but the scan was incomplete.
 
-Node 20 or later. As a library (from git until the npm package is published: `npm install github:anthony-firn/take-home-check#v0.1.1`):
+Node 20 or later. As a library (from git until the npm package is published: `npm install github:anthony-firn/take-home-check#v0.1.2`):
 
 ```js
 import { scan } from "take-home-check";
