@@ -412,7 +412,10 @@ test("install-time code npm adds by itself, and setup commands that run repo cod
   assert.deepEqual(gyp.map((f) => [f.ruleId, f.severity]), [["lifecycle-script", "medium"]]);
   assert.equal(one("deps/x.gypi", "{ 'variables': { 'v': '<!@(node -e \"x\")' } }")[0].severity, "high");
   assert.ok(pickFiles([{ path: "binding.gyp", size: 10, type: "blob" }]).fetch.includes("binding.gyp"));
-  const low = (cmd) => one("package.json", JSON.stringify({ scripts: { prepare: cmd } })).map((f) => [f.ruleId, f.severity]);
+  // The web page's GitHub sample reads git hook folders too (they are setup files everywhere else), but not React's hooks/.
+  const hooks = pickFiles([".githooks/pre-commit", ".husky/pre-commit", "src/hooks/useAuth.js"].map((path) => ({ path, size: 10, type: "blob" }))).fetch;
+  assert.deepEqual(hooks, [".githooks/pre-commit", ".husky/pre-commit"]);
+  const low =(cmd) => one("package.json", JSON.stringify({ scripts: { prepare: cmd } })).map((f) => [f.ruleId, f.severity]);
   for (const cmd of ["husky", "prisma generate", "patch-package", "node-gyp rebuild"]) assert.deepEqual(low(cmd), [["lifecycle-script", "low"]], cmd);
   assert.deepEqual(low("tsc"), []);
 });

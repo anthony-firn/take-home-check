@@ -46,7 +46,7 @@ const kb = (n) => Math.round(n / 1000);
 export const limitText = {
   githubFileKB: kb(LIMITS.githubFileBytes), folderFileKB: kb(LIMITS.maxTextBytes), githubMaxFiles: LIMITS.githubMaxFiles,
   githubTargetFiles: LIMITS.githubTargetFiles, githubVendorFiles: LIMITS.githubVendorFiles, maxFolderFiles: LIMITS.maxFolderFiles,
-  githubFixedRequests: LIMITS.githubFixedRequests,
+  githubFixedRequests: LIMITS.githubFixedRequests, maxSvgs: LIMITS.maxSvgs, maxTotalTextMB: Math.round(LIMITS.maxTotalTextBytes / 1e6),
 };
 
 export const SEV_ORDER = { high: 0, medium: 1, low: 2 };
@@ -1016,6 +1016,7 @@ export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = L
     if (k === "vscode" || k === "devcontainer") return 0;
     if (k === "pkg" || k === "gyp") return depth === 1 ? 1 : 3;
     if (k === "rc" || k === "env" || b === ".gitattributes" || b === ".gitmodules") return 2;
+    if (k === "shell" && isSetupPath(p)) return 2; // hook folders (.githooks, .husky): git runs them once core.hooksPath points there
     if (k === "config") return 4;
     if (k === "ci" && /\.ya?ml$/.test(p)) return 5;
     if (k === "script" && depth === 1) return 6;
