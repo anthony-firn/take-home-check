@@ -1,0 +1,38 @@
+name: False positive
+description: take-home-check flagged something harmless.
+labels: [false positive]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Large repos with tests, bundled code and build scripts are expected to trip some rules (see "False positives on real projects" in the README). Reports about small, ordinary projects and starter templates help most: the fix usually comes with a harmless fixture so it stays fixed.
+  - type: input
+    id: rule
+    attributes:
+      label: Rule
+      placeholder: whitespace-padding
+    validations:
+      required: true
+  - type: textarea
+    id: finding
+    attributes:
+      label: The finding as printed
+      description: The line from the output, or the finding from `--json`.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: text
+    attributes:
+      label: Smallest text that triggers it
+      description: The file name and the few lines that trip the rule.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What that code does, and why it is harmless
+  - type: input
+    id: project
+    attributes:
+      label: Project or template (a public link if there is one)

@@ -1,0 +1,40 @@
+name: Bug report
+description: take-home-check crashed, hung, printed something wrong, or the Action misbehaved.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A technique the README says is caught but slipped through, or a repo that makes take-home-check run code, hang or print escape codes, is a security report: please follow [SECURITY.md](https://github.com/anthony-firn/take-home-check/blob/main/SECURITY.md) instead. Never paste live malware or working payloads.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `take-home-check --version`, or the tag or commit you ran.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Node version and operating system
+      placeholder: Node 22.12, macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command or Action step
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Smallest inert reproduction
+      description: File names and the smallest text that shows the problem. Use `echo` for commands and `example.invalid` for web addresses.

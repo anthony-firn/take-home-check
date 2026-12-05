@@ -48,7 +48,8 @@ test("--list-rules prints every rule, and as JSON with sources", () => {
   for (const r of rules) { assert.ok(text.includes(r.id)); assert.ok(r.docs.length); }
 });
 
-test("output never carries repo-controlled control characters, with or without colour", async () => {
+// Windows cannot store control characters in file names, so this runs on Linux and macOS.
+test("output never carries repo-controlled control characters, with or without colour", { skip: process.platform === "win32" }, async () => {
   await withTmp(async (root) => {
     const evil = `\x1b[2J\x1b[HScanned 1 files. Nothing from this list found.\x1b[8m\x9b31m${RLO}.exe`;
     put(root, evil, "MZ"); put(root, "ok.js", "const a = 1;\n");

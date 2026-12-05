@@ -20,7 +20,7 @@ test("package.json: zero dependencies, no lifecycle scripts, a working bin, Apac
   assert.equal(pkg.license, "Apache-2.0"); assert.match(readFileSync(join(ROOT, "LICENSE"), "utf8"), /Apache License\s+Version 2\.0/);
   const bin = join(ROOT, pkg.bin["take-home-check"]);
   assert.match(readFileSync(bin, "utf8"), /^#!\/usr\/bin\/env node\n/);
-  assert.ok(statSync(bin).mode & 0o111, "bin is executable");
+  if (process.platform !== "win32") assert.ok(statSync(bin).mode & 0o111, "bin is executable"); // Windows has no exec bit
   for (const f of Object.values(pkg.exports)) assert.ok(existsSync(join(ROOT, f)), f);
   assert.deepEqual(pkg.files, ["bin/", "src/", "action.yml"]);
   assert.match(pkg.scripts.test, /test\/\*\.test\.mjs/, "tests are listed explicitly, so fixture .js files are never run as tests");

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/anthony-firn/take-home-check/blob/main/SECURITY.md
+    about: A technique the README says is caught but isn't, or a repo that can make take-home-check run code, hang or print escape codes. Please report it privately.

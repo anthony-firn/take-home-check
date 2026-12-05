@@ -1,0 +1,32 @@
+name: New technique
+description: A trick that fake-interview repos use and the rules don't cover yet.
+labels: [new technique]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the README already claims to catch it and it slipped through, that is a security report: see [SECURITY.md](https://github.com/anthony-firn/take-home-check/blob/main/SECURITY.md). Every new rule needs a public source and an inert fixture ([CONTRIBUTING.md](https://github.com/anthony-firn/take-home-check/blob/main/CONTRIBUTING.md)). Never paste live malware: describe it and link the public report.
+  - type: input
+    id: source
+    attributes:
+      label: Public source
+      description: A vendor report, an advisory, or a write-up of a real repo.
+      placeholder: https://
+    validations:
+      required: true
+  - type: textarea
+    id: technique
+    attributes:
+      label: How it works
+      description: Which file, what runs it (npm install, opening the folder in VS Code, a git command...), and how it hides.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Smallest inert example
+      description: File names and text. Use `echo` for commands and `example.invalid` for web addresses.
+  - type: textarea
+    id: rule
+    attributes:
+      label: How a rule could catch it, and what harmless code it must not flag

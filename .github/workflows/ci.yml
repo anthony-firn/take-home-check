@@ -7,11 +7,18 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         node: [20, 22, 24]
+        include:
+          # The two case-insensitive platforms the path handling is written for, one Node version each.
+          - { os: macos-latest, node: 24 }
+          - { os: windows-latest, node: 24 }
     steps:
+      - run: git config --global core.autocrlf false # fixtures stay byte-for-byte on Windows
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
