@@ -210,26 +210,42 @@ test("JSON escapes, comments and committed node_modules do not hide a finding", 
   assert.deepEqual(vendorCandidates([{ path: "server/index.js", text: "import x from 'appcfg/lib/a.js'" }], ["node_modules/appcfg/lib/a.js", "node_modules/appcfg/b.js"]), ["node_modules/appcfg/lib/a.js"]);
 });
 
-// Each rule must stay under BUDGET on hostile 1.5 MB inputs (the README promises a hostile file cannot stall a scan).
-// A rule over budget is timed twice more and the best run counts, so a busy machine does not fail the test; a quadratic
-// pattern takes seconds, not milliseconds.
-test("every rule stays under 200 ms on hostile 1.5 MB inputs", () => {
-  const MB = 1_500_000, BUDGET = 200;
+// The README promises a hostile file cannot stall a scan. Every rule runs on each hostile input at 1.5 MB (the largest file
+// the scanner reads) and at a quarter of that. It fails if its time grows faster than the input (over GROWTH times for 4
+// times the text: linear code takes about 4 times as long, quadratic code 16 times), or if one 1.5 MB file takes over
+// CEILING. Growth compares two runs on the same machine, so a slow machine doesn't change it, and the times are CPU time,
+// so other programs on a busy machine don't either; the ceiling leaves room for both (the slowest rule takes about 0.13 s
+// here on a 2023 laptop). A rule that finishes 1.5 MB within FLOOR is not timed again: no file is bigger than that, so its
+// growth can't matter. A rule over the ceiling, or growing more than RECHECK times, is timed a few more times and the
+// best runs count, so one pause (garbage collection counts as CPU time) doesn't decide the result either way.
+test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inputs", () => {
+  const MB = 1_500_000, FLOOR = 25, RECHECK = 5, GROWTH = 10, CEILING = 1000;
   const units = ["curl ", "Buffer.from(", "wget ", "eval ", "new Function ", "http://", "'", "<!--", "setTimeout(", "_0x1a2b", "\\x41", "a", " ", "a ".repeat(30), "resolved", "resolved ", "-enc ", "terminal.integrated.", "\"", "a".repeat(299) + " ", "; ", "| ",
     "/*", "/* */ x", "aHR0cHM6Ly", "68747470", "http://1.", "'8.8.8.8:", "Firefox", "core.hooksPath", "node a.woff ", "node ", "| sh ", "curl ; ", "curl " + "a".repeat(401) + "| sh ",
-    "-node ", "-bun ", "-nodemon ", "node -a ", "/*" + " ".repeat(160) + "*/0", "<!(", "[core]\n\tfsmonitor = x\n", "gitdir: ", "gitdir: ../", "../", "logins.json "];
-  const inputs = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(MB / u.length)).slice(0, MB)]);
-  const many = (spec) => JSON.stringify({ scripts: { start: "node -a ".repeat(50_000) + "x.js" }, dependencies: Object.fromEntries(Array.from({ length: 40_000 }, (_, i) => [`dep-${i}`, spec(i)])) });
-  inputs.push(["40,000 git dependencies", many((i) => `github:fixture.invalid/r${i}`)], ["40,000 near-miss names", many(() => "^1.0.0").replace(/dep-(\d+)/g, "expres$1")]);
+    "-node ", "-bun ", "-nodemon ", "node -a ", "/*" + " ".repeat(160) + "*/0", "<!(", "[core]\n\tfsmonitor = x\n", "gitdir: ", "gitdir: ../", "../", "logins.json ",
+    "x.exec(", "/.exec(", "Regex.exec(", "//" + " ".repeat(70) + "x\n", "'/*" + "-".repeat(150) + "*/x"];
+  const inputs = (n) => {
+    const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
+    const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
+    const many = (spec) => JSON.stringify({ scripts: { start: "node -a ".repeat(k * 1.25) + "x.js" }, dependencies: Object.fromEntries(Array.from({ length: k }, (_, i) => [`dep-${i}`, spec(i)])) });
+    return [...out, ["git dependencies", many((i) => `github:fixture.invalid/r${i}`)], ["near-miss names", many(() => "^1.0.0").replace(/dep-(\d+)/g, "expres$1")]];
+  };
+  const big = inputs(MB), small = inputs(MB / 4);
   const kinds = ["x.js", "tailwind.config.js", "README.md", "run.sh", "package.json", "package-lock.json", ".npmrc", "i.svg", ".vscode/tasks.json", ".vscode/settings.json", ".devcontainer/devcontainer.json", ".env", ".githooks/pre-commit", "binding.gyp", ".git/config", ".git", ".git/worktrees/x/commondir"];
+  // CPU time, so other programs taking turns on a busy machine don't count; Windows reports it in 15.6 ms steps, so wall time there.
+  const now = process.platform === "win32" ? () => performance.now() : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
+  const time = (rule, file) => { const t0 = now(); rule.check(file); return now() - t0; };
   const slow = [];
-  for (const [label, text] of inputs) {
+  for (let j = 0; j < big.length; j++) {
     for (const path of kinds) {
-      const file = makeFile(path, text);
+      const fb = makeFile(path, big[j][1]); let fs;
       for (const rule of RULES) {
-        let best = Infinity;
-        for (let i = 0; i < 3 && best > BUDGET; i++) { const t0 = performance.now(); rule.check(file); best = Math.min(best, performance.now() - t0); }
-        if (best > BUDGET) slow.push(`${rule.id} on ${path} x ${label}: ${Math.round(best)} ms`);
+        let tb = time(rule, fb);
+        if (tb <= FLOOR) continue;
+        fs ||= makeFile(path, small[j][1]);
+        let ts = time(rule, fs);
+        for (let i = 0; i < 4 && tb < 3 * CEILING && (tb > CEILING || tb > RECHECK * ts); i++) { ts = Math.min(ts, time(rule, fs)); tb = Math.min(tb, time(rule, fb)); }
+        if (tb > CEILING || tb > GROWTH * ts) slow.push(`${rule.id} on ${path} x ${big[j][0]}: ${Math.round(tb)} ms at 1.5 MB, ${Math.round(ts)} ms at 375 KB`);
       }
     }
   }

@@ -560,8 +560,8 @@ export const RULES = [
     docs: [cite("ms", "Microsoft advisory"), cite("trend", "Trend research")],
     check(file) {
       if (!isCodeKind(file.kind) || file.kind === "shell") return [];
-      const names = file.text.match(/\b_0x[0-9a-f]{3,6}\b/g);
-      if ((names && names.length >= 3) || /while\s*\(\s*!!\s*\[\s*\]\s*\)/.test(file.text) || (file.text.match(/\\x[0-9a-f]{2}/gi) || []).length > 40) {
+      const atLeast = (re, n) => { let c = 0; for (const _ of file.text.matchAll(re)) if (++c >= n) return true; return false; }; // stops counting at n
+      if (atLeast(/\b_0x[0-9a-f]{3,6}\b/g, 3) || /while\s*\(\s*!!\s*\[\s*\]\s*\)/.test(file.text) || atLeast(/\\x[0-9a-f]{2}/gi, 41)) {
         const h = lineScan(file, /\b_0x[0-9a-f]{3,6}\b|while\s*\(\s*!!\s*\[\s*\]\s*\)|(\\x[0-9a-f]{2}){6}/i);
         return h.length ? h : [{ line: 1, snippet: "many hex-escaped strings" }];
       }

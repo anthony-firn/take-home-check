@@ -10,7 +10,7 @@ Thanks for helping developers check take-homes before they run them.
   2. a folder `test/fixtures/rules/<rule-id>/bad/` that trips the rule, and `good/` with the closest harmless code, which must produce no findings at all;
   3. a row in the README table: add an example to `scripts/readme-rules.mjs` and run `npm run readme-rules`.
 - **No dependencies.** The package has none, and it should stay that way: people run it with `npx github:…` or straight from a clone on machines they are trying to protect. Installing it from git must run nothing: no `prepare` or other install scripts and no `binding.gyp` (a test checks).
-- **Linear time.** Patterns run on hostile input. Avoid nested quantifiers, unbounded lazy gaps and rescanning the rest of a line in a loop; the test suite runs every rule on hostile 1.5 MB inputs and fails any rule slower than 200 ms. Add your rule's worst input to that test.
+- **Linear time.** Patterns run on hostile input. Avoid nested quantifiers, unbounded lazy gaps and rescanning the rest of a line in a loop; the test suite runs every rule on hostile inputs of 375 KB and 1.5 MB, and fails any rule whose time grows more than 10 times for 4 times the input (quadratic code grows 16 times) or that takes over a second on one file. Add your rule's worst input to that test.
 
 ## Running the tests
 
