@@ -309,7 +309,8 @@ test("install-script chains, indirect eval, symlinks", async () => {
     mkdirSync(join(root, "tools/editor"), { recursive: true }); put(root, "tools/editor/tasks.json", "{}");
     symlinkSync("tools/editor", join(root, ".vscode"));
     const r = run([root]); assert.equal(r.status, 1);
-    assert.match(r.stdout, /high \.vscode  \.vscode -> tools\/editor  \[symbolic link, not followed or read\]/);
+    // The target is printed as stored: Windows stores this one as tools\editor.
+    assert.match(r.stdout, /high \.vscode  \.vscode -> tools[\/\\]editor  \[symbolic link, not followed or read\]/);
     assert.match(r.stdout, /Not read: \.vscode \(symbolic link, not followed\)/);
   });
 });
