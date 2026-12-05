@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.3 (2026-12-05)
+
+A second adversarial review of 0.1.2 found hidden code that 0.1.2 rated lower than 0.1.0 did, and code that no version read. Two claims in the 0.1.2 notes were false:
+
+- "A small reader decides this: it follows strings, comments and regular expressions, so a `/*` inside `"src/**/*.js"` opens nothing" was true for that string only. The reader could still see a `/*` that JavaScript doesn't: in a regular expression after `typeof`, in a template substitution, in JSX text. Then a code line starting with `*` (` * 1<gap>&& Function`) counted as comment text and was rated low. With Windows line ends it happened more often.
+- "A long comment is rated medium only when it starts inside a string or a regular expression" was not true. Each line was read on its own, so the comment counted as starting inside a string after the end of a multi-line template or a string continued with `\`, and after an apostrophe in a block comment closed earlier on the line. A regular expression closing right before the comment (`/^\d+$//* … */`) and a `/*` inside a string earlier on the line (`"/*"; /* … */ code`) also gave medium.
+
+Changes:
+
+- `whitespace-padding`:
+  - The reader keeps its state from line to line (templates, strings continued with `\`, block comments). A long comment is rated medium only when the line read on its own and the line read on from the previous one agree that it starts inside a string. Every `/*` on the line is looked at, so one in a string no longer hides a real one after it. A `/` right before the comment no longer makes it text by itself: the reader has to place it inside a string.
+  - A line starting with `*` is comment text only inside a JSDoc-style block: opened by a line starting with `/*`, with every line since starting with `*`, read both with an unclear `/` taken as division and taken as a regular expression.
+  - A tab counts as 4 columns, so 30 tabs are a gap. 150 columns of whitespace before the first character are a gap too (a line that looks empty). In vscode this adds 9 lows: `//` comments aligned 16 to 19 tabs to the right of code, rated like comments aligned with spaces.
+  - Comment text after a gap may contain brackets and words like `require` when every reading has the `//` start a real comment (`// require a URI to run the detection for`).
+  - In `.jsx` and `.tsx` files nothing is rated lower, since JSX text misleads the reader.
+- The reader follows what Node runs whatever the file is called. A file with a `#!… node` line, a file that a `package.json` script runs with `node` (`node server`), `main` or `bin` with any extension or none (`"main": "lib/index"`), and a file loaded with `require()` under a name Node doesn't know (`require("../lib/fonts.dat")`, `require("./notes.txt")`) are read as scripts. 0.1.2 read none of them.
+- `disguised-asset`: a file loaded with `require()` under a name Node doesn't know is a high finding of its own, since Node runs it as JavaScript. Not when the `require()` is in a `.jsx` or `.tsx` file: a bundler compiles those, and its loaders decide what the file is (Next.js tests load `.data` files this way).
+- The page's GitHub mode fetches the same files (it can't see `#!` lines, since it doesn't download files it won't read).
+- The summary counts files checked only by their first bytes (images, fonts, binaries): `Read 12 of 12 files (2 only by their first bytes; nothing was run).` The same count is in the Action summary and on the page for a folder.
+- CI: jobs time out after 15 minutes (5 for the self-check), and Dependabot keeps the pinned actions current.
+- The README's "What it doesn't do" lists the shapes still rated lower: a long comment inside a template substitution, or after a regular expression containing a quote placed after `return`, `typeof`, `)` or at the start of a line; padding broken up by other characters; `.exec(` through a loop variable or a parameter; and `.vue`, `.svelte` and `.astro` files, whose scripts are not read as scripts.
+- Tests cover the samples from the review, including the ones still rated lower. The malicious fixtures give exactly the findings they gave in 0.1.0 (69, 43 of them high).
+- On the five repos in the README's false-positive table, the only change is those 9 new lows in vscode. On 35,581 third-party JavaScript and TypeScript files from `node_modules` folders, every rule gives the same findings as in 0.1.2.
+
 ## 0.1.2 (2026-12-05)
 
 Fixes a regression in 0.1.1: some real hidden code was rated lower than in 0.1.0, or not listed at all. Two claims in the 0.1.1 notes were false:
