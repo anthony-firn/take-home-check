@@ -1,5 +1,5 @@
 // take-home-check web page. Repo content is untrusted: it only ever reaches the page through textContent.
-import { LIMITS, RULES, SOURCES, clean, coverageOf, limitText, parseGithubUrl, pickFiles, report, resolveRef, scanFiles, scriptTargets, vendorCandidates, verdict } from "../src/rules.mjs";
+import { LIMITS, RULES, SOURCES, classify, clean, coverageOf, limitText, parseGithubUrl, pickFiles, report, resolveRef, runTargets, scanFiles, scriptTargets, vendorCandidates, verdict } from "../src/rules.mjs";
 import { collect } from "../src/collect.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -109,11 +109,13 @@ async function scanGithub(input) {
   };
   const wanted = [...plan.fetch];
   await batch(plan.fetch);
-  // Files that package.json scripts, main and bin point to.
+  // Files that package.json scripts, main and bin point to (any name: node server, "main": "lib/index"), and files that
+  // require() loads under a name Node doesn't know (require("./fonts.dat")): Node runs those as JavaScript.
   const extra = [];
   for (const [path, text] of texts) {
     if (/(^|\/)package\.json$/.test(path)) for (const t of scriptTargets(text, path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")) if (sizes.has(t) && !texts.has(t) && !extra.includes(t)) extra.push(t);
   }
+  for (const t of runTargets([...texts].map(([path, text]) => ({ path, text }))).keys()) if (sizes.has(t) && !texts.has(t) && !extra.includes(t)) extra.push(t);
   const targets = [];
   for (const t of extra) {
     if (sizes.get(t) > LIMITS.githubFileBytes) skipped.push({ path: t, reason: `too large to read (${Math.round(sizes.get(t) / 1000)} KB, limit ${Math.round(LIMITS.githubFileBytes / 1000)} KB)` });
@@ -138,7 +140,9 @@ async function scanGithub(input) {
     skipped.push({ path: "(remaining files)", reason: "raw.githubusercontent.com rate limit reached; scan is incomplete" });
   }
   const files = [...texts].map(([path, text]) => ({ path, text, size: text.length, ...(vendorRead.has(path) ? { vendor: true } : {}), ...(plan.gitmeta.has(path) ? { gitmeta: true } : {}) }));
-  for (const b of plan.binaries) files.push({ path: b.path, size: b.size });
+  const runs = runTargets(files); // read as scripts, as the shared reader does
+  for (const f of files) if (runs.has(f.path) && ["doc", "other"].includes(classify(f.path))) f.runs = runs.get(f.path);
+  for (const b of plan.binaries) if (!texts.has(b.path)) files.push({ path: b.path, size: b.size });
   for (const o of plan.oversized) files.push({ path: o.path, size: o.size, oversized: true });
   for (const p of plan.symlinks) { files.push({ path: p, symlink: "", ...(plan.gitmeta.has(p) ? { gitmeta: true } : {}) }); skipped.push({ path: p, reason: "symbolic link; its target was not followed" }); }
   for (const { dir, count } of plan.vendorDirs) {
