@@ -150,9 +150,13 @@ export function zipEntries(buf, limits = LIMITS) {
     const legacy = !(flags & 0x800), used = legacy && unicodeName !== undefined ? unicodeName : raw, pick = safeName(used);
     const key = asciiOf(used, used === raw && legacy);
     const names = [[raw, legacy], ...(localName.equals(nameBuf) ? [] : [[zipName(localName, lflags), !(lflags & 0x800)]]), ...unicodeNames.map((u) => [u, false])];
-    const odd = names.find(([o, l]) => o !== used && (!nonAscii(o) || !nonAscii(used) || asciiOf(o, l) !== key));
-    const other = pick.path === undefined ? used : odd && odd[0];
-    if (other !== undefined) { const shown = `${name.path} (also named ${other.slice(0, 200)})`; list.push({ path: name.path, type: "unsafe", raw: shown }); continue; }
+    // Both names are also compared without any ASCII character that follows a non-ASCII one, for code pages such as CP850
+    // and Shift-JIS whose letters after an accented or CJK character are lost on one side only (Configuração, 説明書v2).
+    const odd = names.find(([o, l]) => o !== used && (!nonAscii(o) || !nonAscii(used) || (asciiOf(o, l) !== key && asciiOf(o, true) !== asciiOf(used, true))));
+    if (pick.path === undefined || odd) {
+      const [a, b] = pick.path === undefined ? [raw, used] : [used, odd[0]];
+      list.push({ path: name.path, type: "unsafe", raw: `${a.slice(0, 200)} (also named ${b.slice(0, 200)})` }); continue;
+    }
     const path = pick.path;
     const dataAt = local + 30 + lnlen + lxlen;
     const data = buf.subarray(dataAt, Math.min(buf.length, dataAt + csize));

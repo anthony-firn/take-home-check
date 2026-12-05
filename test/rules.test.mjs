@@ -16,11 +16,23 @@ const ids = (files) => new Set(scanFiles(files).map((f) => f.ruleId));
 const one = (path, text, head) => scanFiles([{ path, text, head, size: (text || "").length }]);
 const scanDir = async (dir) => scanFiles((await readFolder(dir)).files);
 // Archive fixtures are JSON descriptions (a .git folder cannot be committed, and padding would bloat the repo).
-const scanArchiveSpec = async (file) => {
-  const spec = JSON.parse(readFileSync(file, "utf8"));
-  const entries = spec.entries.map((e) => (e.padEnd ? { ...e, text: e.text.padEnd(e.padEnd) } : e));
-  const buf = file.endsWith(".zip.json") ? zip(entries) : tar(entries);
-  return scanFiles((await collect(archiveEntries(buf).entries, { mode: "archive" })).files);
+// x.zip.json and x.tar.json are one archive; x.all.json is scanned as a zip, as a tar and as a folder. An entry is
+// { name, text, padEnd? } or { name, link } for a symbolic link.
+const scanBuf = async (buf) => scanFiles((await collect(archiveEntries(buf).entries, { mode: "archive" })).files);
+const scanSpec = (file) => {
+  const es = JSON.parse(readFileSync(file, "utf8")).entries.map((e) => (e.padEnd ? { ...e, text: e.text.padEnd(e.padEnd) } : e));
+  const asZip = () => zip(es.map((e) => (e.link !== undefined ? { name: e.name, text: e.link, mode: 0o120777 } : e)));
+  const asTar = () => tar(es.map((e) => (e.link !== undefined ? { name: e.name, type: "2", linkname: e.link } : e)));
+  if (file.endsWith(".zip.json")) return [scanBuf(asZip())];
+  if (file.endsWith(".tar.json")) return [scanBuf(asTar())];
+  return [scanBuf(asZip()), scanBuf(asTar()), withTmp(async (d) => {
+    for (const e of es) {
+      const rel = e.name.split("/").slice(1).join("/"); // the archive's top folder is the scanned folder
+      if (e.link === undefined) { put(d, rel, e.text ?? ""); continue; }
+      mkdirSync(join(d, rel, ".."), { recursive: true }); symlinkSync(e.link, join(d, ...rel.split("/")));
+    }
+    return scanDir(d);
+  })];
 };
 
 test("every rule has an id, severity, plain-English why and a doc link; every source is cited", () => {
@@ -42,7 +54,7 @@ test("every rule has a malicious fixture that trips it and a benign twin that tr
   for (const r of RULES) {
     const d = join(dir, r.id);
     const twins = (kind) => [...(existsSync(join(d, kind)) ? [scanDir(join(d, kind))] : []),
-      ...readdirSync(d).filter((f) => f.startsWith(kind + ".") && f.endsWith(".json")).map((f) => scanArchiveSpec(join(d, f)))];
+      ...readdirSync(d).filter((f) => f.startsWith(kind + ".") && f.endsWith(".json")).flatMap((f) => scanSpec(join(d, f)))];
     const bads = twins("bad"), goods = twins("good");
     assert.ok(bads.length && goods.length, `${r.id} has both twins`);
     for (const got of await Promise.all(bads)) assert.ok(got.some((f) => f.ruleId === r.id), `${r.id}: bad twin trips it; got ${got.map((f) => f.ruleId)}`);
@@ -467,6 +479,23 @@ test("git folders outside .git: a bare repository committed as files, and .git o
   assert.deepEqual(hits([{ path: "tools/vcs/config", gitmeta: true, text: "[core]\n\tfsmonitor = x\n" }]), ["tools/vcs/config:2"]);
   // A link named .git is as risky as a link named .vscode.
   assert.equal(scanFiles([{ path: "lib/.git", symlink: "../tools/vcs" }])[0].severity, "high");
+});
+
+test("a link inside a git folder is high and listed, in a zip, a tar and a folder", async () => {
+  // git follows these: .git/hooks -> ../scripts runs scripts/pre-commit on commit; a linked config runs its fsmonitor.
+  for (const name of ["git-hooks-link", "git-config-link", "bare-config-link"]) {
+    const results = await Promise.all(scanSpec(fx(`rules/symlink/bad.${name}.all.json`)));
+    assert.equal(results.length, 3);
+    for (const found of results) {
+      const link = found.find((f) => f.ruleId === "symlink");
+      assert.ok(link && link.severity === "high", `${name}: ${found.map((f) => `${f.severity} ${f.ruleId} ${f.path}`)}`);
+      assert.match(link.detail, /inside a git folder/);
+    }
+  }
+  const got = await collect(archiveEntries(tar([{ name: "p/a.md", text: "1" }, { name: "p/.git/HEAD", text: "x" }, { name: "p/.git/hooks", type: "2", linkname: "../s" },
+    { name: "p/.git/objects/ab/cd", text: "x" }])).entries, { mode: "archive", maxFiles: 1 });
+  assert.ok(got.files.some((f) => f.path === ".git/hooks" && f.symlink === "../s"), "listed and read first, not filed under git's own data");
+  assert.match(got.skipped.find((s) => s.path === ".git").reason, /git's own data \(2 files\)/);
 });
 
 test("fail-closed: setup files are read first, the real total is counted, and limits are reported", async () => {

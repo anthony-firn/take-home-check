@@ -138,6 +138,8 @@ export function inGitFolder(p, folders) {
   if (GIT_POINTERS.has(parts[n - 1]) && folders.has(parts.slice(0, n - 1).join("/"))) return true;
   return n >= 2 && parts[n - 2] === "hooks" && GIT_HOOKS.has(parts[n - 1]) && folders.has(parts.slice(0, n - 2).join("/"));
 }
+// Anything directly inside one of those folders (a link there is followed by git).
+export const inGitFolderDir = (p, folders) => { const l = p.toLowerCase(), at = l.lastIndexOf("/"); return folders.has(at < 0 ? "" : l.slice(0, at)); };
 // Where a gitdir: or commondir value points, resolved by name only (nothing on disk is consulted). Relative values count
 // from the folder of the file that holds them, as git does.
 function resolvePointer(fromDir, value) {
@@ -780,12 +782,13 @@ export const RULES = [
   },
   {
     id: "symlink", severity: "medium", title: "Symbolic or hard link",
-    why: "A symbolic link makes one path show the contents of another, possibly outside the repository, and this check does not follow it. A link named .vscode, .devcontainer or .github, or one that points at a startup file, can hide the files the other rules look for.",
+    why: "A symbolic link makes one path show the contents of another, possibly outside the repository, and this check does not follow it. A link named .vscode, .devcontainer or .github, or one that points at a startup file, can hide the files the other rules look for. A link inside a .git folder (or a git folder stored under another name) is followed by git: .git/hooks pointing at a folder of scripts, or .git/config pointing at an innocent-looking file, makes git run them.",
     docs: [{ title: "Git: symbolic links", url: "https://git-scm.com/docs/git-config#Documentation/git-config.txt-coresymlinks" }],
     check(file) {
       if (file.symlink === undefined) return [];
-      const watched = /(^|\/)(\.git|\.vscode|\.devcontainer|\.github|\.husky|\.npmrc|\.yarnrc(\.ya?ml)?|package\.json|[^/]*\.config\.[cm]?[jt]s)$/.test(file.lpath);
-      return [{ line: 0, snippet: clean(file.path + (file.symlink ? " -> " + file.symlink : "")), severity: watched ? "high" : "medium", detail: file.hardlink ? "hard link in the archive, not followed or read" : "symbolic link, not followed or read" }];
+      const ingit = isGitDir(file.lpath) || !!file.gitmeta; // git follows links in its own folder: config, hooks
+      const watched = ingit || /(^|\/)(\.git|\.vscode|\.devcontainer|\.github|\.husky|\.npmrc|\.yarnrc(\.ya?ml)?|package\.json|[^/]*\.config\.[cm]?[jt]s)$/.test(file.lpath);
+      return [{ line: 0, snippet: clean(file.path + (file.symlink ? " -> " + file.symlink : "")), severity: watched ? "high" : "medium", detail: (file.hardlink ? "hard link in the archive, not followed or read" : "symbolic link, not followed or read") + (ingit ? "; it is inside a git folder, and git follows it to config or hooks it then runs" : "") }];
     },
   },
   {
@@ -1004,7 +1007,8 @@ export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = L
   const symlinks = all.filter((t) => t.mode === "120000").map((t) => t.path);
   const links = new Set(symlinks);
   const blobs = all.filter((t) => !isVendor(t.path) && !links.has(t.path));
-  const gitDirs = gitFolders(all.filter((t) => !isVendor(t.path)).map((t) => t.path)), gitmeta = new Set();
+  const gitDirs = gitFolders(all.filter((t) => !isVendor(t.path)).map((t) => t.path));
+  const gitmeta = new Set(symlinks.filter((p) => inGitFolderDir(p, gitDirs)));
   const vendorDirs = nodeModulesDirs(all.map((t) => t.path).filter((p) => !inDir(p, ".git") || inDir(p, "node_modules")));
   const prio = (p) => {
     const k = classify(p), depth = p.split("/").length, b = base(p);

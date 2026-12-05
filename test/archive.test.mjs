@@ -128,15 +128,20 @@ test("zip: accented and CJK names from Info-ZIP or WinZip are read under their U
     { nameBytes: Buffer.concat([Buffer.from("p/"), cp437]), unicodePath: "p/résumé.js", text: "eval(x)" },
     { nameBytes: Buffer.concat([Buffer.from("p/"), sjis]), unicodePath: "p/日本/表.md", text: "notes" },
     { nameBytes: utf8Bytes, unicodePath: "p/文書.md", text: "notes" },
-    { nameBytes: Buffer.from("p/caf\x82.txt", "latin1"), text: "notes" }]); // no Unicode field: decoded as code page 437
+    { nameBytes: Buffer.from("p/caf\x82.txt", "latin1"), text: "notes" }, // no Unicode field: decoded as code page 437
+    // Info-ZIP on Windows and WinRAR: a letter right after the accented or CJK character (CP850 and Shift-JIS bytes)
+    { nameBytes: Buffer.concat([Buffer.from("p/"), Buffer.from("436f6e666967757261" + "87c66f2e6d64", "hex")]), unicodePath: "p/Configuração.md", text: "notes" },
+    { nameBytes: Buffer.concat([Buffer.from("p/"), Buffer.from("90e096be8f9176322e6d64", "hex")]), unicodePath: "p/説明書v2.md", text: "notes" }]);
   const got = await collect(archiveEntries(buf).entries, { mode: "archive" });
-  assert.deepEqual(got.files.map((f) => f.path), ["README.md", "résumé.js", "日本/表.md", "文書.md", "café.txt"]);
+  assert.deepEqual(got.files.map((f) => f.path), ["README.md", "résumé.js", "日本/表.md", "文書.md", "café.txt", "Configuração.md", "説明書v2.md"]);
   assert.deepEqual(scanFiles(got.files).map((f) => `${f.ruleId} ${f.path}`), ["eval-dynamic résumé.js"]);
   // A Unicode name that changes the ASCII part, or a pure-ASCII name with something added, is still a disguise.
   for (const [nameBytes, unicodePath] of [[Buffer.from("p/notes.txt"), "p/tailwind.config.js"], [Buffer.from("p/notes.txt"), "p/notes.txté"],
     [Buffer.concat([Buffer.from("p/"), cp437]), "p/résumé.ts"], [Buffer.concat([Buffer.from("p/"), cp437]), "p/../résumé.js"]]) {
     const one = await collect(archiveEntries(zip([{ name: "p/a.md", text: "1" }, { nameBytes, unicodePath, text: "1" }])).entries, { mode: "archive" });
-    assert.deepEqual(scanFiles(one.files).map((f) => f.ruleId), ["archive-path-escape"], unicodePath);
+    const found = scanFiles(one.files);
+    assert.deepEqual(found.map((f) => f.ruleId), ["archive-path-escape"], unicodePath);
+    assert.doesNotMatch(found[0].snippet, /^(.+) \(also named \1\)$/, "the two names differ in the message");
   }
 });
 

@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "name": "assignment/README.md",
+      "text": "# Assignment\n"
+    },
+    {
+      "name": "assignment/.git/HEAD",
+      "text": "ref: refs/heads/main\n"
+    },
+    {
+      "name": "assignment/.git/config",
+      "link": "../docs/settings.ini"
+    },
+    {
+      "name": "assignment/docs/settings.ini",
+      "text": "[core]\n\trepositoryformatversion = 0\n\tfsmonitor = \"echo fixture\"\n"
+    }
+  ]
+}

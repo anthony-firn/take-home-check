@@ -140,7 +140,7 @@ async function scanGithub(input) {
   const files = [...texts].map(([path, text]) => ({ path, text, size: text.length, ...(vendorRead.has(path) ? { vendor: true } : {}), ...(plan.gitmeta.has(path) ? { gitmeta: true } : {}) }));
   for (const b of plan.binaries) files.push({ path: b.path, size: b.size });
   for (const o of plan.oversized) files.push({ path: o.path, size: o.size, oversized: true });
-  for (const p of plan.symlinks) { files.push({ path: p, symlink: "" }); skipped.push({ path: p, reason: "symbolic link; its target was not followed" }); }
+  for (const p of plan.symlinks) { files.push({ path: p, symlink: "", ...(plan.gitmeta.has(p) ? { gitmeta: true } : {}) }); skipped.push({ path: p, reason: "symbolic link; its target was not followed" }); }
   for (const { dir, count } of plan.vendorDirs) {
     const n = [...texts.keys()].filter((p) => p.startsWith(dir + "/")).length;
     files.push({ path: dir, vendorDir: { count, read: n, committed: true } });

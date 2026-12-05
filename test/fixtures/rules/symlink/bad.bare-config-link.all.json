@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "name": "assignment/README.md",
+      "text": "# Assignment\n"
+    },
+    {
+      "name": "assignment/tools/vcs/HEAD",
+      "text": "ref: refs/heads/main\n"
+    },
+    {
+      "name": "assignment/tools/vcs/objects/.keep",
+      "text": ""
+    },
+    {
+      "name": "assignment/tools/vcs/refs/.keep",
+      "text": ""
+    },
+    {
+      "name": "assignment/tools/vcs/config",
+      "link": "../../docs/vcs.ini"
+    },
+    {
+      "name": "assignment/docs/vcs.ini",
+      "text": "[core]\n\trepositoryformatversion = 0\n\tfsmonitor = \"echo fixture\"\n"
+    }
+  ]
+}

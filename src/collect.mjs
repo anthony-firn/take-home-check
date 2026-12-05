@@ -1,6 +1,6 @@
 // Shared reader: turns a list of entries (a folder walk, an archive, or the files a browser page was given) into the
 // scanner's input, plus an honest account of what was and was not read. No I/O of its own; safe to load in a browser.
-import { LIMITS, coverageOf, disguisedAsset, gitFolders, inGitFolder, isArchivePath, isGitControl, isGitDir, isSetupPath, isTextPath, isVendor, nodeModulesDirs, scriptedVendorDirs, vendorCandidates } from "./rules.mjs";
+import { LIMITS, coverageOf, disguisedAsset, gitFolders, inGitFolder, inGitFolderDir, isArchivePath, isGitControl, isGitDir, isSetupPath, isTextPath, isVendor, nodeModulesDirs, scriptedVendorDirs, vendorCandidates } from "./rules.mjs";
 
 const kb = (n) => Math.round(n / 1000);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -16,7 +16,7 @@ const gitRoot = (p) => { const parts = p.split("/"); return parts.slice(0, parts
  * opts: { mode: "folder" | "archive", committed: true when node_modules came with the repo (archive), maxFiles, exclude: [prefix] }
  * Every entry is counted (up to LIMITS.maxListed), so the total is the real one. Setup files (package.json, .vscode,
  * git config and hooks, ...) are read first and do not count against maxFiles. Inside a .git folder only config files and
- * hooks are read; the object store is listed as not read. A git folder committed under another name (gitFolders) has its
+ * hooks are read, and links are reported; the object store is listed as not read. A git folder committed under another name (gitFolders) has its
  * config and hooks read first as well.
  * Returns { files, skipped, truncated, total, read, coverage } where files is what scanFiles() takes.
  */
@@ -27,7 +27,7 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
   // Pass 1: list every entry. Nothing is read yet.
   for await (const e of entries) {
     const p = e.path;
-    if (isGitDir(p) && !isGitControl(p)) { const r = gitRoot(p); gitData.set(r, (gitData.get(r) || 0) + 1); continue; } // git's object store
+    if (isGitDir(p) && !isGitControl(p) && e.type !== "symlink" && e.type !== "hardlink") { const r = gitRoot(p); gitData.set(r, (gitData.get(r) || 0) + 1); continue; } // git's object store
     if (total >= LIMITS.maxListed) { listCut = true; break; }
     total++;
     const ex = prefixes.find((x) => under(p, x));
@@ -39,7 +39,9 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
     project.push({ e, setup: isSetupPath(p) });
   }
   const gitDirs = gitFolders(project.map((x) => x.e.path));
-  for (const x of project) if (inGitFolder(x.e.path, gitDirs)) { x.setup = true; x.gitmeta = true; }
+  // A link in a git folder (.git or one stored under another name) is followed by git: list it first, as a setup file.
+  const isLink = (e) => e.type === "symlink" || e.type === "hardlink";
+  for (const x of project) if (inGitFolder(x.e.path, gitDirs) || (isLink(x.e) && (isGitDir(x.e.path) || inGitFolderDir(x.e.path, gitDirs)))) { x.setup = true; x.gitmeta = true; }
   // Pass 2: read setup files first, then the rest up to maxFiles and the total text budget.
   project.sort((a, b) => b.setup - a.setup); // stable: name order within each group
   let counted = 0, overCap = 0, overBudget = 0, textBytes = 0;
@@ -48,7 +50,7 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
     if (!setup && counted >= maxFiles) { overCap++; continue; }
     counted++;
     if (e.type === "symlink" || e.type === "hardlink") {
-      files.push({ path: p, symlink: e.target || "", ...(e.type === "hardlink" ? { hardlink: true } : {}) });
+      files.push({ path: p, symlink: e.target || "", ...(e.type === "hardlink" ? { hardlink: true } : {}), ...(gitmeta ? { gitmeta } : {}) });
       skipped.push({ path: p, reason: `${e.type === "hardlink" ? "hard" : "symbolic"} link, not followed`, deliberate: true }); continue;
     }
     if (e.type === "unsafe") { files.push({ path: p, unsafe: e.raw }); skipped.push({ path: p, reason: "unsafe name in archive, not read", deliberate: true }); continue; }
