@@ -94,6 +94,27 @@ Each rule has a malicious test fixture that triggers it and a harmless "twin" th
 - **It reads, it doesn't execute.** Payloads that are downloaded later, or assembled at run time from values it can't see, only show up through their loaders (eval, child processes, encoded URLs and so on).
 - **Anything it did not read is listed**: files over 1.5 MB, encrypted archive entries, archives inside the repo, and files past the file-count or memory limits. Any of those makes the verdict **Incomplete** and the exit code 3 (`--allow-incomplete` accepts it). A setup file over 1.5 MB (`package.json`, `.vscode`, git config) is a high finding of its own, and its start is still checked. Links and unsafe archive entries are reported as findings (a link inside a `.git` folder, or a git folder stored under another name, is high: git follows it to config or hooks), and paths you `--exclude` and git's object store (`.git/objects` and the like, which runs nothing) are listed; none of these counts as a gap.
 
+## False positives on real projects
+
+take-home-check is built for take-home-sized repos: a few hundred files you are about to run. The four starter templates above give one finding between them. Big projects have test fixtures, bundled code and build scripts that use the same techniques for honest reasons, so expect findings there. Whole-repo scans of five popular projects (shallow clones on 5 Dec 2026, command-line defaults):
+
+| Repo (commit) | Files read | High | Medium | Low | What the highs are |
+| --- | --- | --- | --- | --- | --- |
+| expressjs/express (`43fca52`) | 231 of 231 | 0 | 2 | 0 | None. The two mediums are `eval(` inside an XSS test string. |
+| facebook/react (`1b7f0e2`) | 7,310 of 7,310 | 0 (0.1.0: 2) | 334 | 33 | None. |
+| vitejs/vite (`c126c33`) | 3,021 of 3,041 | 1 | 62 | 1 | `obfuscated-js` on a test file full of hex-escaped strings. |
+| microsoft/vscode (`b2edd04d`) | 17,496 of 22,347 | 39 (0.1.0: 113) | 1,034 | 65 | 11 `base64-decode` in files that also start processes; 11 `whitespace-padding` on long runs of spaces inside strings (grammar and test data); 6 `download-and-run` (`curl … \| bash` in CI, docs, setup scripts and a string that describes it); 6 `binary-file` (committed `.exe` and `.dll` build helpers, `.bin` test data); 2 `git-hooks` (code that names `core.hooksPath`); 2 `obfuscated-js` (tests); 1 `vscode-folder-open` (a real `runOn: folderOpen` build task). |
+| vercel/next.js (`57aa387f`) | 20,022 of 35,885 | 104 (0.1.0: 114) | 1,132 | 10 | 46 `whitespace-padding`, 43 of them generated test outputs that put an `import` after a long comment, the exact shape of the trick; 20 `obfuscated-js` and 14 `base64-decode` in bundled third-party code; 18 `suspicious-host` (`*.vercel.app` in tests); 2 `child-process` and 1 `disguised-asset` (a deliberately broken `favicon.ico`) in tests; 2 `git-hooks`; 1 `download-and-run` in CI. |
+
+None of these findings is malware. Every high is either an honest use of a technique the rules look for (a `curl | sh` installer, a folder-open task, a committed `.exe`) or text that only looks like one (padding inside a string, bundled code). Mediums are mostly `packed-line`, `child-process` and `eval-dynamic` in build scripts, tests and bundles. VS Code and Next.js also pass the 20,000-file limit, so their scans are incomplete. Version 0.1.1 rates two harmless shapes lower: padding followed only by comment text (`// ###    ###` banners, aligned comments) is low, and a "long comment" that starts right after a quote (text in a string) is medium. It also stopped counting a regular expression's `.exec(` as running code. The malicious fixtures give the same findings as before, and a test keeps it that way.
+
+Reading a result:
+
+- **Read every high** in a plain text viewer (not VS Code) at the line given. Highs in files that npm, VS Code or git act on by themselves (`package.json` scripts, `.vscode`, config files, git hooks) matter most.
+- **A low or medium is a pointer**, not a verdict: `whitespace-padding` at low, for example, means the gap is followed only by comment text.
+- **On a big repo**, `--fail-on high --brief` gives a short list, and `--exclude` skips folders you have read or won't run (`--exclude test/fixtures --exclude vendor`). Excluded paths are still listed in the report, so nothing is hidden without saying so.
+- **If a normal project trips a rule**, please [open a false-positive issue](https://github.com/anthony-firn/take-home-check/issues/new?template=false-positive.yml) with the smallest text that triggers it.
+
 ## If you already ran it
 
 Disconnect the machine. From another device, change your passwords and sign out of every session. Move any crypto funds to a new wallet. Replace your SSH keys, API tokens and cloud credentials. Reinstalling the system is the safe route. Report the recruiter to the platform where they contacted you, report the repo through [GitHub's abuse form](https://github.com/contact/report-abuse), and in the US file with the [FTC](https://reportfraud.ftc.gov/) and the [FBI's IC3](https://www.ic3.gov/).

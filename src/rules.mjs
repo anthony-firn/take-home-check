@@ -231,6 +231,15 @@ function lineScan(file, re, make, skip) {
 }
 // First run of base64-alphabet characters at least n long (linear: a regex with {300,} retries from every start).
 function longRun(l, n) { for (const m of l.matchAll(/[A-Za-z0-9+\/]+/g)) if (m[0].length >= n) return m; return null; }
+// True when what follows a padding gap (at index k) can only be comment text: the line is a // or JSDoc (*) comment line,
+// or the gap ends in a // comment, and the rest has nothing that could close a string, template, regex or block comment,
+// or run anything (no quotes, slashes, brackets, $, ; or new/await/import...).
+function commentAfterGap(l, k) {
+  let rest = l.slice(k);
+  if (rest.startsWith("//")) rest = rest.slice(2);
+  else if (!/^\s*(?:\/\/|\*(?!\/))/.test(l)) return false;
+  return /^[^'"`\/\\$(){}\[\];\u2028\u2029]*$/.test(rest) && !/\b(?:new|await|yield|import|require|eval|delete)\b/.test(rest);
+}
 const lineOfText = (lines, needle) => { const i = lines.findIndex((l) => l.includes(needle)); return i < 0 ? 1 : i + 1; };
 // Tolerant JSON/JSONC parser (what VS Code reads): comments, trailing commas, a BOM, and the usual string escapes.
 // Returns { value, lines } where lines.get(object)[key] is the 1-based line of that key, or null when it cannot parse.
@@ -323,7 +332,9 @@ function downloadThenRun(line) {
 const FETCH_CMD = /\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|certutil|bitsadmin)\b/i;
 const SHELL_CALL = /\b(child_process|execSync|spawnSync|exec\(|spawn\(|eval\(|new Function|atob\(|base64|\|\s*(ba|z)?sh\b|\bnode\s+-e|\bpython3?\s+-c)/i;
 const NETWORK = /\b(fetch\s*\(|axios|XMLHttpRequest|https?\.(get|request)\s*\(|require\(\s*['"](node:)?https?['"]\s*\)|from\s+['"](node:)?https?['"]|got\s*\(|node-fetch|WebSocket\s*\()/;
-const RUNS_STRINGS = /(?<![\w.$])eval\s*(?:\?\.\s*)?\(|\(\s*0\s*,\s*eval\s*\)|globalThis\.eval|new\s+Function|(?<![\w.$])Function\s*\(\s*['"`]|child_process|execSync|\.exec\(|(?<![\w.])exec\s*\(|vm\.run/;
+// .exec( counts unless its receiver is plainly a regular expression (/x/g.exec, re.exec, urlRegex.exec, NAME_RE.exec):
+// RegExp's exec runs nothing, and child_process's exec needs child_process named somewhere, which counts by itself.
+const RUNS_STRINGS = /(?<![\w.$])eval\s*(?:\?\.\s*)?\(|\(\s*0\s*,\s*eval\s*\)|globalThis\.eval|new\s+Function|(?<![\w.$])Function\s*\(\s*['"`]|child_process|execSync|(?<!\/[dgimsuvy]{0,8}|(?<![\w$])(?:re|rx|regex|regexp|pattern)|[a-z\d_$](?:Re|RE|Rx|Regex|RegExp|Regexp|REGEX|Pattern|PATTERN))\.exec\(|(?<![\w.])exec\s*\(|vm\.run/;
 const SUSPECT_HOSTS = /(?:https?:\/\/|['"`])([a-z0-9.-]{0,100}(?:vercel\.app|workers\.dev|pages\.dev|netlify\.app|ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com|bit\.ly|tinyurl\.com|t\.ly|is\.gd|cutt\.ly|rb\.gy|shorturl\.at|jsonkeeper\.com|npoint\.io|jsonsilo\.com|jsonbin\.io|pastebin\.com|paste\.ee|rentry\.co|discord(?:app)?\.com\/api\/webhooks|api\.telegram\.org\/bot|api\.trongrid\.io|fullnode\.mainnet\.aptoslabs\.com|bsc-dataseed[0-9.a-z-]*\.(?:binance|bnbchain)\.org|bsc-testnet[a-z0-9.-]*|binplorer\.com|blockchair\.com|blockcypher\.com|ethplorer\.io|eth-mainnet\.[a-z.]*|cloudflare-eth\.com|rpc\.ankr\.com)[^\s'"`)]{0,200})/i;
 // Paths and extension IDs a credential stealer reads: the wallet extensions in Unit 42's BeaverTail table and the browser,
 // keychain and Solana key paths in Socket's write-up. A take-home project has no reason to name any of them.
@@ -579,32 +590,48 @@ export const RULES = [
     docs: [cite("trend", "Trend research"), cite("eset", "ESET research")],
     check(file) {
       if (!isCodeKind(file.kind) || file.kind === "shell") return [];
-      const hits = lineScan(file, /\S[ \t]{60,}\S/);
+      // Lines that only look like the trick (comment banners, aligned comments, comment markers inside strings) are rated
+      // lower and kept apart, so they never use up the per-file limit before a real hit further down.
+      const hits = [], weak = [];
+      for (let i = 0; i < file.lines.length && hits.length < LIMITS.maxPerRuleFile; i++) {
+        const l = file.lines[i], m = /\S[ \t]{60,}\S/.exec(l);
+        if (!m) continue;
+        const h = { line: i + 1, snippet: snippetOf(l, m.index) };
+        if (!commentAfterGap(l, m.index + m[0].length - 1)) hits.push(h);
+        else if (weak.length < LIMITS.maxPerRuleFile) weak.push({ ...h, severity: "low", detail: "only comment text after the gap" });
+      }
       // Code after a block comment of 150+ characters on the same line (indexOf scan: linear on any input).
       for (let i = 0; i < file.lines.length && hits.length < LIMITS.maxPerRuleFile; i++) {
-        const l = file.lines[i]; let last = -2; // index of the line's last letter, found once when first needed
+        const l = file.lines[i]; let last = -2, quoted = null; // last: index of the line's last letter, found once when first needed
         for (let at = l.indexOf("/*"); at >= 0; ) {
           const end = l.indexOf("*/", at + 2); if (end < 0) break;
           if (end - at >= 150) {
             if (last === -2) { last = l.length - 1; while (last >= 0 && !/[A-Za-z_$]/.test(l[last])) last--; }
-            if (last > end + 1) { if (!hits.some((h) => h.line === i + 1)) hits.push({ line: i + 1, snippet: snippetOf(l, end), detail: "code after a long comment" }); break; }
+            if (last > end + 1) {
+              const h = { line: i + 1, snippet: snippetOf(l, end), detail: "code after a long comment" };
+              // "/* right after a quote, * or slash is usually text in a string or a regex (bundled code), not a comment.
+              if (!(at > 0 && "'\"`*/\\".includes(l[at - 1]))) { if (!hits.some((x) => x.line === i + 1)) hits.push(h); quoted = null; break; }
+              quoted ||= { ...h, severity: "medium", detail: "code after a long comment that starts right after a quote, * or slash, so it may be text in a string" };
+            }
           }
           at = l.indexOf("/*", end + 2);
         }
+        if (quoted && weak.length < LIMITS.maxPerRuleFile) weak.push(quoted);
       }
-      return hits.sort((a, b) => a.line - b.line);
+      const lines = new Set(hits.map((h) => h.line));
+      return [...hits, ...weak.filter((h) => !lines.has(h.line) && lines.add(h.line))].sort((a, b) => a.line - b.line);
     },
   },
   {
     id: "hidden-unicode", severity: "high", title: "Hidden or direction-changing characters",
-    why: "Bidirectional controls can make code display differently from how it runs, and zero-width or tag characters can hide text. Shown here as <U+XXXX>. Source files rarely need any of them.",
+    why: "Bidirectional controls can make code display differently from how it runs, and zero-width or tag characters can hide text. The line and paragraph separators U+2028 and U+2029 end a line, and a // comment, for JavaScript, but an editor may show the code after them as part of the same line. Shown here as <U+XXXX>. Source files rarely need any of them.",
     docs: [{ title: "Trojan Source", url: "https://trojansource.codes/" }],
     check(file) {
       if (file.kind === "lock") return [];
       const out = [];
       file.lines.forEach((l, i) => {
         if (out.length >= LIMITS.maxPerRuleFile) return;
-        const m = /[\u{202a}-\u{202e}\u{2066}-\u{2069}]|[\u{200b}-\u{200f}\u{2060}\u{2064}\u{feff}]|[\u{e0000}-\u{e007f}]/u.exec(i === 0 ? l.replace(/^\u{feff}/u, "") : l);
+        const m = /[\u{202a}-\u{202e}\u{2066}-\u{2069}]|[\u{200b}-\u{200f}\u{2028}\u{2029}\u{2060}\u{2064}\u{feff}]|[\u{e0000}-\u{e007f}]/u.exec(i === 0 ? l.replace(/^\u{feff}/u, "") : l);
         if (m) out.push({ line: i + 1, snippet: snippetOf(l, m.index), severity: /[\u{202a}-\u{202e}\u{2066}-\u{2069}]/u.test(m[0]) ? "high" : "medium" });
       });
       return out;

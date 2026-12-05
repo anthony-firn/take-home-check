@@ -534,3 +534,31 @@ test("node_modules pointed at by package.json: one parse per package.json, howev
   assert.ok(performance.now() - t0 < 3000, `took ${Math.round(performance.now() - t0)} ms`);
   assert.equal(got.files.filter((f) => f.vendorDir && f.vendorDir.scripted).length, 3000);
 });
+
+test("false-positive tuning: noise is rated lower, the real tricks and every malicious fixture stay high", async () => {
+  const P = " ".repeat(70), C = "-".repeat(160);
+  const sev = (text, id = "whitespace-padding") => one("src/a.js", text).filter((f) => f.ruleId === id).map((f) => `${f.severity}@${f.line}`).join(" ");
+  // Only comment text after the gap (banners, aligned comments, JSDoc tables): nothing there can run, so low.
+  assert.equal(sev(`// ###${P}###`), "low@1");
+  assert.equal(sev(`  '}',${P}// 6`), "low@1");
+  assert.equal(sev(` * | Variables${P}| Meaning |`), "low@1");
+  // Anything that could close a string, template, regex or comment, or run something, keeps it high.
+  for (const t of [`const port = 3000;${P}require('./x');`, `x = /a${P}// new Evil`, `'a\\\n//${P}'; evil();`, "`\n//" + P + "${evil()}`",
+    `/*\n//${P}*/ evil();`, `// x${P}new Evil`, `x();${P}// see https://x.invalid`]) assert.match(sev(t), /^high@\d$/, t);
+  // Noise never uses up the per-file limit before a real hit further down.
+  assert.equal(sev([1, 2, 3, 4, 5].map(() => `// ###${P}###`).join("\n") + `\nconst p = 1;${P}require('./x');`), "high@6 low@1 low@2 low@3 low@4");
+  // A long "comment" right after a quote is usually text in a string (bundles, tests): medium. A real one stays high.
+  assert.equal(sev(`const a = 1; /* ${C} */ start();`), "high@1");
+  assert.equal(sev(`x = "/* ${C} */"; evil();`), "medium@1");
+  assert.equal(sev(`y = "/* ${C} */"; /* ${C} */ evil();`), "high@1");
+  // RegExp's exec runs nothing, so it no longer makes a base64 decode high; child_process (or a non-regex .exec) still does.
+  for (const t of ["const m = sourceMapRegex.exec(s); atob(x);", "const m = /a/g.exec(s); atob(x);", "re.exec(s); atob(x);", "URL_PATTERN.exec(s); atob(x);"]) assert.equal(sev(t, "base64-decode"), "medium@1", t);
+  for (const t of ["cp.exec(atob(x));", "require('child_process'); /a/.exec(s); atob(x);", "new Function(atob(x))"]) assert.equal(sev(t, "base64-decode"), "high@1", t);
+  // U+2028 and U+2029 end a line, and a // comment, for JavaScript.
+  assert.deepEqual(one("src/a.js", `// x${P} evil()`).map((f) => `${f.ruleId} ${f.severity}`), ["hidden-unicode medium"]);
+  // The malicious fixtures keep every high finding these two rules gave them.
+  const bad = await scanDir(fx("rules/whitespace-padding/bad"));
+  assert.deepEqual(bad.map((f) => `${f.ruleId} ${f.severity} ${f.path}`).sort(), ["whitespace-padding high src/index.js", "whitespace-padding high src/server.js"]);
+  const mal = (await scanDir(fx("malicious"))).filter((f) => f.path === "postcss.config.mjs").map((f) => `${f.ruleId} ${f.severity}`);
+  for (const x of ["base64-decode high", "whitespace-padding high"]) assert.ok(mal.includes(x), `${x}; got ${mal}`);
+});
