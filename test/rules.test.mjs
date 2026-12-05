@@ -223,7 +223,8 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
   const units = ["curl ", "Buffer.from(", "wget ", "eval ", "new Function ", "http://", "'", "<!--", "setTimeout(", "_0x1a2b", "\\x41", "a", " ", "a ".repeat(30), "resolved", "resolved ", "-enc ", "terminal.integrated.", "\"", "a".repeat(299) + " ", "; ", "| ",
     "/*", "/* */ x", "aHR0cHM6Ly", "68747470", "http://1.", "'8.8.8.8:", "Firefox", "core.hooksPath", "node a.woff ", "node ", "| sh ", "curl ; ", "curl " + "a".repeat(401) + "| sh ",
     "-node ", "-bun ", "-nodemon ", "node -a ", "/*" + " ".repeat(160) + "*/0", "<!(", "[core]\n\tfsmonitor = x\n", "gitdir: ", "gitdir: ../", "../", "logins.json ",
-    "x.exec(", "/.exec(", "Regex.exec(", "//" + " ".repeat(70) + "x\n", "'/*" + "-".repeat(150) + "*/x"];
+    "x.exec(", "/.exec(", "Regex.exec(", "//" + " ".repeat(70) + "x\n", "'/*" + "-".repeat(150) + "*/x", "\"/*" + "-".repeat(150) + "*/\"x", "*//*", "\"/*",
+    "/**\n * a" + " ".repeat(70) + "b\n", " * a" + " ".repeat(70) + "b\n", "a" + String.fromCharCode(0xa0, 0x3000).repeat(40), "aRe = /x/.exec(s); ", "x.exec(" + "aRe".repeat(2000) + " "];
   const inputs = (n) => {
     const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
     const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
@@ -558,7 +559,7 @@ test("false-positive tuning: noise is rated lower, the real tricks and every mal
   // Only comment text after the gap (banners, aligned comments, JSDoc tables): nothing there can run, so low.
   assert.equal(sev(`// ###${P}###`), "low@1");
   assert.equal(sev(`  '}',${P}// 6`), "low@1");
-  assert.equal(sev(` * | Variables${P}| Meaning |`), "low@1");
+  assert.equal(sev(`/**\n * | Variables${P}| Meaning |`), "low@2"); // a * line counts as comment only inside /* */
   // Anything that could close a string, template, regex or comment, or run something, keeps it high.
   for (const t of [`const port = 3000;${P}require('./x');`, `x = /a${P}// new Evil`, `'a\\\n//${P}'; evil();`, "`\n//" + P + "${evil()}`",
     `/*\n//${P}*/ evil();`, `// x${P}new Evil`, `x();${P}// see https://x.invalid`]) assert.match(sev(t), /^high@\d$/, t);
@@ -572,10 +573,43 @@ test("false-positive tuning: noise is rated lower, the real tricks and every mal
   for (const t of ["const m = sourceMapRegex.exec(s); atob(x);", "const m = /a/g.exec(s); atob(x);", "re.exec(s); atob(x);", "URL_PATTERN.exec(s); atob(x);"]) assert.equal(sev(t, "base64-decode"), "medium@1", t);
   for (const t of ["cp.exec(atob(x));", "require('child_process'); /a/.exec(s); atob(x);", "new Function(atob(x))"]) assert.equal(sev(t, "base64-decode"), "high@1", t);
   // U+2028 and U+2029 end a line, and a // comment, for JavaScript.
-  assert.deepEqual(one("src/a.js", `// x${P} evil()`).map((f) => `${f.ruleId} ${f.severity}`), ["hidden-unicode medium"]);
+  assert.deepEqual(one("src/a.js", `// x${P}${String.fromCharCode(0x2028)}evil()`).map((f) => `${f.ruleId} ${f.severity}`), ["whitespace-padding high", "hidden-unicode medium"]);
   // The malicious fixtures keep every high finding these two rules gave them.
   const bad = await scanDir(fx("rules/whitespace-padding/bad"));
   assert.deepEqual(bad.map((f) => `${f.ruleId} ${f.severity} ${f.path}`).sort(), ["whitespace-padding high src/index.js", "whitespace-padding high src/server.js"]);
   const mal = (await scanDir(fx("malicious"))).filter((f) => f.path === "postcss.config.mjs").map((f) => `${f.ruleId} ${f.severity}`);
   for (const x of ["base64-decode high", "whitespace-padding high"]) assert.ok(mal.includes(x), `${x}; got ${mal}`);
+});
+
+// Shapes from the adversarial review of 0.1.1: real hidden code that 0.1.1 rated lower than 0.1.0. Payloads are console.log(1)
+// and echo hi, written so that no other rule flags them; hosts are .invalid.
+test("hiding shapes from the 0.1.1 review: everything 0.1.0 rated high is high again", () => {
+  const G = " ".repeat(70), C = "-".repeat(150), ch = (...n) => String.fromCharCode(...n);
+  const F = "Function(String.fromCharCode(99,111,110,115,111,108,101,46,108,111,103,40,49,41))()";
+  const A1 = `import express from "express"/*${C}*/;${F}`, banner = `// ####${G}####`;
+  const sev = (path, text, id, line) => one(path, text).filter((f) => f.ruleId === id && (!line || f.line === line)).map((f) => f.severity).join(" ") || "none";
+  const pad = (text, line = 1) => sev("server/index.mjs", text, "whitespace-padding", line);
+  for (const [name, text, line] of [
+    ["A0 space before the comment", `import express from "express" /*${C}*/;${F}`], ["A1 comment after a closing quote", A1],
+    ["A1b after a directive", `"use strict"/*${C}*/;${F}`], ["A1c after a comment that just ended", `/* eslint-disable *//*${C}*/${F}`],
+    ["A2 plus an aligned comment on the same line", `${A1}${G}// start the server`],
+    ["A3 after four banners", [banner, banner, banner, banner, A1].join("\n"), 5], ["A3b before four banners", [A1, banner, banner, banner, banner].join("\n")],
+    ["A4 JSDoc closed before the gap", `/**\n * @returns {string} */ const render = String${G}&& Function\nPromise.resolve().then(render("console.log(1)"));`, 2],
+    ["A4b closed with **/", `/**\n * @returns {string}\n **/ const render = String${G}&& Function\nPromise.resolve().then(render("console.log(1)"));`, 3],
+    ["A4c a code line starting with *", `const scale = 2\n  * 1${G}&& Function\nscale("console.log(1)")();`, 2],
+    ["A4d /* in a string opens no comment", `const glob = "src/**/*.js";\nconst scale = 2\n  * 1${G}&& Function`, 3],
+    ["A5 line starting with the comment", `/*${C}*/${F}`], ["A6 regex with a quote earlier on the line", `const q = /"/; /*${C}*/ ${F}`],
+    ["A6b a regex with a quote cannot fake a string", `const q = /'/; const y = ''/*${C}*/;${F}`], ["A6c the same in an if", `if (/"/.test(s)) x = ""/*${C}*/;${F}`],
+    ["A4e /* in a regex opens no comment", `const q = /[/*]/;\nconst scale = 2\n  * 1${G}&& Function`, 3],
+    ["A7 comment after a * outside a string", `const n = 2*/*${C}*/${F}`],
+    ["C1 U+2028 after a // comment", `// see notes${G}${ch(0x2028)}${F}`], ["C1b U+2028 in the gap", `const port = 3000;${G}${ch(0x2028)}${F}`],
+    ["C2 no-break spaces", `const port = 3000;${ch(0xa0).repeat(70)}${F}`], ["C3 an ideographic space", `const port = 3000;${" ".repeat(35)}${ch(0x3000)}${" ".repeat(35)}${F}`],
+    ["C4 CRLF", `${A1}\r\nconsole.log(2);\r\n`], ["C6 a 700-space gap", `const port = 3000;${" ".repeat(700)}${F}`],
+  ]) assert.equal(pad(text, line ?? 1), "high", name);
+  assert.equal(sev("server/index.mjs", [banner, banner, banner, banner, A1].join("\n"), "whitespace-padding"), "high low low low low", "the banners stay low");
+  assert.equal(pad(`${banner}\r${F}`), "low", "C5: a lone CR ends the line, so the payload is in plain sight");
+  // A medium keeps its line against a low, and lows never crowd out mediums.
+  const quoted = `x = "/*${C}*/"; start();`;
+  assert.equal(pad(`${quoted}${G}// note`), "medium");
+  assert.equal(pad([banner, banner, banner, banner, quoted].join("\n"), 5), "medium");
 });
