@@ -3,10 +3,10 @@
 **Check a recruiter's coding take-home for malware before you run it.** It reads the repo as text and flags the tricks fake-interview campaigns use: VS Code tasks that run when you open the folder, install scripts, "fonts" that are really JavaScript, payload URLs hidden in `.env`. It never runs anything.
 
 ```sh
-npx github:anthony-firn/take-home-check#v0.1.0 ./the-take-home
+npx github:anthony-firn/take-home-check#v0.1.1 ./the-take-home
 ```
 
-The `#v0.1.0` pins a release tag, so you run a reviewed release rather than whatever is on `main` today. The npm package is not published yet.
+The `#v0.1.1` pins a release tag, so you run a reviewed release rather than whatever is on `main` today. The npm package is not published yet.
 
 ![take-home-check flagging a VS Code task that runs on folder open, a font file that is really obfuscated JavaScript, and a base64-hidden payload URL](docs/demo.svg)
 
@@ -15,8 +15,8 @@ The `#v0.1.0` pins a release tag, so you run a reviewed release rather than what
 
 <!-- demo:start -->
 ```console
-$ npx github:anthony-firn/take-home-check#v0.1.0 ./crypto-dashboard
-take-home-check 0.1.0  ./crypto-dashboard
+$ npx github:anthony-firn/take-home-check#v0.1.1 ./crypto-dashboard
+take-home-check 0.1.1  ./crypto-dashboard
 Read 7 of 7 files (nothing was run).
 
 [HIGH] VS Code task that runs when you open the folder  (vscode-folder-open)
@@ -58,20 +58,20 @@ Since 2023, attackers linked to North Korea have posed as recruiters and sent de
 git clone https://github.com/<owner>/<assignment> the-take-home
 
 # 2. Check it. Don't open it in an editor or run npm install first.
-npx github:anthony-firn/take-home-check#v0.1.0 ./the-take-home
+npx github:anthony-firn/take-home-check#v0.1.1 ./the-take-home
 ```
 
 Or skip the clone:
 
 ```sh
-npx github:anthony-firn/take-home-check#v0.1.0 https://github.com/<owner>/<assignment>   # into memory; nothing written to disk
-npx github:anthony-firn/take-home-check#v0.1.0 ./assignment.zip                           # .zip, .tar or .tar.gz, read without unpacking
+npx github:anthony-firn/take-home-check#v0.1.1 https://github.com/<owner>/<assignment>   # into memory; nothing written to disk
+npx github:anthony-firn/take-home-check#v0.1.1 ./assignment.zip                           # .zip, .tar or .tar.gz, read without unpacking
 ```
 
 Without npx, clone the tool at the release tag and run it with Node 20 or later:
 
 ```sh
-git clone --branch v0.1.0 https://github.com/anthony-firn/take-home-check
+git clone --branch v0.1.1 https://github.com/anthony-firn/take-home-check
 node take-home-check/bin/take-home-check.mjs ./the-take-home
 ```
 
@@ -189,7 +189,7 @@ jobs:
           #   test/fixtures
 ```
 
-Outputs: `findings` (count), `high` (count) and `report` (path to the full JSON report). Any other CI can run the CLI directly: `npx --yes github:anthony-firn/take-home-check#v0.1.0 . --fail-on high` (add `--json` for machine-readable output).
+Outputs: `findings` (count), `high` (count) and `report` (path to the full JSON report). Any other CI can run the CLI directly: `npx --yes github:anthony-firn/take-home-check#v0.1.1 . --fail-on high` (add `--json` for machine-readable output).
 
 ## Command line
 
@@ -209,7 +209,7 @@ take-home-check <folder | archive.zip | archive.tar.gz | https://github.com/owne
 
 Exit codes: 0 nothing at or above `--fail-on`, 1 found something, 2 usage or scan error, 3 nothing found but the scan was incomplete.
 
-Node 20 or later. As a library (from git until the npm package is published: `npm install github:anthony-firn/take-home-check#v0.1.0`):
+Node 20 or later. As a library (from git until the npm package is published: `npm install github:anthony-firn/take-home-check#v0.1.1`):
 
 ```js
 import { scan } from "take-home-check";

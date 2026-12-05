@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.1 (2026-12-05)
+
+Fewer false positives on large projects, docs that state exactly what each mode reads, and a timing test that a busy machine does not fail.
+
+- `whitespace-padding`: padding followed only by comment text (`// ###    ###` banners, aligned comments, JSDoc tables) is low, and a "long comment" that starts right after a quote, `*` or slash (text in a string, bundled code) is medium. These lines no longer use up the per-file limit before a real hit. Padding followed by anything that could close a string, template, regex or comment, or run something, stays high.
+- `base64-decode` and `encoded-url`: a regular expression's `.exec(` (`/x/.exec`, `re.exec`, `urlRegex.exec`) no longer counts as running code; `child_process`, `eval` and the rest still do.
+- `hidden-unicode` also flags U+2028 and U+2029 (medium): they end a line, and a `//` comment, for JavaScript.
+- On five popular repos the high findings fall from 2 to 0 (React), 113 to 39 (VS Code) and 114 to 104 (Next.js); Express and Vite are unchanged. The README has a new "False positives on real projects" section with the numbers and how to read a result. The malicious fixtures give exactly the findings they gave in 0.1.0.
+- The web page and README no longer say the command line "reads every file" or that the page "runs the same rules" without limits. A GitHub link on the page reads a sample (up to 40 setup, config and entry files, 15 script targets and 20 node_modules files, 400 KB each) and cannot run the checks that need a file's first bytes; a chosen folder uses the command line's reader and limits. The page's GitHub sample now also reads git hook folders (`.githooks`, `.husky`).
+- The timing test checks how each rule's time grows from 375 KB to 1.5 MB (it fails above 10 times for 4 times the input) and fails anything over a second on one file, in CPU time, instead of a fixed 200 ms. The old bound failed at 201 ms on a loaded machine.
+- `typosquat-name` cites a study of package typosquatting (SpellBound, Taylor et al.) instead of the npm homepage. The `child-process` example says it is a lead, not proof.
+- The README shows the demo output as text, and says that the Action's `@v0` moves to each 0.x release.
+- Issue templates (bug, false positive, new technique) and a pull request template. CI also runs on macOS and Windows.
+
 ## 0.1.0 (2026-12-05)
 
 First standalone release. The rules started as the Take-home check page on evolvetech.dev.
