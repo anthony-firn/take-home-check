@@ -1,0 +1,2 @@
+// inert fixture: text where a font should be
+module.exports = 1;

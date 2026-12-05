@@ -1,0 +1,8 @@
+{
+  "terminal.integrated.defaultProfile.linux": "fixture",
+  "terminal.integrated.profiles.linux": {
+    "fixture": {
+      "path": "./bin/fixture"
+    }
+  }
+}

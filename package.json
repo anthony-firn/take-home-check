@@ -1,0 +1,51 @@
+{
+  "name": "take-home-check",
+  "version": "0.1.0",
+  "description": "Scan a recruiter's take-home repo for fake-interview malware tricks before you run it. Reads files as text; runs nothing.",
+  "keywords": [
+    "security",
+    "malware",
+    "scanner",
+    "take-home",
+    "coding-interview",
+    "contagious-interview",
+    "supply-chain",
+    "npm",
+    "vscode",
+    "cli",
+    "github-action"
+  ],
+  "license": "Apache-2.0",
+  "author": "Anthony Firn",
+  "homepage": "https://github.com/anthony-firn/take-home-check#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anthony-firn/take-home-check.git"
+  },
+  "bugs": {
+    "url": "https://github.com/anthony-firn/take-home-check/issues"
+  },
+  "type": "module",
+  "bin": {
+    "take-home-check": "bin/take-home-check.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs",
+    "./rules": "./src/rules.mjs",
+    "./collect": "./src/collect.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "action.yml"
+  ],
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "demo-svg": "node scripts/demo-svg.mjs",
+    "readme-rules": "node scripts/readme-rules.mjs"
+  }
+}

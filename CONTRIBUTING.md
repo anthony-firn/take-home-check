@@ -1,0 +1,27 @@
+# Contributing
+
+Thanks for helping developers check take-homes before they run them.
+
+## Ground rules
+
+- **No live malware, ever.** Fixtures are inert text: commands are `echo`, URLs use `example.invalid` or documentation addresses, and "payloads" are meaningless. Describe a real sample and link its public write-up instead of pasting it.
+- **Every rule needs a source and twins.** A new rule, or a new trigger for an existing one, needs:
+  1. a public source (a security vendor report, an advisory or a write-up of a real repo), added to `SOURCES` in `src/rules.mjs` and cited in the rule's `docs`, or "general hardening" if there is no report yet;
+  2. a folder `test/fixtures/rules/<rule-id>/bad/` that trips the rule, and `good/` with the closest harmless code, which must produce no findings at all;
+  3. a row in the README table: add an example to `scripts/readme-rules.mjs` and run `npm run readme-rules`.
+- **No dependencies.** The package has none, and it should stay that way: people run it with `npx` on machines they are trying to protect.
+- **Linear time.** Patterns run on hostile input. Avoid nested quantifiers and unbounded lazy matches; the test suite runs every rule on 1.5 MB single-line files and fails on anything slower than a second.
+
+## Running the tests
+
+```sh
+npm test            # node --test, no install step
+npm run readme-rules  # regenerate the README rule table after changing a rule
+npm run demo-svg      # regenerate docs/demo.svg from real CLI output
+```
+
+The tests never execute fixture content: `npm test` names its test files explicitly, so the fixture `.js` files are never loaded.
+
+## False positives
+
+If take-home-check flags a normal project, open an issue with the smallest text that triggers it. The fix usually comes with a new `good/` twin, or an addition to the trimmed starter templates in `test/fixtures/starters`, so the false positive stays fixed.

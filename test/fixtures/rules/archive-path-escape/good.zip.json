@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "name": "assignment/README.md",
+      "text": "# Assignment\n"
+    },
+    {
+      "name": "assignment/src/index.js",
+      "text": "export default 1;\n"
+    }
+  ]
+}

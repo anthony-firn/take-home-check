@@ -1,0 +1,86 @@
+// The command line: exit codes, JSON, options, and output that repo content cannot use to attack the terminal.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { ROOT, fx, put, run, withTmp } from "./helpers.mjs";
+
+const RLO = String.fromCodePoint(0x202e);
+const CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f\u{202a}-\u{202e}\u{2066}-\u{2069}]/u;
+
+test("exit codes, JSON and help", () => {
+  const bad = run([fx("malicious")]);
+  assert.equal(bad.status, 1); assert.match(bad.stdout, /Found \d+ things to look at/); assert.match(bad.stdout, /disposable VM/); assert.match(bad.stdout, /microsoft\.com/);
+  const good = run([fx("clean")]);
+  assert.equal(good.status, 0); assert.match(good.stdout, /Nothing from this list found in the 5 files read/);
+  const j = JSON.parse(run([fx("malicious"), "--json"]).stdout);
+  assert.equal(j.tool, "take-home-check"); assert.ok(j.findings.length > 10); assert.equal(j.counts.high, j.findings.filter((f) => f.severity === "high").length);
+  assert.equal(j.target.kind, "folder"); assert.equal(j.coverage.read, 12);
+  assert.equal(run([]).status, 2);
+  assert.equal(run(["/nonexistent-folder"]).status, 2);
+  assert.equal(run(["--bogus", "."]).status, 2);
+  assert.equal(run(["--fail-on", "critical", "."]).status, 2);
+  assert.equal(run(["a", "b"]).status, 2);
+  const help = run(["--help"]); assert.equal(help.status, 0); assert.match(help.stdout, /Usage/);
+  assert.match(run(["--version"]).stdout, /^\d+\.\d+\.\d+\n$/);
+});
+
+test("--fail-on, --brief and --exclude", async () => {
+  await withTmp(async (d) => {
+    put(d, "package.json", '{"scripts":{"postinstall":"node setup.js"}}'); // medium only
+    assert.equal(run([d]).status, 1);
+    assert.equal(run([d, "--fail-on", "high"]).status, 0);
+    assert.equal(run([d, "--fail-on", "medium"]).status, 1);
+    assert.equal(run([d, "--fail-on", "never"]).status, 0);
+    assert.doesNotMatch(run([d, "--brief"]).stdout, /Why:/);
+    assert.match(run([d]).stdout, /Why: npm runs these scripts/);
+    put(d, "test/fixtures/x/.vscode/tasks.json", '{"tasks":[{"runOptions":{"runOn":"folderOpen"}}]}');
+    assert.equal(run([d, "--fail-on", "high"]).status, 1);
+    const ex = run([d, "--fail-on", "high", "--exclude", "test/fixtures"]);
+    assert.equal(ex.status, 0); assert.match(ex.stdout, /Not read: test\/fixtures \(excluded \(1 file\)\)/); assert.match(ex.stdout, /Incomplete/);
+  });
+});
+
+test("--list-rules prints every rule, and as JSON with sources", () => {
+  const text = run(["--list-rules"]).stdout;
+  const rules = JSON.parse(run(["--list-rules", "--json"]).stdout);
+  assert.ok(rules.length >= 28);
+  for (const r of rules) { assert.ok(text.includes(r.id)); assert.ok(r.docs.length); }
+});
+
+test("output never carries repo-controlled control characters, with or without colour", async () => {
+  await withTmp(async (root) => {
+    const evil = `\x1b[2J\x1b[HScanned 1 files. Nothing from this list found.\x1b[8m\x9b31m${RLO}.exe`;
+    put(root, evil, "MZ"); put(root, "ok.js", "const a = 1;\n");
+    put(root, "package.json", JSON.stringify({ scripts: { postinstall: "node x.js\x1b]0;title\x07" } }));
+    put(root, "big\x1b[31m.js", "x".repeat(2_000_000)); // listed under "Not read" by name
+    const out = run([root]);
+    assert.equal(out.status, 1);
+    assert.doesNotMatch(out.stdout, CONTROL, "no raw control, C1 or bidi characters");
+    assert.match(out.stdout, /<U\+001B>\[2J/); assert.match(out.stdout, /<U\+202E>\.exe/); assert.match(out.stdout, /Not read: big<U\+001B>\[31m\.js/);
+    const colored = run([root, "--color"]).stdout;
+    assert.match(colored, /\x1b\[1;31m/, "our own colour codes are there");
+    assert.doesNotMatch(colored.replace(/\x1b\[[0-9;]*m/g, ""), CONTROL, "and they are the only escapes");
+    const j = run([root, "--json"]);
+    assert.doesNotMatch(j.stdout, CONTROL);
+    assert.ok(JSON.parse(j.stdout).findings.some((f) => f.path.includes("Scanned 1 files")), "JSON round-trips the name");
+    assert.doesNotMatch(run(["/no/such/\x1b[2J"]).stderr, /\x1b/);
+  });
+});
+
+test("the scanner core makes no network calls and never runs repo content", () => {
+  const files = ["src/rules.mjs", "src/collect.mjs", "src/format.mjs", "src/cli.mjs", "src/index.mjs", "src/action.mjs", "src/node/folder.mjs", "src/node/archive.mjs"];
+  for (const f of files) {
+    const raw = readFileSync(join(ROOT, f), "utf8").replace(/https?:\/\/\S+/g, "").replace(/^\s*\/\/.*$/gm, "");
+    const imports = [...raw.matchAll(/^import\s[^"']*["']([^"']+)["']/gm)].map((m) => m[1]);
+    for (const m of imports) assert.ok(m.startsWith(".") || ["node:fs", "node:path", "node:url", "node:zlib", "node:crypto"].includes(m), `${f} imports ${m}`);
+    // Code only: strings and regex literals (rule patterns name these APIs) are removed first.
+    const code = raw.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`|\/(?:[^\/\n\\]|\\.)+\/[gimsuy]*/g, "");
+    assert.doesNotMatch(code, /\bfetch\s*\(|\bnew Function\b|(?<![\w.])eval\s*\(|\bimport\s*\(|\brequire\s*\(/, `${f} makes no requests and runs no code`);
+  }
+  // The only network module is the GitHub fetch, and it names only GitHub hosts.
+  const gh = readFileSync(join(ROOT, "src/node/github.mjs"), "utf8");
+  assert.deepEqual([...new Set(gh.match(/https:\/\/[a-z.]+/g))].sort(), ["https://api.github.com"]);
+  assert.match(gh, /loc\.hostname !== "codeload\.github\.com"/);
+  assert.deepEqual(readdirSync(join(ROOT, "src/node")).sort(), ["archive.mjs", "folder.mjs", "github.mjs"]);
+});

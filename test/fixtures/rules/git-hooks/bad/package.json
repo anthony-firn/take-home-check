@@ -1,0 +1,6 @@
+{
+  "name": "fixture",
+  "scripts": {
+    "setup": "git config core.hooksPath .githooks"
+  }
+}

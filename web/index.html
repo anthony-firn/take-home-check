@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>take-home-check: is this recruiter's repo safe to open?</title>
+<meta name="description" content="Check the coding assignment a recruiter sent you. Paste a public GitHub link or pick a cloned folder and see the files that fake-interview malware campaigns use, before you run anything. Nothing is uploaded.">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main id="main" class="thc">
+  <p class="label">take-home-check · job-seeker safety</p>
+  <h1>Is this take-home safe to open?</h1>
+  <p class="lede">A recruiter sent you a coding assignment and wants you to run it. Fake recruiters, tied to a North Korean campaign called Contagious Interview, hide malware in these repos. It starts when you run <code>npm install</code>, or when you open the folder in VS Code. This page reads the repo as text and points at the files those campaigns use, before you run anything.</p>
+
+  <aside class="caution" aria-label="Before you scan">
+    <strong>Before you scan a folder.</strong> Use <code>git clone</code>; it does not run the repo's code. Do not open the folder in VS Code or another editor first, and do not run <code>npm install</code>, <code>npm start</code> or any script. Scan it here, or with <code>npx take-home-check ./folder</code>.
+  </aside>
+
+  <div class="thc-grid">
+    <section class="panel" aria-labelledby="gh-h">
+      <h2 id="gh-h">A public GitHub link</h2>
+      <p class="sub">Your browser reads the file list and the setup, config and entry files straight from GitHub. A link to a branch (<code>/tree/branch-name</code>) scans that branch; any other link scans the default branch, and the result says which one. GitHub allows 60 anonymous requests an hour per network, and this uses <span data-limit="githubFixedRequests">3</span> plus a few. If it stops, it says so.</p>
+      <form id="gh-form" autocomplete="off">
+        <label class="field" for="gh-url">Repository address
+          <input id="gh-url" type="url" inputmode="url" spellcheck="false" placeholder="https://github.com/owner/repo" required>
+        </label>
+        <button class="chip" type="submit" id="gh-go">Check this repo</button>
+      </form>
+    </section>
+    <section class="panel" aria-labelledby="local-h">
+      <h2 id="local-h">A folder on your computer</h2>
+      <p class="sub">Choose the cloned folder. Files are read inside this page and never leave your device. Your browser will ask to “upload”; that is its wording for reading the folder here.</p>
+      <label class="field" for="folder">Cloned folder
+        <input id="folder" type="file" webkitdirectory multiple>
+      </label>
+    </section>
+  </div>
+
+  <p id="status" class="status-line" role="status" aria-live="polite"></p>
+  <section id="results" class="panel" aria-labelledby="results-h" hidden>
+    <h2 id="results-h">Result</h2>
+    <div id="verdict" class="verdict"></div>
+    <div id="findings"></div>
+    <div id="skipped"></div>
+  </section>
+
+  <section class="notice">
+    <h2>Whatever the result, do this</h2>
+    <p><strong>Run unknown code only in a disposable environment.</strong> Use a throwaway virtual machine or container that has no saved logins, no SSH keys, no browser profile, no crypto wallet and no cloud credentials, and delete it afterwards. A clean result here is not permission to skip that.</p>
+    <p><strong>Warning signs about the person.</strong> A new account or repo, a short link, setup steps that are unusually long, a request to disable security settings or trust the folder, a “technical error” that asks you to paste a command, pressure to run it right now.</p>
+    <p><strong>If you already ran it.</strong> Disconnect the machine first. From another device, change your passwords and sign out every session. Move any crypto funds to a new wallet. Replace your SSH and cloud keys. Reinstalling the system is the safe route.</p>
+  </section>
+
+  <section class="notice" id="cli">
+    <h2>Command line and CI</h2>
+    <p>The same rules run in Node with no dependencies: <code>npx take-home-check ./cloned-folder</code>, or give it a <code>.zip</code>, a <code>.tar.gz</code> or a GitHub link, which it downloads into memory. It reads every file, exits with 1 if it found anything and uploads nothing. There is a GitHub Action too. Source and documentation: <a href="https://github.com/anthony-firn/take-home-check">github.com/anthony-firn/take-home-check</a>.</p>
+  </section>
+
+  <section class="notice" id="report">
+    <h2>Report a fake recruiter</h2>
+    <p>Tell the platform where they contacted you (LinkedIn, Telegram, email, a job board). Report the repository through <a href="https://github.com/contact/report-abuse">GitHub’s abuse form</a>; the same goes for GitLab or Bitbucket. In the US, file with the <a href="https://reportfraud.ftc.gov/">FTC</a> and the FBI’s <a href="https://www.ic3.gov/">IC3</a>. Elsewhere, use your national cybercrime reporting site. Keep the messages and the repo link.</p>
+  </section>
+
+  <section class="notice" id="limits">
+    <h2>What this cannot do</h2>
+    <p>It matches known tricks in the files it reads. Attackers change their methods, so a clean result is not a guarantee. It does not run or download dependencies, so it cannot see a malicious package that the project lists but that is not committed. A package name close to a popular one is checked against a short built-in list. From GitHub it reads only setup, config and entry files: at most <span data-limit="githubMaxFiles">40</span> of them, <span data-limit="githubTargetFiles">15</span> more that package.json scripts point to, and up to <span data-limit="githubVendorFiles">20</span> committed node_modules files that the project loads, each up to <span data-limit="githubFileKB">400</span> KB. A folder reads every file up to <span data-limit="folderFileKB">1500</span> KB and up to <span data-limit="maxFolderFiles">20000</span> files. Anything left out, cut short, or a symbolic link is listed, and the verdict says it is incomplete. Disguised executables (an image or font that is really a program) are found only in a folder scan, since GitHub gives no file contents without downloading them; a browser folder scan cannot see symbolic links, but the command line lists them. Python, Go and other languages get only the general checks. A finding is a reason to read that file, not proof of malware, and plenty of honest projects trip a few rules.</p>
+    <p>Privacy: no analytics, no cookies, no upload. A GitHub scan sends the repository address to GitHub, which sees your IP address like any visit to it.</p>
+  </section>
+
+  <section class="notice" id="rules-list">
+    <h2>What it looks for</h2>
+    <ul id="rules"></ul>
+  </section>
+
+  <section class="notice" id="sources">
+    <h2>Sources</h2>
+    <p>The rules follow techniques these public reports describe. Other rules are general good practice, noted as such in each explanation.</p>
+    <ul id="source-list"></ul>
+  </section>
+</main>
+<footer class="thc-footer"><span>A safety aid, not a guarantee.</span> <a href="https://github.com/anthony-firn/take-home-check">Source</a></footer>
+</body>
+</html>

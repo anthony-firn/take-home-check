@@ -1,0 +1,180 @@
+# take-home-check
+
+**Check a recruiter's coding take-home for malware before you run it.** It reads the repo as text and flags the tricks fake-interview campaigns use: VS Code tasks that run when you open the folder, install scripts, "fonts" that are really JavaScript, payload URLs hidden in `.env`. It never runs anything.
+
+```sh
+npx take-home-check ./the-take-home
+```
+
+![take-home-check flagging a VS Code task that runs on folder open, a font file that is really obfuscated JavaScript, and a base64-hidden payload URL](docs/demo.svg)
+
+Since 2023, attackers linked to North Korea have posed as recruiters and sent developers "take-home assignments" that steal passwords, SSH keys and crypto wallets. Security teams call the campaign Contagious Interview or DeceptiveDevelopment. Nothing in the repo looks wrong at first glance. The malware starts when you run `npm install`, or as soon as you open the folder in VS Code and click Trust ([Microsoft](https://www.microsoft.com/en-us/security/blog/2026/03/11/contagious-interview-malware-delivered-through-fake-developer-job-interviews/), [Unit 42](https://unit42.paloaltonetworks.com/north-korean-threat-actors-lure-tech-job-seekers-as-fake-recruiters/), [ESET](https://www.welivesecurity.com/en/eset-research/deceptivedevelopment-targets-freelance-developers/)). take-home-check looks before you do either.
+
+## 60-second quickstart
+
+```sh
+# 1. Get the code without running it. git clone runs nothing from the repo.
+git clone https://github.com/<owner>/<assignment> the-take-home
+
+# 2. Check it. Don't open it in an editor or run npm install first.
+npx take-home-check ./the-take-home
+```
+
+Or skip the clone:
+
+```sh
+npx take-home-check https://github.com/<owner>/<assignment>    # downloaded into memory; nothing written to disk
+npx take-home-check ./assignment.zip                            # .zip, .tar or .tar.gz, read without unpacking
+```
+
+Each finding names the file, the line, the reason it matters and a public report of the technique. Exit code 0 means nothing matched, 1 means it found something, 2 means a usage or scan error.
+
+> `npx` downloads and runs this package, so it follows its own rules. It has **zero dependencies and no install scripts**; `npm view take-home-check dependencies scripts` shows no dependencies and only the `test` and docs scripts. The scanner makes no network calls except the GitHub download you ask for.
+
+A clean result is not a guarantee. **Run any stranger's code only in a disposable VM or container** with no saved logins, SSH keys, browser profile or wallet. [Why, and what it can't see](#what-it-doesnt-do).
+
+## What it catches
+
+Each rule has a malicious test fixture that triggers it and a harmless "twin" that must not ([`test/fixtures/rules`](test/fixtures/rules)). Trimmed copies of the Vite, Next.js, Hardhat and Express starter templates are scanned in the test suite as well, so false positives show up there. Severity can go up with context. For example, `eval` inside a config file is high.
+
+<!-- rules:start -->
+| Rule | Default severity | What it catches | Real-world example |
+| --- | --- | --- | --- |
+| `vscode-folder-open` | high | VS Code task that runs when you open the folder | StoatWaffle: a task with `runOn: folderOpen` downloads from a Vercel app the moment the folder is opened ([NTT](https://jp.security.ntt/insights_resources/tech_blog/stoatwaffle_malware_en/)) |
+| `download-and-run` | high | Downloads something and runs it | ClickFake Interview: candidates told to paste a `curl` command to "fix" their camera ([Sekoia](https://www.sekoia.com/blog/clickfake-interview-campaign-by-lazarus)) |
+| `network-in-config` | high | Network calls in a config file | Config files that pull the next stage when the dev server starts ([Trend Micro](https://www.trendmicro.com/en/research/26/d/void-dokkaebi-uses-fake-job-interview-lure-to-spread-malware-via-code-repositories.html)) |
+| `obfuscated-js` | high | Obfuscated JavaScript | Obfuscated loaders hidden in config files ([Trend Micro](https://www.trendmicro.com/en/research/26/d/void-dokkaebi-uses-fake-job-interview-lure-to-spread-malware-via-code-repositories.html)) |
+| `whitespace-padding` | high | Code pushed off-screen | Payload appended on one line behind a long comment, off-screen ([ESET](https://www.welivesecurity.com/en/eset-research/deceptivedevelopment-targets-freelance-developers/)) |
+| `hidden-unicode` | high | Hidden or direction-changing characters | Trojan Source: bidi controls make code read differently from how it runs (CVE-2021-42574) ([Boucher & Anderson](https://trojansource.codes/)) |
+| `binary-file` | high | Executable or disguised binary committed | Downloader shipped in both `__init__.py` and its compiled `.pyc` ([ReversingLabs](https://www.reversinglabs.com/blog/fake-recruiter-coding-tests-target-devs-with-malicious-python-packages)) |
+| `disguised-asset` | high | Image or font file that is really text or code | `node public/fonts/fa-brands-regular.woff2`: the "font" was obfuscated JavaScript ([OpenSourceMalware](https://opensourcemalware.com/blog/dprk-contagious-interview-campaign-fake-font-uses-malicious-vs-code-fonts)) |
+| `wallet-and-browser-data` | high | Reads crypto wallets or saved browser passwords | BeaverTail searches nine wallet extensions, MetaMask among them, and browser password stores ([Unit 42](https://unit42.paloaltonetworks.com/two-campaigns-by-north-korea-bad-actors-target-job-hunters/)) |
+| `git-hooks` | high | Git hooks the repo installs for you | Loader hidden in `.githooks/pre-commit`, switched on with `git config core.hooksPath` ([OpenSourceMalware](https://opensourcemalware.com/blog/lazarus-group-uses-git-hooks-to-hide-malware)) |
+| `archive-path-escape` | high | Archive entry that writes outside the folder | Zip Slip: `../` entries overwrite files outside the folder you unpack into ([Snyk](https://security.snyk.io/research/zip-slip-vulnerability)) |
+| `committed-dependencies` | high | node_modules present (dependency code) | General hardening: committed `node_modules` code runs like project code and is rarely read ([npm docs](https://docs.npmjs.com/cli/v10/configuring-npm/folders)) |
+| `lifecycle-script` | medium | Install-time script | A `postinstall` script fetched code from a remote server and ran it with eval ([Socket](https://socket.dev/blog/north-korea-contagious-interview-npm-attacks)) |
+| `vscode-terminal-override` | medium | VS Code settings that change the terminal or shell | General hardening: workspace settings can point the terminal at the repo's own program ([VS Code docs](https://code.visualstudio.com/docs/editor/workspace-trust)) |
+| `devcontainer-command` | medium | Dev container commands | General hardening: `initializeCommand` runs on your machine, outside the container ([Dev Containers spec](https://containers.dev/implementors/json_reference/#lifecycle-scripts)) |
+| `eval-dynamic` | medium | Runs text as code | `new Function('require', data)` runs a payload fetched with axios ([OpenSourceMalware](https://opensourcemalware.com/blog/dprk-contagious-interview-campaign-fake-font-uses-malicious-vs-code-fonts)) |
+| `base64-decode` | medium | Decodes hidden text | Payload split into base64 fragments and decoded at run time ([Elastic](https://www.elastic.co/security-labs/contagious-interview-malware-svg-steganography)) |
+| `child-process` | medium | Starts other programs | Malware appended to otherwise normal config files ([Trend Micro](https://www.trendmicro.com/en/research/26/d/void-dokkaebi-uses-fake-job-interview-lure-to-spread-malware-via-code-repositories.html)) |
+| `suspicious-host` | medium | Code talks to a throwaway or hidden-storage host | Payloads hosted on JSON Keeper, JSONsilo and npoint.io ([NVISO](https://blog.nviso.eu/2025/11/13/contagious-interview-actors-now-utilize-json-storage-services-for-malware-delivery/)) |
+| `packed-line` | medium | Very long line or large encoded blob | Long encoded blobs inside source files ([Elastic](https://www.elastic.co/security-labs/contagious-interview-malware-svg-steganography)) |
+| `remote-dependency` | medium | Dependency from a URL, git repo or unusual registry | General hardening: git, URL and custom-registry dependencies skip registry checks ([npm docs](https://docs.npmjs.com/cli/v10/configuring-npm/package-json#dependencies)) |
+| `typosquat-name` | medium | Dependency name close to a popular package | General hardening: near-miss names of popular packages ([npm](https://www.npmjs.com/)) |
+| `svg-comment-payload` | medium | Large encoded comment inside an image file | Payload split across base64 comments in SVG files ([Elastic](https://www.elastic.co/security-labs/contagious-interview-malware-svg-steganography)) |
+| `encoded-url` | medium | Web address hidden as base64 or hex | A base64 "API key" in `server/config/.config.env` decodes to the payload's URL ([NVISO](https://blog.nviso.eu/2025/11/13/contagious-interview-actors-now-utilize-json-storage-services-for-malware-delivery/)) |
+| `ip-address-endpoint` | medium | Code contacts a bare public IP address | BeaverTail talks to its server at a bare IP address on port 1224 ([Unit 42](https://unit42.paloaltonetworks.com/north-korean-threat-actors-lure-tech-job-seekers-as-fake-recruiters/)) |
+| `symlink` | medium | Symbolic link | General hardening: a link can hide `.vscode` or a config file from a scan ([git docs](https://git-scm.com/docs/git-config#Documentation/git-config.txt-coresymlinks)) |
+| `unparseable-json` | medium | Setup file that cannot be read as JSON | General hardening: a parser that disagrees with VS Code must not hide a task ([VS Code docs](https://code.visualstudio.com/docs/languages/json#_json-with-comments)) |
+| `git-settings` | low | Git settings that can change what you receive | General hardening: filters and submodules fetch or run code on checkout ([git docs](https://git-scm.com/docs/gitattributes)) |
+<!-- rules:end -->
+
+`npx take-home-check --list-rules` prints the same list. Add `--json` to get each rule's full explanation and sources.
+
+## What it doesn't do
+
+- **It is a heuristic, not a sandbox or an antivirus.** It matches known tricks in the text of the files it reads. A new trick, or a known one written differently, can get past it. A clean result means "nothing from this list", not "safe".
+- **It doesn't install or inspect dependencies.** A malicious package named in `package.json` but not committed is invisible to it. Use a dependency scanner such as `npm audit`, [OSV-Scanner](https://github.com/google/osv-scanner) or [Socket](https://socket.dev/) for that. Lookalike package names are checked against a short built-in list only.
+- **It is best at JavaScript and TypeScript projects.** Python, Go and other languages get the general checks: downloads piped to a shell, hidden URLs, IP addresses, wallet paths, compiled files, hidden Unicode.
+- **It can't tell your own `npm install` from a committed `node_modules`** in a folder scan, so it rates that one lower. Archive and GitHub scans know the folder was committed.
+- **It reads, it doesn't execute.** Payloads that are downloaded later, or assembled at run time from values it can't see, only show up through their loaders (eval, child processes, encoded URLs and so on).
+- Anything it skipped is listed: files over 1.5 MB, symbolic links (reported, never followed), encrypted archive entries and excluded paths. If anything was skipped, the verdict says **Incomplete**.
+
+## If you already ran it
+
+Disconnect the machine. From another device, change your passwords and sign out of every session. Move any crypto funds to a new wallet. Replace your SSH keys, API tokens and cloud credentials. Reinstalling the system is the safe route. Report the recruiter to the platform where they contacted you, report the repo through [GitHub's abuse form](https://github.com/contact/report-abuse), and in the US file with the [FTC](https://reportfraud.ftc.gov/) and the [FBI's IC3](https://www.ic3.gov/).
+
+## How it works
+
+1. **Read, never run.** Files are opened as data: regular files only, without following links, and nothing is ever imported, evaluated or executed. Repo text is matched against patterns and parsed with a JSONC parser that does not recurse, so it has no depth limit and nesting cannot hide a task.
+2. **Folders, archives and GitHub take one path.** Each source becomes a list of entries, and one shared reader (`src/collect.mjs`) decides what to read and records what it skipped. Archives are parsed in memory, so an entry named `../../.bashrc` can't be written anywhere: it is reported and not read. A GitHub link is fetched as one tarball from `api.github.com` (redirected only to `codeload.github.com`) into memory. If `GITHUB_TOKEN` or `GH_TOKEN` is set, it is sent to `api.github.com` only.
+3. **It follows what would run.** `npm run` chains are resolved to the real command. Files named by `package.json` scripts, `main` and `bin` are read, along with any committed `node_modules` code they load, up to three levels deep.
+4. **Limits are explicit.** 1.5 MB per text file, 20,000 project files, 100 MB per download or archive, 300 MB unpacked, 100,000 archive entries and a 2-minute download timeout. Every pattern is tested against 1.5 MB single-line inputs, so a hostile file cannot slow the scan to a crawl.
+5. **Output is safe to print.** File names and snippets are cleaned before printing. Terminal escape codes, bidi controls, zero-width characters and newlines are shown as `<U+XXXX>`, so a file name can't clear your screen or fake a clean result. `--json` output is escaped the same way. In the GitHub Action, workflow commands are switched off while the report prints.
+
+## Use it in CI (GitHub Action)
+
+The Action scans the checked-out workspace. It posts no comments and needs no token or permissions. It writes annotations and a job summary, and fails the step on high-severity findings by default. Use it to check take-homes you've forked into a throwaway repo, or to guard an assignment template your team sends out.
+
+```yaml
+name: take-home-check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4          # checkout runs no repo code
+        with:
+          persist-credentials: false
+      - uses: anthony-firn/take-home-check@v0   # pin to a full commit SHA in production
+        with:
+          fail-on: high        # high (default), medium, low or never
+          # exclude: |         # paths to skip, one per line; they are listed as not read
+          #   test/fixtures
+```
+
+Outputs: `findings` (count), `high` (count) and `report` (path to the full JSON report). Any other CI can run the CLI directly: `npx take-home-check . --fail-on high` (add `--json` for machine-readable output).
+
+## Command line
+
+```
+npx take-home-check <folder | archive.zip | archive.tar.gz | https://github.com/owner/repo[/tree/branch]> [options]
+
+  --json               machine-readable result on stdout
+  --fail-on <level>    exit 1 when a finding is at least this severe: high, medium, low (default) or never
+  --brief              findings only, without the explanation and links for each rule
+  --exclude <path>     skip a folder or file (repeatable); skipped files are listed and the result says incomplete
+  --color / --no-color force colour on or off (default: on for a terminal, off when NO_COLOR is set)
+  --max-download-mb N  largest GitHub download or archive file (default 100)
+  --timeout <seconds>  GitHub download time limit (default 120)
+  --list-rules         print the rules (with --json: ids, severities, explanations and sources)
+```
+
+Node 18.17 or later. As a library:
+
+```js
+import { scan } from "take-home-check";
+const result = await scan("./the-take-home");   // { verdict, counts, findings, skipped, coverage, target }
+```
+
+`take-home-check/rules` and `take-home-check/collect` are browser-safe and have no Node imports. The web page uses them directly.
+
+## In the browser
+
+[`web/`](web/) is a static page that runs the same rules in the browser. Paste a public GitHub link, or pick a cloned folder: files are read on your device and nothing is uploaded. Serve the repository root with any static server and open `/web/`. A hosted copy is at [evolvetech.dev/play/take-home-check](https://www.evolvetech.dev/play/take-home-check/). Its CSP allows only its own scripts, and connections only to `api.github.com` and `raw.githubusercontent.com`.
+
+## Contributing
+
+New techniques are the most useful contribution. Every new rule needs a public source (a vendor report, an advisory, or a write-up of a real repo) and two fixtures: a malicious one that triggers the rule and a harmless twin that must stay clean. See [CONTRIBUTING.md](CONTRIBUTING.md). Never add live malware or working payloads to this repo. Fixtures are inert text.
+
+## Security
+
+Found a way to make take-home-check miss a technique it claims to catch, or to attack the person running it? Please report it privately. See [SECURITY.md](SECURITY.md).
+
+## Sources
+
+The rules follow techniques described in these public reports. Rules with no campaign report are marked "general hardening" in the table above.
+
+- Microsoft Defender Experts, [Contagious Interview: malware delivered through fake developer job interviews](https://www.microsoft.com/en-us/security/blog/2026/03/11/contagious-interview-malware-delivered-through-fake-developer-job-interviews/) (Mar 2026)
+- NTT Security Japan, [StoatWaffle, malware used by WaterPlum](https://jp.security.ntt/insights_resources/tech_blog/stoatwaffle_malware_en/) (Mar 2026)
+- Trend Micro, [Void Dokkaebi uses fake job interview lure to spread malware via code repositories](https://www.trendmicro.com/en/research/26/d/void-dokkaebi-uses-fake-job-interview-lure-to-spread-malware-via-code-repositories.html) (Apr 2026)
+- Elastic Security Labs, [New North Korean campaign uses fake coding interviews to steal developer credentials](https://www.elastic.co/security-labs/contagious-interview-malware-svg-steganography) (Jul 2026)
+- Security Alliance (SEAL), [VS Code tasks abuse by Contagious Interview](https://radar.securityalliance.org/vs-code-tasks-abuse-by-contagious-interview-dprk/) (Jan 2026)
+- OpenSourceMalware, [DPRK Contagious Interview "Fake Font" abuses VS Code tasks](https://opensourcemalware.com/blog/dprk-contagious-interview-campaign-fake-font-uses-malicious-vs-code-fonts) (Jan 2026)
+- OpenSourceMalware, [Lazarus Group using git hooks to hide malware](https://opensourcemalware.com/blog/lazarus-group-uses-git-hooks-to-hide-malware) (May 2026)
+- Jamf Threat Labs, [Contagious Interview: trojanized macOS installers](https://www.jamf.com/blog/contagious-interview-trojanized-macos-installers/) (Sep 2026)
+- NVISO Labs, [Contagious Interview actors now utilize JSON storage services for malware delivery](https://blog.nviso.eu/2025/11/13/contagious-interview-actors-now-utilize-json-storage-services-for-malware-delivery/) (Nov 2025)
+- Google Threat Intelligence Group, [DPRK adopts EtherHiding](https://cloud.google.com/blog/topics/threat-intelligence/dprk-adopts-etherhiding) (Oct 2025)
+- Sekoia, [From Contagious to ClickFake Interview](https://www.sekoia.com/blog/clickfake-interview-campaign-by-lazarus) (Mar 2025)
+- ESET Research, [DeceptiveDevelopment targets freelance developers](https://www.welivesecurity.com/en/eset-research/deceptivedevelopment-targets-freelance-developers/) (Feb 2025)
+- Socket, [Inside the GitHub infrastructure powering North Korea's Contagious Interview npm attacks](https://socket.dev/blog/north-korea-contagious-interview-npm-attacks)
+- Socket, [North Korean APT Lazarus targets developers with malicious npm package](https://socket.dev/blog/north-korean-apt-lazarus-targets-developers-with-malicious-npm-package) (Jan 2025)
+- Palo Alto Networks Unit 42, [Hacking employers and seeking employment](https://unit42.paloaltonetworks.com/two-campaigns-by-north-korea-bad-actors-target-job-hunters/) (Nov 2023) and [Contagious Interview: new variants of BeaverTail and InvisibleFerret](https://unit42.paloaltonetworks.com/north-korean-threat-actors-lure-tech-job-seekers-as-fake-recruiters/) (Oct 2024)
+- ReversingLabs, [Fake recruiter coding tests target devs with malicious Python packages](https://www.reversinglabs.com/blog/fake-recruiter-coding-tests-target-devs-with-malicious-python-packages) (Sep 2024)
+
+## License
+
+[Apache-2.0](LICENSE)

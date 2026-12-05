@@ -1,0 +1,29 @@
+name: take-home-check
+description: Scan a repository for fake-interview malware tricks (auto-run VS Code tasks, install scripts, obfuscated loaders) without running it.
+author: Anthony Firn
+branding:
+  icon: shield
+  color: red
+inputs:
+  path:
+    description: Folder to scan, relative to the workspace.
+    default: "."
+  fail-on:
+    description: Fail the step when a finding is at least this severe (high, medium, low or never).
+    default: high
+  exclude:
+    description: Paths to skip, one per line (for example test fixtures). Skipped files are listed in the report.
+    default: ""
+  summary:
+    description: Write the findings to the job summary ("true" or "false"). Nothing is ever posted as a comment.
+    default: "true"
+outputs:
+  findings:
+    description: Number of findings.
+  high:
+    description: Number of high-severity findings.
+  report:
+    description: Path to the full JSON report.
+runs:
+  using: node24
+  main: src/action.mjs

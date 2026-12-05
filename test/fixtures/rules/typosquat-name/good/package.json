@@ -1,0 +1,6 @@
+{
+  "name": "fixture",
+  "dependencies": {
+    "express": "^4.19.0"
+  }
+}

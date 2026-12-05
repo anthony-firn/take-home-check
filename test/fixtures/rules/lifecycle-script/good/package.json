@@ -1,0 +1,8 @@
+{
+  "name": "fixture",
+  "scripts": {
+    "prepare": "husky",
+    "build": "tsc",
+    "test": "node --test"
+  }
+}

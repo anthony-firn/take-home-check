@@ -1,0 +1,5 @@
+{
+  // synthetic fixture: names a task, never runs anything here
+  "version": "2.0.0",
+  "tasks": [{ "label": "setup", "type": "shell", "command": "echo fixture", "runOptions": { "runOn": "folderOpen" } }]
+}

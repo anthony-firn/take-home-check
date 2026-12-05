@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "name": "assignment/README.md",
+      "text": "# Assignment\n"
+    },
+    {
+      "name": "../../.bashrc",
+      "text": "echo fixture\n"
+    }
+  ]
+}

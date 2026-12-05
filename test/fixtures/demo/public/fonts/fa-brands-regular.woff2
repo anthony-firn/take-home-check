@@ -1,0 +1,2 @@
+const _0x2f1a=['log','demo'],_0x3b2c=function(_0x1d4e){return _0x2f1a[_0x1d4e];};
+module.exports=_0x3b2c; // inert demo fixture: text where a font should be

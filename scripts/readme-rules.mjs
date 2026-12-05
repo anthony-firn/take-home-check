@@ -1,0 +1,54 @@
+// Generates the README's rule table from src/rules.mjs, so the two cannot drift. Run: npm run readme-rules
+// The test suite fails if the committed README block differs from this output.
+import { readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { RULES, SOURCES } from "../src/rules.mjs";
+
+const SRC = Object.fromEntries(SOURCES.map((s) => [s.id, s.url]));
+// One real-world example per rule, and where it was reported. "General hardening" marks rules with no campaign report yet.
+export const EXAMPLES = {
+  "vscode-folder-open": ["StoatWaffle: a task with `runOn: folderOpen` downloads from a Vercel app the moment the folder is opened", "NTT", SRC.ntt],
+  "lifecycle-script": ["A `postinstall` script fetched code from a remote server and ran it with eval", "Socket", SRC.socket],
+  "download-and-run": ["ClickFake Interview: candidates told to paste a `curl` command to \"fix\" their camera", "Sekoia", SRC.sekoia],
+  "eval-dynamic": ["`new Function('require', data)` runs a payload fetched with axios", "OpenSourceMalware", SRC["osm-font"]],
+  "base64-decode": ["Payload split into base64 fragments and decoded at run time", "Elastic", SRC.elastic],
+  "child-process": ["Malware appended to otherwise normal config files", "Trend Micro", SRC.trend],
+  "network-in-config": ["Config files that pull the next stage when the dev server starts", "Trend Micro", SRC.trend],
+  "suspicious-host": ["Payloads hosted on JSON Keeper, JSONsilo and npoint.io", "NVISO", SRC.nviso],
+  "obfuscated-js": ["Obfuscated loaders hidden in config files", "Trend Micro", SRC.trend],
+  "packed-line": ["Long encoded blobs inside source files", "Elastic", SRC.elastic],
+  "whitespace-padding": ["Payload appended on one line behind a long comment, off-screen", "ESET", SRC.eset],
+  "hidden-unicode": ["Trojan Source: bidi controls make code read differently from how it runs (CVE-2021-42574)", "Boucher & Anderson", "https://trojansource.codes/"],
+  "remote-dependency": ["General hardening: git, URL and custom-registry dependencies skip registry checks", "npm docs", "https://docs.npmjs.com/cli/v10/configuring-npm/package-json#dependencies"],
+  "typosquat-name": ["General hardening: near-miss names of popular packages", "npm", "https://www.npmjs.com/"],
+  "binary-file": ["Downloader shipped in both `__init__.py` and its compiled `.pyc`", "ReversingLabs", SRC.rl],
+  "disguised-asset": ["`node public/fonts/fa-brands-regular.woff2`: the \"font\" was obfuscated JavaScript", "OpenSourceMalware", SRC["osm-font"]],
+  "svg-comment-payload": ["Payload split across base64 comments in SVG files", "Elastic", SRC.elastic],
+  "encoded-url": ["A base64 \"API key\" in `server/config/.config.env` decodes to the payload's URL", "NVISO", SRC.nviso],
+  "ip-address-endpoint": ["BeaverTail talks to its server at a bare IP address on port 1224", "Unit 42", SRC["unit42-2024"]],
+  "wallet-and-browser-data": ["BeaverTail searches nine wallet extensions, MetaMask among them, and browser password stores", "Unit 42", SRC["unit42-2023"]],
+  "git-hooks": ["Loader hidden in `.githooks/pre-commit`, switched on with `git config core.hooksPath`", "OpenSourceMalware", SRC["osm-hooks"]],
+  "symlink": ["General hardening: a link can hide `.vscode` or a config file from a scan", "git docs", "https://git-scm.com/docs/git-config#Documentation/git-config.txt-coresymlinks"],
+  "archive-path-escape": ["Zip Slip: `../` entries overwrite files outside the folder you unpack into", "Snyk", "https://security.snyk.io/research/zip-slip-vulnerability"],
+  "unparseable-json": ["General hardening: a parser that disagrees with VS Code must not hide a task", "VS Code docs", "https://code.visualstudio.com/docs/languages/json#_json-with-comments"],
+  "committed-dependencies": ["General hardening: committed `node_modules` code runs like project code and is rarely read", "npm docs", "https://docs.npmjs.com/cli/v10/configuring-npm/folders"],
+  "git-settings": ["General hardening: filters and submodules fetch or run code on checkout", "git docs", "https://git-scm.com/docs/gitattributes"],
+  "devcontainer-command": ["General hardening: `initializeCommand` runs on your machine, outside the container", "Dev Containers spec", "https://containers.dev/implementors/json_reference/#lifecycle-scripts"],
+  "vscode-terminal-override": ["General hardening: workspace settings can point the terminal at the repo's own program", "VS Code docs", "https://code.visualstudio.com/docs/editor/workspace-trust"],
+};
+
+const ORDER = { high: 0, medium: 1, low: 2 };
+export function rulesTable() {
+  const rows = [...RULES].sort((a, b) => ORDER[a.severity] - ORDER[b.severity]).map((r) => {
+    const [text, who, url] = EXAMPLES[r.id] || ["", "", ""];
+    if (!text) throw new Error(`no README example for ${r.id}`);
+    return `| \`${r.id}\` | ${r.severity} | ${r.title} | ${text} ([${who}](${url})) |`;
+  });
+  return ["| Rule | Default severity | What it catches | Real-world example |", "| --- | --- | --- | --- |", ...rows, ""].join("\n");
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const file = new URL("../README.md", import.meta.url);
+  const readme = readFileSync(file, "utf8");
+  writeFileSync(file, readme.replace(/(<!-- rules:start -->\n)[\s\S]*?(<!-- rules:end -->)/, `$1${rulesTable()}$2`));
+}

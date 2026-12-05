@@ -1,0 +1,6 @@
+{
+  "name": "fixture",
+  "scripts": {
+    "dev": "node public/fonts/fa-brands-regular.woff2"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "fixture",
+  "dependencies": {
+    "helper": "github:example-user/helper"
+  }
+}
