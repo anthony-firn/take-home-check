@@ -1,0 +1,11 @@
+# Keeps the actions pinned in .github/workflows current: Dependabot opens a pull request with the new commit SHA and its
+# version comment. The package has no dependencies, so GitHub Actions is the only ecosystem.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
