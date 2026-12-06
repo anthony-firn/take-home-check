@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.5 (2026-12-06)
+
+A fourth adversarial review found that the JSX test added in 0.1.4 could be dodged, so a fake JSDoc block in a Next.js page was rated low again, and that some ordinary ways of naming a file in `package.json` or `require()` still left it unread with a clean exit. These claims in the 0.1.4 notes and README were false:
+
+- "A `.js`, `.mjs` or `.cjs` file with JSX closing or self-closing tags is read as JSX." Only an element opening after `=`, `(`, `return` and similar counted; after `export default`, `~` or `+` it didn't, and the file was read as plain JavaScript (rated low, where 0.1.0 said high).
+- README: "Files named by `package.json` scripts … are read", and `require()` "through `path.join(__dirname, …)`". Not a quoted path (`node "./server.dat"`), not a path after a flag with a value (`node --env-file=.env .github/scripts/dev.js`, which brought back a 0.1.3 hole with exit 0), and not `path.join` with more than one part after `__dirname`.
+- "On 35,581 third-party files from `node_modules` folders, 5 mediums are new." That count is for our corpus only. On the reviewer's 22,150 files 0.1.4 added 11, four of them in shiki grammar files where `Function(Abstract)?` inside a regular expression string looked like a call. 0.1.5 no longer matches that.
+
+The regression gate also had a blind spot: it checked each sample's top severity, so another rule could meet a minimum meant for `whitespace-padding`. Bringing back the 0.1.3 exception the review asked to drop still passed.
+
+Changes:
+
+- `whitespace-padding`: a JSX element in a `.js` file also counts when it opens after `default` or after `+`, `-`, `*`, `%`, `~` or `^`. The README now says exactly which elements count.
+- The reader follows a script path in quotes, after flags with a value (`--env-file=.env`) and with a `+` in its name; `path.join` and `path.resolve` from `__dirname` with up to 8 string parts; and `__dirname + "/x"` and `` `${__dirname}/x` ``.
+- `eval-dynamic` also finds `Function` right after a comment (`/**/Function(…)`) and `Function (…)(…)` with a space when the argument holds a call. It no longer matches `Function(Abstract)?` inside a regular expression string.
+- `base64-decode` ("Decodes hidden text") also finds text built from eight or more character codes (`String.fromCharCode(99, 111, …)`, also with `.apply`, `.call` or a spread array, and `fromCodePoint`). Before adding it, the pattern matched none of 99,345 JavaScript and TypeScript files in the five repos and six `node_modules` folders.
+- **Regression gate:** each sample now names the rule that must catch it, and its minimum is that rule's severity; controls keep a maximum over all rules, and samples that must make the scan Incomplete (exit 3) say so. Minimums that sat below what 0.1.4 already gave are raised (C5, N11, N11b). 39 samples from the fourth review (J1–J5, L1–L16, P1–P12, P15, P16, X1–X4) and 8 controls (tags in strings, comparisons, `--env-file=.env.local`, `path.join` outside `require()`, methods named `Function`, a grammar's regular expression string, short char-code strings, and babel's `<>` in a regular expression) are added, now 155 samples and 17 controls. Reverting each fix from 0.1.4 and 0.1.5 one at a time, 31 reverts in all and bringing back the dropped 0.1.3 exception among them, fails the gate 30 times; the 31st, no longer following `./bin/www`, changes nothing in a folder scan (a file with a `#!… node` line is read anyway) and fails a unit test instead.
+- README: "What it doesn't do" lists the spellings of `Function` and `eval` that `eval-dynamic` doesn't find, and the ways of loading a file that aren't followed (`cd tools && node x`, `npm --prefix .github start`, a shell script without a `.sh` name, paths built from variables).
+- Against 0.1.4 on the five repos in the README's false-positive table: no finding changes. On 48,671 third-party files from six `node_modules` folders on our machine, the only change is 4 fewer `eval-dynamic` mediums, in shiki grammar files. The malicious fixtures still give 69 findings, 43 of them high.
+
 ## 0.1.4 (2026-12-05)
 
 A third adversarial review found that three of the exceptions added in 0.1.3 let hidden code through, two of them rated low where 0.1.0 said high, and that some files Node runs still gave no finding and a clean exit. These claims in the 0.1.3 notes and README were false:
