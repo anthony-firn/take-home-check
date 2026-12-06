@@ -1196,20 +1196,20 @@ export function scriptTargets(pkgText, dir = "", any = false) {
 }
 
 // The commands of a package.json script, each as its words with quotes removed: split on whitespace outside quotes and
-// on && || ; | & ( ). Linear.
-function shellCommands(cmd) {
-  const out = [[]]; let w = null, q = "";
-  const end = () => { if (w !== null) out[out.length - 1].push(w); w = null; };
+// on && || ; | & ( ). Linear, and yields one command at a time, so a long script never holds all its words at once.
+function* shellCommands(cmd) {
+  let words = [], w = null, q = "";
+  const end = () => { if (w !== null) words.push(w); w = null; };
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
     if (q) { if (c === q) q = ""; else if (c === "\\" && q === '"' && i + 1 < cmd.length) w += cmd[++i]; else w += c; }
     else if (c === "'" || c === '"') { q = c; w ??= ""; }
     else if (c === "\\" && i + 1 < cmd.length) w = (w ?? "") + cmd[++i];
     else if (c === " " || c === "\t" || c === "\n" || c === "\r") end();
-    else if ("&|;()".includes(c)) { end(); if (out[out.length - 1].length) out.push([]); }
+    else if ("&|;()".includes(c)) { end(); if (words.length) yield words; words = []; }
     else w = (w ?? "") + c;
   }
-  end(); return out.filter((c) => c.length);
+  end(); if (words.length) yield words;
 }
 const NODE_RUNNERS = new Set(["node", "nodejs", "nodemon", "ts-node", "ts-node-dev", "tsx", "bun", "deno", "node-dev", "babel-node", "esno", "vite-node"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);

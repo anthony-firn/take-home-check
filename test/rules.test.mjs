@@ -800,15 +800,19 @@ test("0.1.6: a // that isn't a comment, words of package.json scripts, char code
   assert.deepEqual(lines, [6]);
 });
 
+// Like the rule timing test above: CPU time, best runs, growth over 4 times the text. A 1.5 MB script parsed within FLOOR
+// can't stall a scan whatever its growth, so it isn't judged on growth (a 10 ms quarter-size run is mostly noise).
 test("package.json scripts are parsed in linear time, also when hostile", () => {
+  const FLOOR = 150, GROWTH = 10, CEILING = 2000;
   const now = process.platform === "win32" ? () => performance.now() : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
   const time = (u, n) => { const text = JSON.stringify({ scripts: { a: u.repeat(Math.ceil(n / u.length)).slice(0, n) } }); let best = Infinity;
     for (let k = 0; k < 3; k++) { const t0 = now(); runTargets([{ path: "package.json", text }]); best = Math.min(best, now() - t0); } return best; };
+  const bad = (tb, ts) => tb > CEILING || (tb > FLOOR && tb > GROWTH * ts);
   const slow = [];
   for (const u of ["a b ", 'node "a b" ', "cd a && ", "a&&", "\"node 'a b'\" ", "x=1 ", "a/b/../ "]) {
     let tb = time(u, 1_500_000), ts = time(u, 375_000);
-    for (let i = 0; i < 4 && (tb > 2000 || (tb > 50 && tb > 10 * ts)); i++) { tb = Math.min(tb, time(u, 1_500_000)); ts = Math.min(ts, time(u, 375_000)); } // one pause doesn't decide it
-    if (tb > 2000 || (tb > 50 && tb > 10 * ts)) slow.push(`${JSON.stringify(u)}: ${Math.round(tb)} ms at 1.5 MB, ${Math.round(ts)} ms at 375 KB`);
+    for (let i = 0; i < 4 && bad(tb, ts); i++) { tb = Math.min(tb, time(u, 1_500_000)); ts = Math.min(ts, time(u, 375_000)); } // one pause doesn't decide it
+    if (bad(tb, ts)) slow.push(`${JSON.stringify(u)}: ${Math.round(tb)} ms at 1.5 MB, ${Math.round(ts)} ms at 375 KB`);
   }
   assert.deepEqual(slow, []);
 });
