@@ -3,10 +3,10 @@
 **Check a recruiter's coding take-home for malware before you run it.** It reads the repo as text and flags the tricks fake-interview campaigns use: VS Code tasks that run when you open the folder, install scripts, "fonts" that are really JavaScript, payload URLs hidden in `.env`. It never runs anything.
 
 ```sh
-npx github:anthony-firn/take-home-check#v0.1.3 ./the-take-home
+npx github:anthony-firn/take-home-check#v0.1.4 ./the-take-home
 ```
 
-The `#v0.1.3` pins a release tag, so you run a reviewed release rather than whatever is on `main` today. The npm package is not published yet.
+The `#v0.1.4` pins a release tag, so you run a reviewed release rather than whatever is on `main` today. The npm package is not published yet.
 
 ![take-home-check flagging a VS Code task that runs on folder open, a font file that is really obfuscated JavaScript, and a base64-hidden payload URL](docs/demo.svg)
 
@@ -15,8 +15,8 @@ The `#v0.1.3` pins a release tag, so you run a reviewed release rather than what
 
 <!-- demo:start -->
 ```console
-$ npx github:anthony-firn/take-home-check#v0.1.3 ./crypto-dashboard
-take-home-check 0.1.3  ./crypto-dashboard
+$ npx github:anthony-firn/take-home-check#v0.1.4 ./crypto-dashboard
+take-home-check 0.1.4  ./crypto-dashboard
 Read 7 of 7 files (nothing was run).
 
 [HIGH] VS Code task that runs when you open the folder  (vscode-folder-open)
@@ -58,20 +58,20 @@ Since 2023, attackers linked to North Korea have posed as recruiters and sent de
 git clone https://github.com/<owner>/<assignment> the-take-home
 
 # 2. Check it. Don't open it in an editor or run npm install first.
-npx github:anthony-firn/take-home-check#v0.1.3 ./the-take-home
+npx github:anthony-firn/take-home-check#v0.1.4 ./the-take-home
 ```
 
 Or skip the clone:
 
 ```sh
-npx github:anthony-firn/take-home-check#v0.1.3 https://github.com/<owner>/<assignment>   # into memory; nothing written to disk
-npx github:anthony-firn/take-home-check#v0.1.3 ./assignment.zip                           # .zip, .tar or .tar.gz, read without unpacking
+npx github:anthony-firn/take-home-check#v0.1.4 https://github.com/<owner>/<assignment>   # into memory; nothing written to disk
+npx github:anthony-firn/take-home-check#v0.1.4 ./assignment.zip                           # .zip, .tar or .tar.gz, read without unpacking
 ```
 
 Without npx, clone the tool at the release tag and run it with Node 20 or later:
 
 ```sh
-git clone --branch v0.1.3 https://github.com/anthony-firn/take-home-check
+git clone --branch v0.1.4 https://github.com/anthony-firn/take-home-check
 node take-home-check/bin/take-home-check.mjs ./the-take-home
 ```
 
@@ -125,6 +125,8 @@ Each rule has a malicious test fixture that triggers it and a harmless "twin" th
 
 ## What it doesn't do
 
+**No finding does not mean safe.** take-home-check is a heuristic aid for the person reviewing the code: it points at known tricks so you know where to read first. It cannot prove a repo is safe, and three rounds of adversarial review found new ways past it each time. Run unknown code only in a disposable VM or container, whatever the result.
+
 - **It is a heuristic, not a sandbox or an antivirus.** It matches known tricks in the text of the files it reads. A new trick, or a known one written differently, can get past it. A clean result means "nothing from this list", not "safe".
 - **It doesn't install or inspect dependencies.** A malicious package named in `package.json` but not committed is invisible to it. Use a dependency scanner such as `npm audit`, [OSV-Scanner](https://github.com/google/osv-scanner) or [Socket](https://socket.dev/) for that. Lookalike package names are checked against a short built-in list only.
 - **It is best at JavaScript and TypeScript projects.** Python, Go and other languages get the general checks: downloads piped to a shell, hidden URLs, IP addresses, wallet paths, compiled files, hidden Unicode.
@@ -132,9 +134,10 @@ Each rule has a malicious test fixture that triggers it and a harmless "twin" th
 - **It reads, it doesn't execute.** Payloads that are downloaded later, or assembled at run time from values it can't see, only show up through their loaders (eval, child processes, encoded URLs and so on).
 - **It doesn't parse JavaScript.** Its ratings rest on patterns, so an author who studies the rules can get some findings rated lower. Read medium findings in files you are about to run, too. Known shapes:
   - A decode stays medium when the code that runs it is written as `cp/* x */.exec(…)`, `const { exec: run } = …` or `globalThis["ev" + "al"]`, or reaches `.exec(` through a loop variable or a parameter (`for (const re of [cp]) re.exec(…)`).
-  - A long comment can look like text in a string, and be rated medium, when it comes after a regular expression containing a quote where it reads as division (after `return`, `typeof`, `)` or at the start of a line) or inside a template substitution (`` `${''/* … */}` ``). In `.jsx` and `.tsx` files it is never rated lower.
+  - A long comment can look like text in a string, and be rated medium, when it comes after a regular expression containing a quote where it reads as division (after `return`, `typeof`, `)` or at the start of a line). In `.jsx` and `.tsx` files, and `.js` files with JSX tags, it is never rated lower.
   - Padding broken up by other characters (`;` or an empty `/**/` every 59 spaces) isn't seen as one gap.
-  - `.vue`, `.svelte` and `.astro` files are not read as scripts, so the JavaScript checks don't see code in their `<script>` blocks or front matter.
+  - `.vue`, `.svelte` and `.astro` files, and inline `<script>` in HTML, are not read as scripts, so the JavaScript checks don't see that code.
+  - Some ways of loading a file aren't followed, so a payload in a file with a non-code name goes unread: `require` under another name (`const load = require; load("./x.dat")`), `node -e "require('./x.dat')"`, and a module name built from character codes. A `.js` file that only a CI workflow runs is not read as a script either: it runs on GitHub's machines, not yours.
 - **Anything it did not read is listed**: files over 1.5 MB, encrypted archive entries, archives inside the repo, and files past the file-count or memory limits. Any of those makes the verdict **Incomplete** and the exit code 3 (`--allow-incomplete` accepts it). A setup file over 1.5 MB (`package.json`, `.vscode`, git config) is a high finding of its own, and its start is still checked. Links and unsafe archive entries are reported as findings (a link inside a `.git` folder, or a git folder stored under another name, is high: git follows it to config or hooks), and paths you `--exclude` and git's object store (`.git/objects` and the like, which runs nothing) are listed; none of these counts as a gap.
 
 ## False positives on real projects
@@ -144,12 +147,14 @@ take-home-check is built for take-home-sized repos: a few hundred files you are 
 | Repo (commit) | Files read | High | Medium | Low | What the highs are |
 | --- | --- | --- | --- | --- | --- |
 | expressjs/express (`43fca52`) | 231 of 231 | 0 | 2 | 0 | None. The two mediums are `eval(` inside an XSS test string. |
-| facebook/react (`1b7f0e2`) | 7,310 of 7,310 | 0 (0.1.0: 2) | 334 | 33 | None. |
-| vitejs/vite (`c126c33`) | 3,021 of 3,041 | 1 | 62 | 1 | `obfuscated-js` on a test file full of hex-escaped strings. |
-| microsoft/vscode (`b2edd04d`) | 17,497 of 22,347 | 39 (0.1.0: 113) | 1,034 | 74 | 11 `base64-decode` in files that also start processes; 11 `whitespace-padding` on long runs of spaces inside strings (grammar and test data); 6 `download-and-run` (`curl … \| bash` in CI, docs, setup scripts and a string that describes it); 6 `binary-file` (committed `.exe` and `.dll` build helpers, `.bin` test data); 2 `git-hooks` (code that names `core.hooksPath`); 2 `obfuscated-js` (tests); 1 `vscode-folder-open` (a real `runOn: folderOpen` build task). |
-| vercel/next.js (`57aa387f`) | 20,022 of 35,885 | 104 (0.1.0: 114) | 1,132 | 10 | 46 `whitespace-padding`, 43 of them generated test outputs that put an `import` after a long comment, the exact shape of the trick; 20 `obfuscated-js` and 14 `base64-decode` in bundled third-party code; 18 `suspicious-host` (`*.vercel.app` in tests); 2 `child-process` and 1 `disguised-asset` (a deliberately broken `favicon.ico`) in tests; 2 `git-hooks`; 1 `download-and-run` in CI. |
+| facebook/react (`1b7f0e2`) | 7,310 of 7,310 | 0 (0.1.0: 2) | 336 (0.1.3: 334) | 33 | None. |
+| vitejs/vite (`c126c33`) | 3,021 of 3,041 | 1 | 65 (0.1.3: 62) | 1 | `obfuscated-js` on a test file full of hex-escaped strings. |
+| microsoft/vscode (`b2edd04d`) | 17,497 of 22,347 | 39 (0.1.0: 113) | 1,042 (0.1.3: 1,034) | 74 | 11 `base64-decode` in files that also start processes; 11 `whitespace-padding` on long runs of spaces inside strings (grammar and test data); 6 `download-and-run` (`curl … \| bash` in CI, docs, setup scripts and a string that describes it); 6 `binary-file` (committed `.exe` and `.dll` build helpers, `.bin` test data); 2 `git-hooks` (code that names `core.hooksPath`); 2 `obfuscated-js` (tests); 1 `vscode-folder-open` (a real `runOn: folderOpen` build task). |
+| vercel/next.js (`57aa387f`) | 20,022 of 35,885 | 104 (0.1.0: 114) | 1,138 (0.1.3: 1,132) | 10 | 46 `whitespace-padding`, 43 of them generated test outputs that put an `import` after a long comment, the exact shape of the trick; 20 `obfuscated-js` and 14 `base64-decode` in bundled third-party code; 18 `suspicious-host` (`*.vercel.app` in tests); 2 `child-process` and 1 `disguised-asset` (a deliberately broken `favicon.ico`) in tests; 2 `git-hooks`; 1 `download-and-run` in CI. |
 
-None of these findings is malware. Every high is either an honest use of a technique the rules look for (a `curl | sh` installer, a folder-open task, a committed `.exe`) or text that only looks like one (padding inside a string, bundled code). Mediums are mostly `packed-line`, `child-process` and `eval-dynamic` in build scripts, tests and bundles. VS Code and Next.js also pass the 20,000-file limit, so their scans are incomplete. Two harmless shapes are rated lower: padding followed only by comment text (`// ###    ###` banners, aligned comments, lines inside a JSDoc-style `/* */` comment) is low, and a "long comment" that starts inside a string or a regular expression (bundled code) is medium. A regular expression's `.exec(` doesn't count as running code, unless the file sets that name to something that isn't a regular expression. Versions 0.1.1 and 0.1.2 lowered more than that, including some real hidden code. 0.1.3 rates all of it high again, except the shapes listed under [What it doesn't do](#what-it-doesnt-do) (see the [changelog](CHANGELOG.md)). Tests keep every malicious fixture, and every hiding shape from reviews of 0.1.1 and 0.1.2, at those ratings.
+0.1.4 adds 19 mediums and no highs or lows. 13 are code that really turns text into code, which `eval-dynamic` now also finds without `new` or `vm.`: react's form test runs `Function(action.slice(11))()`, vite's SSR runtime tests call `runInThisContext` 3 times, vscode calls `runInNewContext`, `compileFunction` and `runInThisContext` 4 times, and next.js 5 times (in its compiled `crypto-browserify`, its manifest loader and three tests). One is react's type declaration of `runInNewContext`, split over several lines. vscode's 4 `child-process` mediums are in `.github/skills/…/workbench-css-performance.mts`, which `npm run perf:css` runs on your machine, so it is now read as a script; it starts `git`. next.js's one `whitespace-padding` medium is a glob string in a compiled file, which 0.1.3 passed over and 0.1.4 rates like any other long "comment" that starts inside a string.
+
+None of these findings is malware. Every high is either an honest use of a technique the rules look for (a `curl | sh` installer, a folder-open task, a committed `.exe`) or text that only looks like one (padding inside a string, bundled code). Mediums are mostly `packed-line`, `child-process` and `eval-dynamic` in build scripts, tests and bundles. VS Code and Next.js also pass the 20,000-file limit, so their scans are incomplete. Two harmless shapes are rated lower: padding followed only by comment text (`// ###    ###` banners, aligned comments, lines inside a JSDoc-style `/* */` comment) is low, and a "long comment" that starts inside a string or a regular expression (bundled code) is medium. A regular expression's `.exec(` doesn't count as running code, unless the file sets that name to something that isn't a regular expression. Versions 0.1.1 to 0.1.3 lowered more than that, including some real hidden code. 0.1.4 rates all of it high again, except the shapes listed under [What it doesn't do](#what-it-doesnt-do) (see the [changelog](CHANGELOG.md)). Every attack sample from three adversarial reviews is committed under [`test/attacks`](test/attacks) with the lowest rating it may get, and CI fails if any is rated lower or a harmless control higher.
 
 Reading a result:
 
@@ -166,7 +171,7 @@ Disconnect the machine. From another device, change your passwords and sign out 
 
 1. **Read, never run.** Files are opened as data: regular files only, without following links, and nothing is ever imported, evaluated or executed. Repo text is matched against patterns and parsed with a JSONC parser that does not recurse, so it has no depth limit and nesting cannot hide a task.
 2. **Folders, archives and GitHub take one path.** Each source becomes a list of entries, and one shared reader (`src/collect.mjs`) decides what to read and records what it skipped. Setup files (`package.json`, `.vscode`, dev container, `binding.gyp`, git config and hooks) are read first, so no flood of other files can crowd them out. Inside a `.git` folder only the config and hooks are read (git's object store is listed, not read). A git folder stored under another name, such as a bare repository committed as `tools/vcs/{HEAD,config,objects,refs}`, gets the same reading, and a `.git` file's `gitdir:` is resolved (`lib/.git/../../x` is `x`) before it is checked. Paths are compared without case, as macOS and Windows open them. Archives are parsed in memory, so an entry named `../../.bashrc` can't be written anywhere: it is reported and not read. A GitHub link is fetched as one tarball from `api.github.com` (redirected only to `codeload.github.com`) into memory. If `GITHUB_TOKEN` or `GH_TOKEN` is set, it is sent to `api.github.com` only.
-3. **It follows what would run.** `npm run` chains are resolved to the real command. Files named by `package.json` scripts, `main` and `bin` are read, along with any committed `node_modules` code they load, up to three levels deep. Node doesn't need a `.js` name, so neither does the reader: a file `node` is told to run (`node server`, `"main": "lib/index"`), a file starting with a `#!… node` line, and a file loaded with `require()` under a name Node doesn't know (`require("../lib/fonts.dat")`, which is also a finding) are read as scripts. Other files without a text extension (images, fonts, binaries) are checked by their first bytes only, and the summary counts them apart: `Read 120 of 120 files (8 only by their first bytes; nothing was run).`
+3. **It follows what would run.** `npm run` chains are resolved to the real command. Files named by `package.json` scripts, `main` and `bin` are read, along with any committed `node_modules` code they load, up to three levels deep. Node doesn't need a `.js` name, so neither does the reader: a file `node` is told to run (`node server`, `"main": "lib/index"`, `./bin/www`, `node .github/scripts/dev.js`), a file preloaded with `-r`, `--require` or `--import` (also in `NODE_OPTIONS`), a file starting with a `#!… node` line, and a file loaded with `require()` (in quotes or backticks, or through `path.join(__dirname, …)`) are read as scripts, wherever they are. A `require()` of a name Node doesn't know as code (`require("../lib/fonts.dat")`) is also a finding. A file Node runs that can't be read (over 1.5 MB, or not text) is listed, and the scan is Incomplete. Other files without a text extension (images, fonts, binaries) are checked by their first bytes only, and the summary counts them apart: `Read 120 of 120 files (8 only by their first bytes; nothing was run).`
 4. **Limits are explicit.** 1.5 MB per text file, 20,000 project files (setup files don't count), 200 MB of text in all, 100 MB per download or archive, 300 MB unpacked, 100,000 archive entries, 4,096-character archive names and a 2-minute download timeout. The test suite runs every rule on hostile inputs of 375 KB and 1.5 MB and fails any rule whose time grows faster than the input (more than 10 times for 4 times the text; linear code takes about 4 times as long, quadratic code 16) or that takes over a second on one file, so a crafted file cannot stall the scan. The slowest rule takes about 0.2 s on 1.5 MB on a 2023 laptop, and about 0.7 s on a 1.5 MB file of two-character lines.
 5. **Output is safe to print.** File names and snippets are cleaned before printing. Terminal escape codes, bidi controls, zero-width characters and newlines are shown as `<U+XXXX>`, so a file name can't clear your screen or fake a clean result. `--json` output is escaped the same way. In the GitHub Action, workflow commands are switched off while the report prints.
 
@@ -194,7 +199,7 @@ jobs:
           #   test/fixtures
 ```
 
-Outputs: `findings` (count), `high` (count) and `report` (path to the full JSON report). Any other CI can run the CLI directly: `npx --yes github:anthony-firn/take-home-check#v0.1.3 . --fail-on high` (add `--json` for machine-readable output).
+Outputs: `findings` (count), `high` (count) and `report` (path to the full JSON report). Any other CI can run the CLI directly: `npx --yes github:anthony-firn/take-home-check#v0.1.4 . --fail-on high` (add `--json` for machine-readable output).
 
 ## Command line
 
@@ -214,7 +219,7 @@ take-home-check <folder | archive.zip | archive.tar.gz | https://github.com/owne
 
 Exit codes: 0 nothing at or above `--fail-on`, 1 found something, 2 usage or scan error, 3 nothing found but the scan was incomplete.
 
-Node 20 or later. As a library (from git until the npm package is published: `npm install github:anthony-firn/take-home-check#v0.1.3`):
+Node 20 or later. As a library (from git until the npm package is published: `npm install github:anthony-firn/take-home-check#v0.1.4`):
 
 ```js
 import { scan } from "take-home-check";
@@ -228,13 +233,14 @@ const result = await scan("./the-take-home");   // { verdict, counts, findings, 
 [`web/`](web/) is a static page that runs the same rule code in the browser, but it doesn't always read as much as the command line. Files are read on your device and nothing is uploaded.
 
 - **A public GitHub link reads a sample, not the whole repo.** The page fetches up to 40 setup, config and entry files (git folders, `.vscode`, `.devcontainer`, `package.json`, `binding.gyp`, `.npmrc`, `.env`, git hook folders, `*.config.js` and similar, CI workflows, top-level scripts and lockfiles, the top-level README and up to 5 SVGs), then up to 15 files that `package.json` scripts, `main` or `bin` name (with any extension or none) or that `require()` loads under a name Node doesn't know, then up to 20 committed `node_modules` files those load. Each file can be up to 400 KB (top-level lockfiles 1.5 MB). Every other file is known only by its name and size. So the checks that look inside code cover only that sample, and two checks can't run because they need a file's first bytes: `disguised-asset` for an image or font file that is really code (the half that spots `node font.woff2` in a script still runs) and `binary-file` for an executable under another name (executables are still flagged by extension). GitHub allows 60 anonymous API requests an hour per network.
+- **A GitHub link doesn't fetch a file just because it starts with a `#!` line**: it would have to download every file to know. Files that `package.json` runs are fetched whatever their names.
 - **A cloned folder** is read by the same reader as the command line, with the same limits (1.5 MB per file, 20,000 project files, 200 MB of text), except that the browser doesn't say which files are links, so the `symlink` check can't run.
 
 For a full scan of a GitHub repo, use the command line: it downloads the whole repo as one archive, within the limits in [How it works](#how-it-works). Serve the repository root with any static server and open `/web/`. A hosted copy is at [evolvetech.dev/play/take-home-check](https://www.evolvetech.dev/play/take-home-check/). Its CSP allows only its own scripts, and connections only to `api.github.com` and `raw.githubusercontent.com`.
 
 ## Contributing
 
-New techniques are the most useful contribution. Every new rule needs a public source (a vendor report, an advisory, or a write-up of a real repo) and two fixtures: a malicious one that triggers the rule and a harmless twin that must stay clean. See [CONTRIBUTING.md](CONTRIBUTING.md). Never add live malware or working payloads to this repo. Fixtures are inert text.
+New techniques are the most useful contribution. Every new rule needs a public source (a vendor report, an advisory, or a write-up of a real repo) and two fixtures: a malicious one that triggers the rule and a harmless twin that must stay clean. See [CONTRIBUTING.md](CONTRIBUTING.md). Never add live malware or working payloads to this repo. Fixtures are inert text, and the attack samples in `test/attacks` are real hiding shapes with harmless bodies (they print `1` or run `echo hi`). A new way past a rule goes there too, with the lowest rating it may get in `expectations.json`.
 
 ## Security
 

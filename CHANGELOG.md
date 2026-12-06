@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.4 (2026-12-05)
+
+A third adversarial review found that three of the exceptions added in 0.1.3 let hidden code through, two of them rated low where 0.1.0 said high, and that some files Node runs still gave no finding and a clean exit. These claims in the 0.1.3 notes and README were false:
+
+- "Comment text after a gap may contain brackets and words like `require` when every reading has the `//` start a real comment." All the readings can be wrong at once: an earlier `a / 2` misleads one, a regular expression after `void` or `)` the other. `void /x<gap>// console.log(1)` was rated low, and the code after `//` runs.
+- "In `.jsx` and `.tsx` files nothing is rated lower." A `*` line still counted as comment text there, so a fake JSDoc block in JSX text was rated low. The same worked through a template substitution in any file.
+- "The reader follows what Node runs whatever the file is called." Not for a `.js` file under `.github/`, `.vscode/` or `.devcontainer/`, or `.env.js`, when a script runs it or code requires it; not for a file whose first byte is a form feed or vertical tab; and not for ``require(`…`)`` in backticks.
+- README: "Anything it did not read is listed." A file Node runs that was over 1.5 MB, or whose first bytes looked binary, was left unread without a word, and the exit code was 0.
+- README: a long comment after a misread regular expression is "rated medium". With a `/*` in a string first on the line it gave no finding.
+
+Changes:
+
+- `whitespace-padding`:
+  - The relaxed check of a `//` comment after a gap applies only when nothing before the gap is a `/`, `\` or backtick.
+  - The reader follows `${ }` substitutions in templates as code, also across lines.
+  - A `.js`, `.mjs` or `.cjs` file with JSX closing or self-closing tags is read as JSX, and in JSX nothing is rated lower, `*` lines included.
+  - A long comment that seems to start inside a string is medium wherever it is on the line (0.1.3 passed over some of them). This adds one medium in next.js (below).
+- The reader:
+  - reads a `.js` file in a dot-folder, and `.env.js`, as a script when a script runs it or code requires it;
+  - follows ``require(`./x`)`` without `${}`, `require(path.join(__dirname, "x"))`, `-r`, `--require` and `--import` (also in `NODE_OPTIONS`), and a script that starts with a path (`"start": "./bin/www"`);
+  - accepts a form feed or vertical tab in a file's first bytes as text;
+  - lists a file Node runs that it can't read (over 1.5 MB, not text, or past the text budget), so the scan is Incomplete (exit 3);
+  - ignores a `package.json` under `.github/`: it belongs to a GitHub Action, which runs on GitHub's machines.
+- `eval-dynamic` (medium) also finds `Function(x)` without `new`, `[].constructor.constructor(…)`, and `runInThisContext`, `runInNewContext` and `compileFunction` called without `vm.`.
+- The page's GitHub mode fetches the same run targets, including `./bin/www`.
+- **Regression gate:** every attack sample from the three reviews, 116 of them, and 10 harmless controls are committed under `test/attacks`, with the lowest top severity each may get (or the highest, for controls). The test fails if any is rated lower, or a control higher. Reverting the first fix above makes it fail on three samples.
+- README: "What it doesn't do" opens with "No finding does not mean safe", and lists the ways of loading a file that are still not followed.
+- Against 0.1.3 on the five repos in the README's false-positive table: express is unchanged, and react, vite, vscode and next.js gain 19 mediums between them, each listed under the table (13 real calls that run text as code, a type declaration, a `.github` script that `npm run perf:css` runs, and one compiled glob string). No highs or lows change. On 35,581 third-party files from `node_modules` folders, 5 mediums are new (protobufjs code generation running `Function(source)()`) and nothing else changes. The malicious fixtures still give 69 findings, 43 of them high.
+
 ## 0.1.3 (2026-12-05)
 
 A second adversarial review of 0.1.2 found hidden code that 0.1.2 rated lower than 0.1.0 did, and code that no version read. Two claims in the 0.1.2 notes were false:
