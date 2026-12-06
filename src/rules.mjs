@@ -1165,14 +1165,14 @@ export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = L
 // Script files named in package.json: scripts (node server/index.js, nodemon app.js ...), main and bin.
 // any: every path Node is told to run, whatever its extension (node server, "main": "lib/index"), for the shared reader:
 // also what -r, --require or --import preloads (in NODE_OPTIONS too) and a script that starts with a path (./bin/www).
-const NODE_FLAGS = "(?:(?:-r|--require|--import|--loader|--experimental-loader|--env-file|-C|--conditions)\\s+[^\\s&;|]{1,200}\\s+|-[-\\w=]{1,64}\\s+){0,8}";
-const RUN_ANY = new RegExp(`(?:^|[\\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run)\\s+${NODE_FLAGS}([\\w@./-]{1,200})`, "g");
-const RUN_CODE = new RegExp(`(?:^|[\\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run|python3?|sh|bash)\\s+${NODE_FLAGS}([\\w@./-]{1,200}\\.(?:[cm]?js|ts|py|sh))`, "g");
+const NODE_FLAGS = "(?:(?:-r|--require|--import|--loader|--experimental-loader|--env-file|-C|--conditions)\\s+[^\\s&;|]{1,200}\\s+|-[-\\w]{1,64}(?:=[^\\s&;|]{1,200})?\\s+){0,8}";
+const RUN_ANY = new RegExp(`(?:^|[\\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run)\\s+${NODE_FLAGS}['"]?([\\w@./+-]{1,200})`, "g");
+const RUN_CODE = new RegExp(`(?:^|[\\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run|python3?|sh|bash)\\s+${NODE_FLAGS}['"]?([\\w@./+-]{1,200}\\.(?:[cm]?js|ts|py|sh))`, "g");
 const PRELOAD = /(?:^|[\s'"=])(?:-r|--require|--import|--loader|--experimental-loader)(?:\s+|=)['"]?([\w@./-]{1,200})/g;
 const RUN_PATH = /(?:^|&&|\|\||[;|(])\s*(?:[A-Za-z_]\w*=\S*\s+){0,8}(\.\/[\w@./-]{1,200})/g;
 export function scriptTargets(pkgText, dir = "", any = false) {
   const pkg = parseJson(pkgText); const out = new Set();
-  const join = (p) => { p = String(p).replace(/^\.\//, "").replace(/\/+$/, ""); if (p && p !== "." && !p.includes("..") && !p.startsWith("/") && (any ? /^[\w@.-][\w@./-]*$/.test(p) : /\.(?:[cm]?js|ts|py|sh)$/.test(p))) out.add((dir ? dir + "/" : "") + p); };
+  const join = (p) => { p = String(p).replace(/^\.\//, "").replace(/\/+$/, ""); if (p && p !== "." && !p.includes("..") && !p.startsWith("/") && (any ? /^[\w@.-][\w@./+-]*$/.test(p) : /\.(?:[cm]?js|ts|py|sh)$/.test(p))) out.add((dir ? dir + "/" : "") + p); };
   for (const cmd of Object.values((pkg && pkg.scripts) || {})) {
     if (typeof cmd !== "string") continue;
     for (const m of cmd.matchAll(any ? RUN_ANY : RUN_CODE)) join(m[1]);
@@ -1187,8 +1187,10 @@ export function scriptTargets(pkgText, dir = "", any = false) {
 const LOADS_AS_DATA = new Set([...JS_EXT, "json", "jsonc", "json5", "node", "wasm", "css", "scss", "sass", "less", "styl", "pcss", "png", "jpg", "jpeg", "gif",
   "svg", "webp", "avif", "ico", "bmp", "woff", "woff2", "ttf", "otf", "eot", "mp3", "mp4", "webm", "ogg", "wav", "html", "htm", "md", "mdx", "vue", "svelte",
   "astro", "graphql", "gql", "yaml", "yml", "toml", "csv", "xml", "glsl", "wgsl", "frag", "vert", "hbs", "ejs", "pug"]);
-// require("./x.dat"), require(`./x.dat`) (no ${}), require(path.join(__dirname, "x.dat")): the path is m[1] or m[2].
-const REQUIRE_REL = /\brequire\s*\(\s*(?:['"`](\.{1,2}\/[^'"`$?!\n]{1,200})['"`]|(?:path\s*\.\s*)?(?:join|resolve)\s*\(\s*__dirname\s*,\s*['"`]([^'"`$?!\n]{1,200})['"`]\s*\))\s*\)/g;
+// require("./x.dat"), require(`./x.dat`) (no ${}), require(path.join(__dirname, "lib", "x.dat")) with up to 8 string
+// segments, require(__dirname + "/x.dat") and require(`${__dirname}/x.dat`): the path is m[1], the quoted segments in
+// m[2], or m[3].
+const REQUIRE_REL = /\brequire\s*\(\s*(?:['"`](\.{1,2}\/[^'"`$?!\n]{1,200})['"`]|(?:path\s*\.\s*)?(?:join|resolve)\s*\(\s*__dirname\s*((?:,\s*['"`][^'"`$?!\n]{1,200}['"`]\s*){1,8})\)|(?:__dirname\s*\+\s*['"`]|`\$\{\s*__dirname\s*\})(\/[^'"`$?!\n]{1,200})['"`])\s*\)/g;
 // dir + a relative path, with . and .. resolved; null if it leaves the repo.
 function joinRel(dir, rel) {
   const out = dir ? dir.split("/") : [];
@@ -1210,7 +1212,7 @@ export function runTargets(files) {
     if (classify(f.path) === "pkg") { if (!/(?:^|\/)\.github\//.test(f.path)) for (const t of scriptTargets(f.text, dir, true)) if (!out.has(t)) out.set(t, "package.json"); continue; }
     if (!code(f.path) && !f.runs) continue;
     for (const m of f.text.matchAll(REQUIRE_REL)) {
-      const t = joinRel(dir, m[1] ?? m[2]);
+      const t = joinRel(dir, m[1] ?? m[3] ?? m[2].match(/['"`][^'"`]*['"`]/g).map((x) => x.slice(1, -1)).join("/"));
       if (t && !(base(t).includes(".") && LOADS_AS_DATA.has(ext(t)) && !(JS_EXT.has(ext(t)) && !code(t))) && !out.has(t)) out.set(t, `require ${f.path}`);
     }
   }
