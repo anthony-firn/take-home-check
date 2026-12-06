@@ -257,10 +257,10 @@ function lexTo(l, w, to) {
   w.i = i; w.s = s; w.p = p; return s;
 }
 // JSX in a .js file (Next.js and Create React App put it there): an element that opens where an expression starts (after
-// = ( , : ? & | ! { } [ ; ) / + - * % ~ ^ =>, a keyword such as return or default, or at the start of a line) and is closed somewhere in the file
+// = ( , : ? & | ! { } [ ; ) / + - * % ~ ^ => ..., a keyword such as return or default, or at the start of a line) and is closed somewhere in the file
 // (</h1>, </>) or closes itself (<Card />). A fragment (<>) counts when an element, { or a word follows it. A tag inside a string ("<tag>...</tag>" in a parser, "<b/> <i>" in HTML) opens
 // after a quote or another tag, so it doesn't count. Two linear passes; each [^<>]* run stops at the next < or >.
-const JSX_OPEN = /(?:^|[=(,:?&|!{}\[;)\/+*%~^-]|=>|\b(?:return|yield|await|void|typeof|delete|in|of|case|throw|else|do|default))[ \t]*<\s*(?:([A-Za-z][\w.:-]*)(?=[\s>\/])|>(?=\s*(?:[<{\w]|$)))/gm;
+const JSX_OPEN = /(?:^|[=(,:?&|!{}\[;)\/+*%~^-]|=>|\.\.\.|\b(?:return|yield|await|void|typeof|delete|in|of|case|throw|else|do|default))[ \t]*<\s*(?:([A-Za-z][\w.:-]*)(?=[\s>\/])|>(?=\s*(?:[<{\w]|$)))/gm;
 const JSX_SELF = /<\s*[A-Za-z][\w.:-]*(?:\s[^<>]*)?\/>/y;
 function hasJsx(text) {
   const closed = new Set(); for (const m of text.matchAll(/<\/\s*([A-Za-z][\w.:-]*)?\s*>/g)) closed.add(m[1] || "");
@@ -278,7 +278,8 @@ function gapOf(l) {
   return null;
 }
 // True when what follows a padding gap (at index k) can only be comment text: the line is a // comment line, or a line
-// starting with * inside a JSDoc-style block comment (inBlock), or the gap ends in a // comment; and the rest has
+// starting with * inside a JSDoc-style block comment (inBlock), or the gap ends in a // that every reading of the line
+// (realComment) has start a comment (after a regex such as /x<gap>// it is code: the regex ends at the first /); and the rest has
 // nothing that could close a string, template, regex or block comment, or run anything (no quotes, slashes, brackets,
 // $, ; or new/await/import...). When nothing before the gap is a /, \ or backtick (so no regex, escape or template can
 // mislead the reader) and every reading of the line (realComment) has the // start a comment in code, only what could
@@ -287,7 +288,7 @@ function gapOf(l) {
 function commentAfterGap(l, k, inBlock, realComment = () => false) {
   let rest = l.slice(k);
   if (/[\u2028\u2029]/.test(l)) return false;
-  if (rest.startsWith("//")) { rest = rest.slice(2); if (!/[\/\\`]/.test(l.slice(0, k)) && realComment(k)) return /^[^'"`\/\\${}]*$/.test(rest); }
+  if (rest.startsWith("//")) { rest = rest.slice(2); if (!realComment(k)) return false; if (!/[\/\\`]/.test(l.slice(0, k))) return /^[^'"`\/\\${}]*$/.test(rest); }
   else if (!/^\s*\/\//.test(l) && !(/^\s*\*/.test(l) && inBlock(k))) return false;
   return /^[^'"`\/\\$(){}\[\];\u2028\u2029]*$/.test(rest) && !/\b(?:new|await|yield|import|require|eval|delete)\b/.test(rest);
 }
@@ -389,6 +390,8 @@ const RUNS_STRINGS = /(?<![\w.$])eval\s*(?:\?\.\s*)?\(|\(\s*0\s*,\s*eval\s*\)|gl
 // A regex-looking name that the file sets to something other than a regex (re = require(…), urlPattern = { exec: eval })
 // makes .exec( count again. The lookahead takes the spaces itself, so it cannot backtrack into "re = /x/" and match.
 const EXEC_ALIAS = /(?<![\w$.])(?:re|rx|regex|regexp|pattern|[\w$]*[a-z\d_$](?:Re|RE|Rx|Regex|RegExp|Regexp|REGEX|Pattern|PATTERN))\s*=(?![=>])(?!\s*(?:\/|(?:new\s+)?RegExp\b))/;
+// See base64-decode: eight or more numbers in one fromCharCode/fromCodePoint call. Linear: every part is bounded.
+const CHAR_CODES = /\bfromC(?:harCode|odePoint)\s*(?:['"`]\s*\]\s*)?(?:\(\s*(?:\.\.\.\s*)?\[?|\.\s*(?:apply|call)\s*\([^,()]{0,40},\s*\[?)\s*(?:0[xX][\da-fA-F]{1,6}|\d{1,7})(?:\s*,\s*(?:0[xX][\da-fA-F]{1,6}|\d{1,7})){7}/g;
 const runsStrings = (t) => RUNS_STRINGS.test(t) || (/\.exec\s*\(/.test(t) && EXEC_ALIAS.test(t));
 const SUSPECT_HOSTS = /(?:https?:\/\/|['"`])([a-z0-9.-]{0,100}(?:vercel\.app|workers\.dev|pages\.dev|netlify\.app|ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com|bit\.ly|tinyurl\.com|t\.ly|is\.gd|cutt\.ly|rb\.gy|shorturl\.at|jsonkeeper\.com|npoint\.io|jsonsilo\.com|jsonbin\.io|pastebin\.com|paste\.ee|rentry\.co|discord(?:app)?\.com\/api\/webhooks|api\.telegram\.org\/bot|api\.trongrid\.io|fullnode\.mainnet\.aptoslabs\.com|bsc-dataseed[0-9.a-z-]*\.(?:binance|bnbchain)\.org|bsc-testnet[a-z0-9.-]*|binplorer\.com|blockchair\.com|blockcypher\.com|ethplorer\.io|eth-mainnet\.[a-z.]*|cloudflare-eth\.com|rpc\.ankr\.com)[^\s'"`)]{0,200})/i;
 // Paths and extension IDs a credential stealer reads: the wallet extensions in Unit 42's BeaverTail table and the browser,
@@ -575,12 +578,20 @@ export const RULES = [
   },
   {
     id: "base64-decode", severity: "medium", title: "Decodes hidden text",
-    why: "atob, Buffer.from(…, 'base64') and String.fromCharCode with eight or more numbers turn encoded text back into readable code or URLs. Combined with eval, a child process or a network call it is how loaders hide what they do. It is also common in harmless code, so read what happens to the result.",
+    why: "atob, Buffer.from(…, 'base64') and a String.fromCharCode call with eight or more numbers turn encoded text back into readable code or URLs. Combined with eval, a child process or a network call it is how loaders hide what they do. It is also common in harmless code, so read what happens to the result.",
     docs: [{ title: "MDN: atob", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/atob" }, { title: "Node.js Buffer.from", url: "https://nodejs.org/api/buffer.html#static-method-bufferfromstring-encoding" }],
     check(file) {
       if (!isCodeKind(file.kind)) return [];
-      // String.fromCharCode(99, 111, ...) with 8+ numbers (also .apply/.call, or spread from an array literal).
-      const hits = lineScan(file, /\batob\s*\(|Buffer\.from\([^)]{0,200}['"`]base64['"`]|\bfromBase64\b|b64decode\s*\(|\bfromC(?:harCode|odePoint)\s*(?:\(\s*(?:\.\.\.\s*)?\[?|\.\s*(?:apply|call)\s*\([^,()\n]{0,40},\s*\[?)\s*(?:0[xX][\da-fA-F]{1,6}|\d{1,7})(?:\s*,\s*(?:0[xX][\da-fA-F]{1,6}|\d{1,7})){7}/);
+      const hits = lineScan(file, /\batob\s*\(|Buffer\.from\([^)]{0,200}['"`]base64['"`]|\bfromBase64\b|b64decode\s*\(/);
+      // Text built from 8+ numbers in one String.fromCharCode or fromCodePoint call, also across lines (as prettier wraps a
+      // long call) and through String["fromCharCode"], .apply, .call or a spread array literal. The line is counted forward.
+      const seen = new Set(hits.map((h) => h.line)); let at = 0, line = 1, start = 0;
+      for (const m of file.text.matchAll(CHAR_CODES)) {
+        if (hits.length >= LIMITS.maxPerRuleFile) break;
+        for (; at < m.index; at++) { const c = file.text[at]; if (c === "\n" || (c === "\r" && file.text[at + 1] !== "\n")) { line++; start = at + 1; } }
+        if (!seen.has(line)) { seen.add(line); hits.push({ line, snippet: snippetOf(file.lines[line - 1] ?? "", m.index - start) }); }
+      }
+      hits.sort((x, y) => x.line - y.line);
       const combo = runsStrings(file.text);
       return hits.map((h) => combo ? { ...h, severity: "high", detail: "this file also runs code from strings or starts processes" } : h);
     },
@@ -990,7 +1001,7 @@ export function nearPopular(name) {
 export function makeFile(path, text, size, head, extra = {}) {
   let kind = classify(path);
   if (extra.vendor) kind = JS_EXT.has(ext(path)) ? "script" : "other";
-  if (extra.disguised || extra.runs) kind = "script"; // runs: Node runs or loads it as code (#! node, node <path>, main, bin, require)
+  if (extra.disguised || extra.runs) kind = !extra.disguised && extra.runs === "package.json sh" ? "shell" : "script"; // runs: Node runs or loads it as code (#! node, node <path>, main, bin, require), or a shell does (sh x)
   if (extra.gitmeta && kind === "other") kind = "gitmeta"; // config and hooks of a git folder outside .git (gitFolders)
   return { path, lpath: path.toLowerCase(), kind, size: size ?? (text ? text.length : 0), head, text: text ?? "", lines: text == null ? [] : text.split(/\r\n|\r|\n/), ...extra };
 }
@@ -1184,14 +1195,63 @@ export function scriptTargets(pkgText, dir = "", any = false) {
   return [...out];
 }
 
+// The commands of a package.json script, each as its words with quotes removed: split on whitespace outside quotes and
+// on && || ; | & ( ). Linear.
+function shellCommands(cmd) {
+  const out = [[]]; let w = null, q = "";
+  const end = () => { if (w !== null) out[out.length - 1].push(w); w = null; };
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (q) { if (c === q) q = ""; else if (c === "\\" && q === '"' && i + 1 < cmd.length) w += cmd[++i]; else w += c; }
+    else if (c === "'" || c === '"') { q = c; w ??= ""; }
+    else if (c === "\\" && i + 1 < cmd.length) w = (w ?? "") + cmd[++i];
+    else if (c === " " || c === "\t" || c === "\n" || c === "\r") end();
+    else if ("&|;()".includes(c)) { end(); if (out[out.length - 1].length) out.push([]); }
+    else w = (w ?? "") + c;
+  }
+  end(); return out.filter((c) => c.length);
+}
+const NODE_RUNNERS = new Set(["node", "nodejs", "nodemon", "ts-node", "ts-node-dev", "tsx", "bun", "deno", "node-dev", "babel-node", "esno", "vite-node"]);
+const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
+// dir + rel with . and .. resolved: "" for dir itself, null if it leaves the repo.
+const intoDir = (dir, rel) => { const out = dir ? dir.split("/") : []; for (const s of rel.split("/")) { if (!s || s === ".") continue; if (s === "..") { if (!out.length) return null; out.pop(); } else out.push(s); } return out.join("/"); };
+// Every word of a package.json script that could name a file in the repo, whatever the flags before it or the characters
+// in it, and how it is used: "run" after node and the like (Node runs it), "sh" after sh or bash, "names" after any other
+// command. A runner after another command (cross-env X=1 node a, npx tsx a, dotenv -- node a) takes over from it. Paths are
+// relative to dir, or to the folder an earlier `cd X` in the same script moved to. A quoted word with spaces
+// (concurrently "node a.dat") is also read as a command.
+function scriptWords(cmds, dir, out = [], depth = 0) {
+  for (const cmd of cmds) {
+    if (typeof cmd !== "string") continue;
+    let cwd = dir;
+    for (const words of shellCommands(cmd)) {
+      let i = 0; while (i < words.length - 1 && /^[A-Za-z_]\w*=/.test(words[i])) i++; // NODE_ENV=x node a
+      if (words[i] === "cd") { const d = words[i + 1]; cwd = d && !d.startsWith("-") && cwd !== null && d.length <= 200 ? intoDir(cwd, d) : null; if (cwd && cwd.length > 400) cwd = null; continue; } // bounded, so linear
+      if (cwd === null) continue;
+      let how = "names";
+      for (let j = i; j < words.length; j++) {
+        const w = words[j], runs = NODE_RUNNERS.has(base(w)) ? "run" : SHELLS.has(base(w)) ? "sh" : "";
+        if (how === "names" && runs) { how = runs; continue; }
+        if (j === i && !w.includes("/")) continue; // the command itself, unless it is a path (./bin/www)
+        if (depth < 2 && /\s/.test(w)) scriptWords([w], cwd, out, depth + 1); // and also as a path: node "./my server.dat"
+        if (!w || w.length > 200 || /^[-/~]/.test(w) || /[$`*?{}]|^\w+:\/\//.test(w)) continue;
+        const t = intoDir(cwd, w); if (!t) continue;
+        if (base(t).includes(".") && LOADS_AS_DATA.has(ext(t)) && (how !== "run" || !JS_EXT.has(ext(t)))) continue; // data, or a .js file a tool reads
+        out.push([t, how]);
+      }
+    }
+  }
+  return out;
+}
+
 // Extensions Node loads as something other than JavaScript, or that bundlers load (Node could not run those anyway).
 const LOADS_AS_DATA = new Set([...JS_EXT, "json", "jsonc", "json5", "node", "wasm", "css", "scss", "sass", "less", "styl", "pcss", "png", "jpg", "jpeg", "gif",
   "svg", "webp", "avif", "ico", "bmp", "woff", "woff2", "ttf", "otf", "eot", "mp3", "mp4", "webm", "ogg", "wav", "html", "htm", "md", "mdx", "vue", "svelte",
   "astro", "graphql", "gql", "yaml", "yml", "toml", "csv", "xml", "glsl", "wgsl", "frag", "vert", "hbs", "ejs", "pug"]);
 // require("./x.dat"), require(`./x.dat`) (no ${}), require(path.join(__dirname, "lib", "x.dat")) with up to 8 string
-// segments, require(__dirname + "/x.dat") and require(`${__dirname}/x.dat`): the path is m[1], the quoted segments in
+// segments (also require("path").join), require(__dirname + "/x.dat") and require(`${__dirname}/x.dat`): the path is m[1], the quoted segments in
 // m[2], or m[3].
-const REQUIRE_REL = /\brequire\s*\(\s*(?:['"`](\.{1,2}\/[^'"`$?!\n]{1,200})['"`]|(?:path\s*\.\s*)?(?:join|resolve)\s*\(\s*__dirname\s*((?:,\s*['"`][^'"`$?!\n]{1,200}['"`]\s*){1,8})\)|(?:__dirname\s*\+\s*['"`]|`\$\{\s*__dirname\s*\})(\/[^'"`$?!\n]{1,200})['"`])\s*\)/g;
+const REQUIRE_REL = /\brequire\s*\(\s*(?:['"`](\.{1,2}\/[^'"`$?!\n]{1,200})['"`]|(?:(?:path|require\s*\(\s*['"](?:node:)?path['"]\s*\))\s*\.\s*)?(?:join|resolve)\s*\(\s*__dirname\s*((?:,\s*['"`][^'"`$?!\n]{1,200}['"`]\s*){1,8})\)|(?:__dirname\s*\+\s*['"`]|`\$\{\s*__dirname\s*\})(\/[^'"`$?!\n]{1,200})['"`])\s*\)/g;
 // dir + a relative path, with . and .. resolved; null if it leaves the repo.
 function joinRel(dir, rel) {
   const out = dir ? dir.split("/") : [];
@@ -1203,14 +1263,22 @@ function joinRel(dir, rel) {
 // doesn't know (it runs those as JavaScript: require("../lib/fonts.dat")). A .js file that isn't read as a script where it
 // is (.github/, .vscode/, .devcontainer/, .env.js) is a target too. A package.json under .github/ belongs to a GitHub
 // Action, which runs on GitHub's machines, not yours, so it names no targets; nor does a .js file there that nothing runs.
-// files: [{path, text, runs?, vendor?}]. Returns Map(path -> "package.json" | "require <path of the file that loads it>").
+// files: [{path, text, runs?, vendor?}]. Returns Map(path -> "package.json" (Node runs it) | "package.json sh" (a shell
+// runs it) | "package.json names" (another command names it: read in full if it is text, rated as what it is) |
+// "require <path of the file that loads it>").
 export function runTargets(files) {
   const out = new Map();
   const code = (p) => JS_EXT.has(ext(p)) && ["script", "config"].includes(classify(p));
   for (const f of files) {
     if (f.text === undefined || f.vendor) continue;
     const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
-    if (classify(f.path) === "pkg") { if (!/(?:^|\/)\.github\//.test(f.path)) for (const t of scriptTargets(f.text, dir, true)) if (!out.has(t)) out.set(t, "package.json"); continue; }
+    if (classify(f.path) === "pkg") {
+      if (/(?:^|\/)\.github\//.test(f.path)) continue;
+      for (const t of scriptTargets(f.text, dir, true)) if (!out.has(t)) out.set(t, "package.json");
+      const pkg = parseJson(f.text);
+      for (const [t, how] of scriptWords(Object.values((pkg && pkg.scripts) || {}), dir)) if (!out.has(t)) out.set(t, how === "run" ? "package.json" : `package.json ${how}`);
+      continue;
+    }
     if (!code(f.path) && !f.runs) continue;
     for (const m of f.text.matchAll(REQUIRE_REL)) {
       const t = joinRel(dir, m[1] ?? m[3] ?? m[2].match(/['"`][^'"`]*['"`]/g).map((x) => x.slice(1, -1)).join("/"));

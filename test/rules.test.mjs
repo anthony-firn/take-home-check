@@ -773,3 +773,42 @@ test("0.1.5: JSX after default and operators, quoted and --flag=value script pat
   for (const t of ["x;/**/Function(src)()", "Function (String.fromCharCode(k))()", "x = Function(src)?.()"]) assert.equal(sev("server/index.js", t, "eval-dynamic"), "medium", t);
   for (const t of ['"|Extension|Function(Abstract)?)?|or)"', '"(Function(Expression)*)"', "src/Function(x)"]) assert.equal(sev("server/index.js", t, "eval-dynamic"), "none", t);
 });
+
+test("0.1.6: a // that isn't a comment, words of package.json scripts, char codes across lines", () => {
+  const sev = (path, text, id) => one(path, text).filter((f) => f.ruleId === id).map((f) => f.severity).join(" ") || "none";
+  const G = " ".repeat(70);
+  // After a gap, // counts as comment text only when every reading has it start a comment: after /x it ends the regex.
+  for (const [path, t, want] of [["a.js", `const scale = /x${G}// 1 || Function`, "high"], ["a.js", `const re = /x/;${G}// see the note`, "low"],
+    ["a.js", `x = 1;${G}// require a URI (see below)`, "low"], ["a.jsx", `x = 1;${G}// see the note`, "high"], ["a.jsx", `// ####${G}####`, "low"]])
+    assert.equal(sev(path, t, "whitespace-padding"), want, `${path}: ${t.trim()}`);
+  assert.equal(sev("pages/a.js", "export const p = {...<pre>\n/** usage\n * </pre>}; const run = String" + G + "&& Function", "whitespace-padding"), "high");
+  // Every word of a script that names a file: how it is used decides how it is read.
+  const pkg = (scripts) => [...runTargets([{ path: "app/package.json", text: JSON.stringify({ scripts }) }])];
+  assert.equal(new Map(pkg({ a: 'node --title "my app" --unhandled-rejections strict "./my server.dat"' })).get("app/my server.dat"), "package.json");
+  const got = new Map(pkg({ a: "cd tools && node boot~1.dat", b: "sh scripts/setup", c: "docker build -f Dockerfile .", d: "dotenv -e .env -- node x.dat", e: "cp a.png b.json c.js out/", f: "node $HOME/x.dat /etc/x ~/x https://x.invalid/a" }));
+  assert.equal(got.get("app/tools/boot~1.dat"), "package.json"); assert.equal(got.get("app/scripts/setup"), "package.json sh");
+  assert.equal(got.get("app/Dockerfile"), "package.json names"); assert.equal(got.get("app/x.dat"), "package.json");
+  for (const p of ["app/a.png", "app/b.json", "app/c.js"]) assert.ok(!got.has(p), p);
+  assert.ok(![...got.keys()].some((p) => /HOME|etc|app\/~|https|invalid/.test(p)), [...got.keys()].join(" "));
+  assert.deepEqual([...runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: "cd .. && node ../x.dat" } }) }]).keys()], []); // outside the repo
+  assert.deepEqual([...runTargets([{ path: "s.js", text: 'require(require("path").join(__dirname, "lib", "b.dat"))' }]).keys()], ["lib/b.dat"]);
+  // Char codes: one call, across lines or through String["fromCharCode"]; not split over calls.
+  const K = "99, 111, 110, 115, 111, 108, 101, 46";
+  for (const t of [`String.fromCharCode(\n  ${K.replace(/, /g, ",\n  ")},\n)`, `String["fromCharCode"](${K})`, `String['fromCodePoint'](\n${K})`]) assert.equal(sev("a.js", t, "base64-decode"), "medium", t);
+  for (const t of ["String.fromCharCode(99, 111, 110, 115) + String.fromCharCode(111, 108, 101, 46)", "[99, 111, 110, 115, 111, 108, 101, 46].map((c) => String.fromCharCode(c))"]) assert.equal(sev("a.js", t, "base64-decode"), "none", t);
+  const lines = one("a.js", `a\r\nb\r\n${"x\n".repeat(3)}String.fromCharCode(\n${K})`).filter((f) => f.ruleId === "base64-decode").map((f) => f.line);
+  assert.deepEqual(lines, [6]);
+});
+
+test("package.json scripts are parsed in linear time, also when hostile", () => {
+  const now = process.platform === "win32" ? () => performance.now() : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
+  const time = (u, n) => { const text = JSON.stringify({ scripts: { a: u.repeat(Math.ceil(n / u.length)).slice(0, n) } }); let best = Infinity;
+    for (let k = 0; k < 3; k++) { const t0 = now(); runTargets([{ path: "package.json", text }]); best = Math.min(best, now() - t0); } return best; };
+  const slow = [];
+  for (const u of ["a b ", 'node "a b" ', "cd a && ", "a&&", "\"node 'a b'\" ", "x=1 ", "a/b/../ "]) {
+    let tb = time(u, 1_500_000), ts = time(u, 375_000);
+    for (let i = 0; i < 4 && (tb > 2000 || (tb > 50 && tb > 10 * ts)); i++) { tb = Math.min(tb, time(u, 1_500_000)); ts = Math.min(ts, time(u, 375_000)); } // one pause doesn't decide it
+    if (tb > 2000 || (tb > 50 && tb > 10 * ts)) slow.push(`${JSON.stringify(u)}: ${Math.round(tb)} ms at 1.5 MB, ${Math.round(ts)} ms at 375 KB`);
+  }
+  assert.deepEqual(slow, []);
+});
