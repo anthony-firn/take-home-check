@@ -680,13 +680,15 @@ test("hiding shapes from the 0.1.2 review: high again, and code Node runs is rea
   assert.equal(pad(S, "const u = '" + T.repeat(18) + "// x'; run(1)"), "high");
   assert.equal(pad("src/App.tsx", "\t\t\t!this.handle ||" + T.repeat(18) + "// require a URI (see below)"), "high");
   // A /* that starts inside the */ of one in a string ("/*"*/* is "/*" * /* … */) is a real comment; one inside a glob
-  // string is passed over, as before.
+  // string reads as text, so medium.
   assert.equal(pad(S, 'const s = "/*"*/*' + C + "*/ " + F), "high");
-  assert.equal(pad(S, 'f("/**/n/**/*"); g("' + C + '*/"); h();'), "none");
-  // Known misses (README, "What it doesn't do"): a template substitution, a regex after return, typeof, ) or at a line
-  // start, padding broken up by other characters, and .exec( through a loop variable or a parameter.
+  assert.equal(pad(S, 'f("/**/n/**/*"); g("' + C + '*/"); h();'), "medium");
+  // N6: a template substitution is code (0.1.4).
+  assert.equal(pad(S, "const t = `${''/*" + C + "*/}`;" + F), "high");
+  // Known misses (README, "What it doesn't do"): a regex after return, typeof, ) or at a line start, padding broken up by
+  // other characters, and .exec( through a loop variable or a parameter.
   const cp = 'atob("Y2hpbGRfcHJvY2Vzcw==")', hi = 'atob("ZWNobyBoaQ==")';
-  for (const t of ["const t = `${''/*" + C + "*/}`;" + F, "function f() { return /'/ }; const x = ''/*" + C + "*/;" + F, "const t = typeof /'/, e = ''/*" + C + "*/;" + F,
+  for (const t of ["function f() { return /'/ }; const x = ''/*" + C + "*/;" + F, "const t = typeof /'/, e = ''/*" + C + "*/;" + F,
     "if (true) /'/.test(\"x\"); const y = ''/*" + C + "*/;" + F, "const a = 1\n/'/.test(\"x\"); const y = ''/*" + C + "*/;" + F])
     assert.match(pad(S, t), /^medium$/, t.slice(0, 40));
   assert.equal(pad(S, "const a = 1;" + (" ".repeat(59) + ";").repeat(4) + F), "none");

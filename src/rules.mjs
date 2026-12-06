@@ -240,9 +240,12 @@ function longRun(l, n) { for (const m of l.matchAll(/[A-Za-z0-9+\/]+/g)) if (m[0
 // Forward-only: linear on any input.
 function lexTo(l, w, to) {
   let { i, s, p = "", rx = false } = w; // p: the last character of code before i, outside comments
+  const t = (w.t ||= []); // brace depth inside each open ${ } of a template, innermost last: code there, template after
   for (; i < to && s !== "/"; i++) {
     const ch = l[i];
     if (s === "*") { if (ch === "*" && l[i + 1] === "/") { s = ""; i++; } }
+    else if (s === "`" && ch === "$" && l[i + 1] === "{") { if (t.length < 32) t.push(0); s = ""; p = "{"; i++; } // capped: state is copied per line
+    else if (!s && t.length && (ch === "{" || ch === "}")) { if (ch === "{") { t[t.length - 1]++; p = "{"; } else if (t[t.length - 1]-- === 0) { t.pop(); s = "`"; } else p = "}"; }
     else if (ch === "\\") { i++; if (!s) p = "x"; }
     else if (s === "r" || s === "[") { if (ch === "[" || ch === "]") s = ch === "[" ? "[" : "r"; else if (s === "r" && ch === "/") { s = ""; p = "x"; } }
     else if (s) { if (ch === s) { s = ""; p = "x"; } }
@@ -252,6 +255,17 @@ function lexTo(l, w, to) {
     else if (ch !== " " && ch !== "\t") p = ch;
   }
   w.i = i; w.s = s; w.p = p; return s;
+}
+// JSX in a .js file (Next.js and Create React App put it there): an element that opens where an expression starts (after
+// = ( , : ? & | ! { } [ ; ) / =>, a keyword such as return, or at the start of a line) and is closed somewhere in the file
+// (</h1>, </>) or closes itself (<Card />). A tag inside a string ("<tag>...</tag>" in a parser, "<b/> <i>" in HTML) opens
+// after a quote or another tag, so it doesn't count. Two linear passes; each [^<>]* run stops at the next < or >.
+const JSX_OPEN = /(?:^|[=(,:?&|!{}\[;)\/]|=>|\b(?:return|yield|await|void|typeof|delete|in|of|case|throw|else|do))[ \t]*<\s*(?:([A-Za-z][\w.:-]*)(?=[\s>\/])|>)/gm;
+const JSX_SELF = /<\s*[A-Za-z][\w.:-]*(?:\s[^<>]*)?\/>/y;
+function hasJsx(text) {
+  const closed = new Set(); for (const m of text.matchAll(/<\/\s*([A-Za-z][\w.:-]*)?\s*>/g)) closed.add(m[1] || "");
+  for (const m of text.matchAll(JSX_OPEN)) { JSX_SELF.lastIndex = m.index + m[0].indexOf("<"); if (closed.has(m[1] || "") || JSX_SELF.test(text)) return true; }
+  return false;
 }
 // First padding gap on a line: 60+ columns of whitespace between two visible characters, or 150+ columns before the
 // first one (a line that looks empty). A tab counts as 4 columns, as editors show it. Linear: one pass over the runs.
@@ -266,13 +280,14 @@ function gapOf(l) {
 // True when what follows a padding gap (at index k) can only be comment text: the line is a // comment line, or a line
 // starting with * inside a JSDoc-style block comment (inBlock), or the gap ends in a // comment; and the rest has
 // nothing that could close a string, template, regex or block comment, or run anything (no quotes, slashes, brackets,
-// $, ; or new/await/import...). When every reading of the line (realComment) has the // start a comment in code, only
-// what could leave a string, template, regex or comment is checked: brackets and words in "// (see below)" or
-// "// require a URI" can't run there. U+2028 and U+2029 end a // comment for JavaScript, so a line with one never qualifies.
+// $, ; or new/await/import...). When nothing before the gap is a /, \ or backtick (so no regex, escape or template can
+// mislead the reader) and every reading of the line (realComment) has the // start a comment in code, only what could
+// leave a string, template, regex or comment is checked: brackets and words in "// (see below)" or "// require a URI"
+// can't run there. U+2028 and U+2029 end a // comment for JavaScript, so a line with one never qualifies.
 function commentAfterGap(l, k, inBlock, realComment = () => false) {
   let rest = l.slice(k);
   if (/[\u2028\u2029]/.test(l)) return false;
-  if (rest.startsWith("//")) { rest = rest.slice(2); if (realComment(k)) return /^[^'"`\/\\${}]*$/.test(rest); }
+  if (rest.startsWith("//")) { rest = rest.slice(2); if (!/[\/\\`]/.test(l.slice(0, k)) && realComment(k)) return /^[^'"`\/\\${}]*$/.test(rest); }
   else if (!/^\s*\/\//.test(l) && !(/^\s*\*/.test(l) && inBlock(k))) return false;
   return /^[^'"`\/\\$(){}\[\];\u2028\u2029]*$/.test(rest) && !/\b(?:new|await|yield|import|require|eval|delete)\b/.test(rest);
 }
@@ -638,40 +653,40 @@ export const RULES = [
       // comment is JSDoc-shaped: opened by a line that starts with /*, every line since starting with * (or blank). Only such
       // a block makes a * line comment text, so a /* the reader sees but JavaScript doesn't (a regex after a keyword, a
       // template, JSX text) cannot turn later code lines into comments. Kept twice, reading each unclear / as division (s, d)
-      // and as a regex (sx, dx); a * line is comment text only when both say so. Walked once, lazily, as far as needed.
-      const st = [{ s: "", d: false, sx: "", dx: false }];
-      const step = (l, s0, d0, rx) => {
-        const c = { i: 0, s: s0, rx }; lexTo(l, c, l.length);
+      // and as a regex (sx, dx); a * line is comment text only when both say so. t and tx: open ${ } substitutions.
+      // Walked once, lazily, as far as needed.
+      const st = [{ s: "", d: false, t: [], sx: "", dx: false, tx: [] }];
+      const step = (l, s0, d0, t0, rx) => {
+        const c = { i: 0, s: s0, rx, t: [...t0] }; lexTo(l, c, l.length);
         const s = c.s === "*" || c.s === "`" || ((c.s === "'" || c.s === '"') && c.i > l.length) ? c.s : "";
-        return [s, s === "*" && !l.includes("*/") && (s0 === "*" ? d0 && /^\s*(?:\*|$)/.test(l) : /^\s*\/\*/.test(l))];
+        return [s, s === "*" && !l.includes("*/") && (s0 === "*" ? d0 && /^\s*(?:\*|$)/.test(l) : /^\s*\/\*/.test(l)), c.t];
       };
       const stateAt = (i) => {
         for (let n = st.length - 1; n < i; n++) {
-          const l = file.lines[n], [s, d] = step(l, st[n].s, st[n].d, false), [sx, dx] = step(l, st[n].sx, st[n].dx, true);
-          st.push({ s, d, sx, dx });
+          const l = file.lines[n], a = st[n], [s, d, t] = step(l, a.s, a.d, a.t, false), [sx, dx, tx] = step(l, a.sx, a.dx, a.tx, true);
+          st.push({ s, d, t, sx, dx, tx });
         }
         return st[i];
       };
-      const jsx = /\.[jt]sx$/.test(file.lpath); // JSX text (Let's go) misleads the reader, so .jsx and .tsx are never rated lower
+      // JSX text (Let's go, src/*) misleads the reader, so nothing is rated lower in .jsx, .tsx, or a .js file with JSX tags.
+      let jsxv; const jsx = () => (jsxv ??= /\.[jt]sx$/.test(file.lpath) || (/\.[cm]?js$/.test(file.lpath) && hasJsx(file.text)));
       for (let i = 0; i < file.lines.length && hits.length < LIMITS.maxPerRuleFile; i++) {
         const l = file.lines[i], g = gapOf(l); // any whitespace, tabs as 4 columns
         if (!g) continue;
         const h = { line: i + 1, snippet: snippetOf(l, g.index) };
         // A // after the gap is a comment by every reading: the line read on its own and from the previous line's state,
-        // each with an unclear / taken as division and as a regex. Not in .jsx and .tsx, where JSX text misleads the reader.
-        const real = (k) => !jsx && [false, true].every((rx) => [stateAt(i)[rx ? "sx" : "s"], ""].every((s0) => lexTo(l, { i: 0, s: s0, rx }, k + 2) === "/"));
-        if (!commentAfterGap(l, g.end, (k) => stateAt(i).d && stateAt(i).dx && l.lastIndexOf("*/", k) < 0, real)) hits.push(h);
+        // each with an unclear / taken as division and as a regex. Not in JSX, which misleads the reader.
+        const real = (k) => !jsx() && [false, true].every((rx) => [[stateAt(i)[rx ? "sx" : "s"], stateAt(i)[rx ? "tx" : "t"]], ["", []]].every(([s0, t0]) => lexTo(l, { i: 0, s: s0, rx, t: [...t0] }, k + 2) === "/"));
+        if (!commentAfterGap(l, g.end, (k) => !jsx() && stateAt(i).d && stateAt(i).dx && l.lastIndexOf("*/", k) < 0, real)) hits.push(h);
         else if (weak.length < LIMITS.maxPerRuleFile) weak.push({ ...h, severity: "low", detail: "only comment text after the gap" });
       }
       // Code after a block comment of 150+ characters on the same line. Every /* is looked at (one inside a string can come
       // before a real one, or start inside the */ of one: "/*"*/*), and end and both readers only move forward, so this stays
-      // linear on any input. A /* that starts inside the span of an earlier one (at < resume) can only be rated high: if it
-      // reads as text it is passed over, as 0.1.2 did.
+      // linear on any input.
       for (let i = 0; i < file.lines.length && hits.length < LIMITS.maxPerRuleFile; i++) {
-        const l = file.lines[i]; let q = null, c = null, last = -2, quoted = null, end = -1, resume = 0; // last: index of the line's last letter, found once when first needed
+        const l = file.lines[i]; let q = null, c = null, last = -2, quoted = null, end = -1; // last: index of the line's last letter, found once when first needed
         for (let at = l.indexOf("/*"); at >= 0; at = l.indexOf("/*", at + 2)) {
           if (end < at + 2) { end = l.indexOf("*/", at + 2); if (end < 0) break; }
-          const first = at >= resume; if (first) resume = end + 2;
           if (end - at < 150) continue;
           if (last === -2) { last = l.length - 1; while (last >= 0 && !/[A-Za-z_$]/.test(l[last])) last--; }
           if (last <= end + 1) continue;
@@ -680,12 +695,12 @@ export const RULES = [
           // left off (a template, a string continued with \ or a block comment). After a closing quote, a regex or a comment
           // that just ended (*//*) it is a real comment.
           const p = at > 0 ? l[at - 1] : " ";
-          q ||= { i: 0, s: "" }; c ||= { i: 0, s: stateAt(i).s };
+          q ||= { i: 0, s: "" }; c ||= { i: 0, s: stateAt(i).s, t: [...stateAt(i).t] };
           const inText = (ls) => p === "\\" || (ls !== "" && "'\"`".includes(ls));
-          const text = !jsx && "'\"`*/\\".includes(p) && inText(lexTo(l, q, at)) && inText(lexTo(l, c, at));
+          const text = !jsx() && "'\"`*/\\".includes(p) && inText(lexTo(l, q, at)) && inText(lexTo(l, c, at));
           const h = () => ({ line: i + 1, snippet: snippetOf(l, end), detail: "code after a long comment" }); // built only when kept
           if (!text) { if (!hits.some((x) => x.line === i + 1)) hits.push(h()); quoted = null; break; }
-          if (first) quoted ||= { ...h(), severity: "medium", detail: "code after a long comment that seems to start inside a string, so it may be text" };
+          quoted ||= { ...h(), severity: "medium", detail: "code after a long comment that seems to start inside a string, so it may be text" };
         }
         if (quoted && mid.length < LIMITS.maxPerRuleFile) mid.push(quoted);
       }
