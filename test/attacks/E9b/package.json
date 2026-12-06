@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"dev": "node -e \"require('./lib/boot.dat')\" && vite"}}

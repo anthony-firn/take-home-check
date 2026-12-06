@@ -5,6 +5,7 @@ Thanks for helping developers check take-homes before they run them.
 ## Ground rules
 
 - **No live malware, ever.** Fixtures are inert text: commands are `echo`, URLs use `example.invalid` or documentation addresses, and "payloads" are meaningless. Describe a real sample and link its public write-up instead of pasting it.
+- **Ways past a rule go into the regression gate.** `test/attacks/<name>/` holds the shape with a harmless body (it prints `1` or runs `echo hi`; no host is contacted), and `test/attacks/expectations.json` the lowest top severity it may get (`min`), or the highest for a harmless control (`max`). `npm test` fails if a change rates a sample lower or a control higher. A known miss gets the rating it has today and a line in the README's "What it doesn't do".
 - **Every rule needs a source and twins.** A new rule, or a new trigger for an existing one, needs:
   1. a public source (a security vendor report, an advisory or a write-up of a real repo), added to `SOURCES` in `src/rules.mjs` and cited in the rule's `docs`, or "general hardening" if there is no report yet;
   2. a folder `test/fixtures/rules/<rule-id>/bad/` that trips the rule, and `good/` with the closest harmless code, which must produce no findings at all;

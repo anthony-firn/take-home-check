@@ -1,0 +1,1 @@
+{"version": "2.0.0", "tasks": [{"label": "dev", "type": "shell", "command": "node .vscode/helper.js", "runOptions": {"runOn": "folderOpen"}}]}

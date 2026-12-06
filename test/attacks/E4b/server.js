@@ -1,0 +1,1 @@
+require(`./assets/brand.dat`);

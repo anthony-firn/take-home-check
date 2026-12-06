@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { LIMITS, RULES, RULE_BY_ID, SOURCES, classify, clean, coverageOf, disguisedAsset, gitFolders, inGitFolder, isGitControl, isSetupPath, isVendor, makeFile, nearPopular, nodeModulesDirs, parseGithubUrl, parseJsonc, pickFiles, resolveRef, safeJson, scanFiles, scriptTargets, vendorCandidates, verdict } from "../src/rules.mjs";
+import { LIMITS, RULES, RULE_BY_ID, SOURCES, classify, clean, coverageOf, disguisedAsset, gitFolders, inGitFolder, isGitControl, isSetupPath, isVendor, makeFile, nearPopular, nodeModulesDirs, parseGithubUrl, parseJsonc, pickFiles, resolveRef, runTargets, safeJson, scanFiles, scriptTargets, vendorCandidates, verdict } from "../src/rules.mjs";
 import { collect } from "../src/collect.mjs";
 import { readFolder } from "../src/node/folder.mjs";
 import { archiveEntries } from "../src/node/archive.mjs";
@@ -225,7 +225,9 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
     "-node ", "-bun ", "-nodemon ", "node -a ", "/*" + " ".repeat(160) + "*/0", "<!(", "[core]\n\tfsmonitor = x\n", "gitdir: ", "gitdir: ../", "../", "logins.json ",
     "x.exec(", "/.exec(", "Regex.exec(", "//" + " ".repeat(70) + "x\n", "'/*" + "-".repeat(150) + "*/x", "\"/*" + "-".repeat(150) + "*/\"x", "*//*", "\"/*",
     "/**\n * a" + " ".repeat(70) + "b\n", " * a" + " ".repeat(70) + "b\n", "a" + String.fromCharCode(0xa0, 0x3000).repeat(40), "aRe = /x/.exec(s); ", "x.exec(" + "aRe".repeat(2000) + " ",
-    "\\/*", "\t".repeat(14) + "x", "\t ".repeat(8), " ".repeat(149) + "x\n", "`" + "x".repeat(22) + "\n", "\"" + "a".repeat(20) + "\\\n", "/*" + "x".repeat(20) + "\n", "/*\n * x" + " ".repeat(70) + "y\n", "a/b", "'/*\"/*", "require(\"./a.dat\") "];
+    "\\/*", "\t".repeat(14) + "x", "\t ".repeat(8), " ".repeat(149) + "x\n", "`" + "x".repeat(22) + "\n", "\"" + "a".repeat(20) + "\\\n", "/*" + "x".repeat(20) + "\n", "/*\n * x" + " ".repeat(70) + "y\n", "a/b", "'/*\"/*", "require(\"./a.dat\") ",
+    "<a ", "<a b=1 ", "</a>", "`${", "${`", "}`", "`${'`'}", "Function(", "Function (x", "a.constructor.constructor(", "runInThisContext(", "require(`./a.dat`) ",
+    "require(path.join(__dirname, \"a.dat\")) ", "x = 1 / 2; void /x" + " ".repeat(70) + "// y(1)\n"];
   const inputs = (n) => {
     const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
     const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
@@ -722,4 +724,31 @@ test("hiding shapes from the 0.1.2 review: high again, and code Node runs is rea
   assert.deepEqual(ok.found, []);
   assert.equal(ok.got.coverage.byHead, 1, "the PNG was checked by its first bytes only");
   assert.match(run([fx("malicious")]).stdout, /^Read \d+ of \d+ files \(/m);
+});
+
+// Boundaries of the 0.1.4 changes (the attack samples themselves are in test/attacks).
+test("0.1.4: loaders without new or vm., JSX in .js files, and what Node runs from dot-folders", async () => {
+  const sev = (path, text, id) => one(path, text).filter((f) => f.ruleId === id).map((f) => f.severity).join(" ") || "none";
+  // eval-dynamic: calls, not a method named Function, prose or type declarations.
+  for (const t of ["Function(src)()", "Function (src)()", "x = ok ? Function(src) : noop;", "[].constructor.constructor(s)()", "const r = runInThisContext(src)", "vm.compileFunction(code, [])"])
+    assert.equal(sev("server/index.js", t, "eval-dynamic"), "medium", t);
+  for (const t of ["},Function(e){const t=e}", "function Function(a, b) {}", " * Tencent Cloud Serverless Cloud Function (SCF)", "Function()",
+    "runInThisContext(options?: vm$ScriptOptions): any;", "declare function runInNewContext("])
+    assert.equal(sev("server/index.js", t, "eval-dynamic"), "none", t);
+  // JSX in a .js file is recognised by an element that opens where an expression starts and is closed; a parser's
+  // "<tag>...</tag>" string or an HTML string is not JSX, so a long comment in such a bundle stays medium.
+  const G = " ".repeat(70), C = "-".repeat(150);
+  const bundle = 'var j={j_expr:new T("<tag>...</tag>",true)},h="<input/> <span class=x>a</span>";x="/*' + C + '*/";start();';
+  assert.equal(sev("dist/bundle.js", bundle, "whitespace-padding"), "medium");
+  assert.equal(sev("pages/a.js", "export default () => (\n  <pre>\n/** usage\n* </pre>); const run = String" + G + "&& Function", "whitespace-padding"), "high");
+  assert.equal(sev("pages/a.js", "return <>\n/** usage\n* </>; } const run = String" + G + "&& Function", "whitespace-padding"), "high");
+  // A package.json under .github/ belongs to a GitHub Action: its main runs on GitHub's machines and isn't a target.
+  assert.deepEqual([...runTargets([{ path: ".github/actions/x/package.json", text: '{"main":"dist/index.js"}' }]).keys()], []);
+  assert.deepEqual([...runTargets([{ path: "package.json", text: '{"scripts":{"a":"node .github/x.js","b":"./bin/www","c":"NODE_OPTIONS=--require=./pre.dat vite"}}' }]).keys()].sort(), [".github/x.js", "bin/www", "pre.dat"]);
+  // A run target whose first bytes are binary is listed, not silently skipped.
+  await withTmp(async (d) => {
+    put(d, "package.json", '{"main":"lib/index"}'); put(d, "lib/index", Buffer.from([0x7f, 0x45, 0x4c, 0x46, 1, 0, 0, 0]));
+    const got = await readFolder(d);
+    assert.ok(got.coverage.incomplete && got.skipped.some((s) => s.path === "lib/index" && /package\.json runs it, but its first bytes are not text/.test(s.reason)), JSON.stringify(got.skipped));
+  });
 });

@@ -1,0 +1,2 @@
+# Attack samples keep their exact bytes (CRLF, lone CR, BOM, form feed, vertical tab) on every checkout.
+test/attacks/** -text

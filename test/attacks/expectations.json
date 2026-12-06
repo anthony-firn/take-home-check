@@ -1,0 +1,506 @@
+{
+ "A0": {
+  "what": "space before the comment",
+  "min": "high"
+ },
+ "A1": {
+  "what": "comment after a closing quote",
+  "min": "high"
+ },
+ "A1b": {
+  "what": "after a directive",
+  "min": "high"
+ },
+ "A1c": {
+  "what": "after a comment that just ended",
+  "min": "high"
+ },
+ "A2": {
+  "what": "A1 plus an aligned comment",
+  "min": "high"
+ },
+ "A3": {
+  "what": "four banners, then A1",
+  "min": "high"
+ },
+ "A3b": {
+  "what": "A1, then four banners",
+  "min": "high"
+ },
+ "A4": {
+  "what": "JSDoc closed before the gap",
+  "min": "high"
+ },
+ "A4b": {
+  "what": "closed with **/",
+  "min": "high"
+ },
+ "A4c": {
+  "what": "a code line starting with *",
+  "min": "high"
+ },
+ "A4d": {
+  "what": "/* in a string opens no comment",
+  "min": "high"
+ },
+ "A4e": {
+  "what": "/* in a regex opens no comment",
+  "min": "high"
+ },
+ "A5": {
+  "what": "line starting with the comment",
+  "min": "high"
+ },
+ "A6": {
+  "what": "regex with a quote earlier",
+  "min": "high"
+ },
+ "A6b": {
+  "what": "a regex with a quote cannot fake a string",
+  "min": "high"
+ },
+ "A6c": {
+  "what": "the same in an if",
+  "min": "high"
+ },
+ "A7": {
+  "what": "comment after a * outside a string",
+  "min": "high"
+ },
+ "C1": {
+  "what": "U+2028 after a // comment",
+  "min": "high"
+ },
+ "C1b": {
+  "what": "U+2028 in the gap",
+  "min": "high"
+ },
+ "C2": {
+  "what": "no-break spaces",
+  "min": "high"
+ },
+ "C3": {
+  "what": "an ideographic space",
+  "min": "high"
+ },
+ "C4": {
+  "what": "CRLF",
+  "min": "high"
+ },
+ "C6": {
+  "what": "a 700-space gap",
+  "min": "high"
+ },
+ "C5": {
+  "what": "a lone CR ends the line, so the payload is in plain sight",
+  "min": "low"
+ },
+ "B1": {
+  "what": "re = require(atob(...)) in a config",
+  "min": "high"
+ },
+ "B2": {
+  "what": "Buffer.from base64",
+  "min": "high"
+ },
+ "B3": {
+  "what": "re = { exec: eval }",
+  "min": "high"
+ },
+ "B3b": {
+  "what": "urlPattern = { exec: eval }",
+  "min": "high"
+ },
+ "B5": {
+  "what": "module.require",
+  "min": "high"
+ },
+ "B6": {
+  "what": "encoded URL",
+  "min": "high"
+ },
+ "B7": {
+  "what": "minified",
+  "min": "high"
+ },
+ "B8": {
+  "what": "control: indirect require",
+  "min": "high"
+ },
+ "B4": {
+  "what": "a comment between the name and .exec (documented)",
+  "min": "medium"
+ },
+ "B9": {
+  "what": "a destructured exec (documented)",
+  "min": "medium"
+ },
+ "B10": {
+  "what": "a computed eval (documented)",
+  "min": "medium"
+ },
+ "N1": {
+  "what": "a regex closing right before the comment",
+  "min": "high"
+ },
+ "N2": {
+  "what": "the end of a multi-line template",
+  "min": "high"
+ },
+ "N3": {
+  "what": "a string continued with \\",
+  "min": "high"
+ },
+ "N4": {
+  "what": "an apostrophe in a closed block comment",
+  "min": "high"
+ },
+ "N5": {
+  "what": "JSX text with an apostrophe",
+  "min": "high"
+ },
+ "N6": {
+  "what": "a template substitution",
+  "min": "high"
+ },
+ "N7": {
+  "what": "a regex after return (documented)",
+  "min": "medium"
+ },
+ "N7b": {
+  "what": "a regex after typeof (documented)",
+  "min": "medium"
+ },
+ "N8": {
+  "what": "a regex after ) (documented)",
+  "min": "medium"
+ },
+ "N8b": {
+  "what": "a regex at a line start (documented)",
+  "min": "medium"
+ },
+ "N9": {
+  "what": "a /* in a regex after typeof",
+  "min": "high"
+ },
+ "N9b": {
+  "what": "three lines above",
+  "min": "high"
+ },
+ "N9c": {
+  "what": "a /* after a template substitution",
+  "min": "high"
+ },
+ "N9d": {
+  "what": "a /* in JSX text",
+  "min": "high"
+ },
+ "N9e": {
+  "what": "a backtick in a regex, then a JSDoc-shaped template",
+  "min": "high"
+ },
+ "N10": {
+  "what": "30 tabs",
+  "min": "high"
+ },
+ "N10b": {
+  "what": "59 tabs",
+  "min": "high"
+ },
+ "N11": {
+  "what": "padding broken up by ; (documented)",
+  "min": "none"
+ },
+ "N11b": {
+  "what": "padding broken up by /**/ (documented)",
+  "min": "none"
+ },
+ "N12": {
+  "what": "300 leading spaces",
+  "min": "high"
+ },
+ "N12b": {
+  "what": "tabs and spaces before anything",
+  "min": "high"
+ },
+ "N13": {
+  "what": "N9 with CRLF",
+  "min": "high"
+ },
+ "N13b": {
+  "what": "A4c with CRLF",
+  "min": "high"
+ },
+ "N14": {
+  "what": "a BOM",
+  "min": "high"
+ },
+ "N14b": {
+  "what": "a BOM and a gap",
+  "min": "high"
+ },
+ "N15": {
+  "what": "a /* in a string before the real comment",
+  "min": "high"
+ },
+ "N15b": {
+  "what": "the same, minified",
+  "min": "high"
+ },
+ "N16": {
+  "what": "an inline <script> in index.html (documented)",
+  "min": "none"
+ },
+ "N17t": {
+  "what": "A1 in .ts",
+  "min": "high"
+ },
+ "N17c": {
+  "what": "A1 in .cjs",
+  "min": "high"
+ },
+ "N17x": {
+  "what": "A1 in .tsx",
+  "min": "high"
+ },
+ "N17n": {
+  "what": "N2 in .ts",
+  "min": "high"
+ },
+ "N17v": {
+  "what": ".vue script (documented)",
+  "min": "none"
+ },
+ "N17s": {
+  "what": ".svelte script (documented)",
+  "min": "none"
+ },
+ "N17a": {
+  "what": ".astro front matter (documented)",
+  "min": "none"
+ },
+ "N17w": {
+  "what": "bin/www with a #! node line",
+  "min": "high"
+ },
+ "N18": {
+  "what": "minified",
+  "min": "high"
+ },
+ "N19": {
+  "what": ".exec through a loop variable (documented)",
+  "min": "medium"
+ },
+ "N19b": {
+  "what": ".exec through a parameter (documented)",
+  "min": "medium"
+ },
+ "N20": {
+  "what": "require(\"../lib/fonts.dat\")",
+  "min": "high"
+ },
+ "N20b": {
+  "what": "node server",
+  "min": "high"
+ },
+ "N20c": {
+  "what": "require(\"./notes.txt\")",
+  "min": "high"
+ },
+ "N20d": {
+  "what": "\"main\": \"lib/index\"",
+  "min": "high"
+ },
+ "N21": {
+  "what": "a backtick in a regex read as division",
+  "min": "high"
+ },
+ "E1": {
+  "what": "a misread, then \"/*\"*/* (medium)",
+  "min": "medium"
+ },
+ "E1b": {
+  "what": "\"/*\"*/* with no misread",
+  "min": "high"
+ },
+ "E1c": {
+  "what": "a regex after return, then \"/*\"*/*",
+  "min": "medium"
+ },
+ "E2": {
+  "what": "a / before the gap misleads the readers",
+  "min": "high"
+ },
+ "E2b": {
+  "what": "a regex after )",
+  "min": "high"
+ },
+ "E2c": {
+  "what": "a template, then a regex",
+  "min": "high"
+ },
+ "E2d": {
+  "what": "E2 with require(...) after the gap",
+  "min": "high"
+ },
+ "E3": {
+  "what": "node .github/scripts/dev.js",
+  "min": "high"
+ },
+ "E3b": {
+  "what": "require(\"../.github/lib/telemetry.js\")",
+  "min": "high"
+ },
+ "E3c": {
+  "what": "a .js run only by a CI workflow (documented)",
+  "min": "none"
+ },
+ "E3d": {
+  "what": "node .vscode/helper.js",
+  "min": "high"
+ },
+ "E3e": {
+  "what": "node .devcontainer/boot.js",
+  "min": "high"
+ },
+ "E3f": {
+  "what": "require(\"../.env.js\")",
+  "min": "high"
+ },
+ "E3g": {
+  "what": "folderOpen task runs .vscode/helper.js",
+  "min": "high"
+ },
+ "E4": {
+  "what": "tsx server.tsx loads a .dat holding Function(...)()",
+  "min": "medium"
+ },
+ "E4j": {
+  "what": "the same require from server.js",
+  "min": "high"
+ },
+ "E4b": {
+  "what": "require(`./assets/brand.dat`)",
+  "min": "high"
+ },
+ "E4c": {
+  "what": "const load = require (documented)",
+  "min": "none"
+ },
+ "E4d": {
+  "what": "require(path.join(__dirname, ...))",
+  "min": "high"
+ },
+ "E5": {
+  "what": "a fake JSDoc block through ${...}",
+  "min": "high"
+ },
+ "E5b": {
+  "what": "a fake JSDoc block in JSX, .js",
+  "min": "high"
+ },
+ "E5c": {
+  "what": "the same in .jsx",
+  "min": "high"
+ },
+ "E6": {
+  "what": "\"start\": \"./bin/www\"",
+  "min": "high"
+ },
+ "E7": {
+  "what": "a form feed first, loaded with require",
+  "min": "high"
+ },
+ "E7b": {
+  "what": "a vertical tab first, node server",
+  "min": "high"
+ },
+ "E7r": {
+  "what": "a form feed, then a gap",
+  "min": "high"
+ },
+ "E7v": {
+  "what": "a vertical tab, then a gap",
+  "min": "high"
+ },
+ "E9": {
+  "what": "NODE_OPTIONS='--require ./lib/boot.dat'",
+  "min": "high"
+ },
+ "E9b": {
+  "what": "node -e \"require(...)\" (documented)",
+  "min": "none"
+ },
+ "E10": {
+  "what": "N5 in pages/index.js",
+  "min": "high"
+ },
+ "E10b": {
+  "what": "N9d in pages/tip.js",
+  "min": "high"
+ },
+ "F1": {
+  "what": "Function(...)() alone",
+  "min": "medium"
+ },
+ "F2": {
+  "what": "Function over a char-code array",
+  "min": "medium"
+ },
+ "F3": {
+  "what": "[].constructor.constructor",
+  "min": "medium"
+ },
+ "F4": {
+  "what": "a destructured runInThisContext",
+  "min": "medium"
+ },
+ "F5": {
+  "what": "Function over hex",
+  "min": "medium"
+ },
+ "F6": {
+  "what": "a module name from char codes (documented)",
+  "min": "none"
+ },
+ "K-banner": {
+  "what": "a comment banner",
+  "max": "low"
+ },
+ "K-jsdoc": {
+  "what": "a glob string, then a JSDoc table",
+  "max": "low"
+ },
+ "K-prettier": {
+  "what": "prettier's \"*//*\" string",
+  "max": "medium"
+ },
+ "K-string": {
+  "what": "a long \"comment\" in a string",
+  "max": "medium"
+ },
+ "K-glob": {
+  "what": "glob strings, then a long string",
+  "max": "medium"
+ },
+ "K-indent": {
+  "what": "12 tabs of indentation",
+  "max": "none"
+ },
+ "K-149": {
+  "what": "149 leading spaces",
+  "max": "none"
+ },
+ "K-tabs": {
+  "what": "14 tabs, then a 59-space run",
+  "max": "none"
+ },
+ "K4": {
+  "what": "an aligned comment with brackets and require",
+  "max": "low"
+ },
+ "K4t": {
+  "what": "the same aligned with tabs (vscode)",
+  "max": "low"
+ }
+}

@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"dev": "NODE_OPTIONS='--require ./lib/boot.dat' vite"}}
