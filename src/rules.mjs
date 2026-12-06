@@ -569,17 +569,18 @@ export const RULES = [
     docs: [{ title: "MDN: eval", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/eval#never_use_direct_eval!" }, cite("trend", "Trend research")],
     check(file) {
       if (!isCodeKind(file.kind) || file.kind === "shell") return [];
-      return lineScan(file, /(?<![\w.$])eval\s*(?:\?\.\s*)?\(|\(\s*0\s*,\s*eval\s*\)|(?<![\w$])(?:globalThis|window|self|global|this)\s*(?:\.\s*eval\b|\[\s*(?:(?:['"`][a-z]{0,6}['"`]\s*\+\s*)+['"`][a-z]{0,6}['"`]|['"`]eval['"`])\s*\])|=\s*eval\s*[;,)]|new\s+Function\s*\(|(?<![\w.$])Function\s*\(\s*['"`]|(?<![\w.$\/]|\bfunction\s+)Function(?:\(\s*(?![)?\\])(?![\w$,\s]*\)\s*\{)|\s+\([^()\n]{1,200}\)\s*\()|\.constructor\s*\.\s*constructor\s*\(|\bvm\.(runIn\w+|Script)\b|(?<!\bfunction\s+)\b(?:runInThisContext|runInNewContext|compileFunction)\s*\((?!\s*[\w$]+\s*\??\s*:)(?![\w$,\s]*\)\s*\{)|\bsetTimeout\s*\(\s*['"`]/,
+      return lineScan(file, /(?<![\w.$])eval\s*(?:\?\.\s*)?\(|\(\s*0\s*,\s*eval\s*\)|(?<![\w$])(?:globalThis|window|self|global|this)\s*(?:\.\s*eval\b|\[\s*(?:(?:['"`][a-z]{0,6}['"`]\s*\+\s*)+['"`][a-z]{0,6}['"`]|['"`]eval['"`])\s*\])|=\s*eval\s*[;,)]|new\s+Function\s*\(|(?<![\w.$])Function\s*\(\s*['"`]|(?<![\w.$]|(?:^|[^*])\/|\bfunction\s+)Function(?:\(\s*(?![)?\\])(?![\w$,\s]*\)\s*\{)(?![\w$]*\)(?:[*+|]|\?(?!\.)))|\s+\((?:[^()\n]|\([^()\n]{0,200}\)){1,200}\)\s*\()|\.constructor\s*\.\s*constructor\s*\(|\bvm\.(runIn\w+|Script)\b|(?<!\bfunction\s+)\b(?:runInThisContext|runInNewContext|compileFunction)\s*\((?!\s*[\w$]+\s*\??\s*:)(?![\w$,\s]*\)\s*\{)|\bsetTimeout\s*\(\s*['"`]/,
         () => (file.kind === "config" ? { severity: "high", detail: "in a config file" } : {}));
     },
   },
   {
     id: "base64-decode", severity: "medium", title: "Decodes hidden text",
-    why: "atob and Buffer.from(…, 'base64') turn encoded text back into readable code or URLs. Combined with eval, a child process or a network call it is how loaders hide what they do. It is also common in harmless code, so read what happens to the result.",
+    why: "atob, Buffer.from(…, 'base64') and String.fromCharCode with eight or more numbers turn encoded text back into readable code or URLs. Combined with eval, a child process or a network call it is how loaders hide what they do. It is also common in harmless code, so read what happens to the result.",
     docs: [{ title: "MDN: atob", url: "https://developer.mozilla.org/en-US/docs/Web/API/Window/atob" }, { title: "Node.js Buffer.from", url: "https://nodejs.org/api/buffer.html#static-method-bufferfromstring-encoding" }],
     check(file) {
       if (!isCodeKind(file.kind)) return [];
-      const hits = lineScan(file, /\batob\s*\(|Buffer\.from\([^)]{0,200}['"`]base64['"`]|\bfromBase64\b|b64decode\s*\(/);
+      // String.fromCharCode(99, 111, ...) with 8+ numbers (also .apply/.call, or spread from an array literal).
+      const hits = lineScan(file, /\batob\s*\(|Buffer\.from\([^)]{0,200}['"`]base64['"`]|\bfromBase64\b|b64decode\s*\(|\bfromC(?:harCode|odePoint)\s*(?:\(\s*(?:\.\.\.\s*)?\[?|\.\s*(?:apply|call)\s*\([^,()\n]{0,40},\s*\[?)\s*(?:0[xX][\da-fA-F]{1,6}|\d{1,7})(?:\s*,\s*(?:0[xX][\da-fA-F]{1,6}|\d{1,7})){7}/);
       const combo = runsStrings(file.text);
       return hits.map((h) => combo ? { ...h, severity: "high", detail: "this file also runs code from strings or starts processes" } : h);
     },
