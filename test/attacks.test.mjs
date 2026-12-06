@@ -1,8 +1,10 @@
-// Regression gate: every attack sample from three adversarial reviews (A, B, C: 0.1.1; N: 0.1.2; E, F: 0.1.3) and the
-// harmless controls (K), one folder each under test/attacks. expectations.json gives the lowest top severity each sample
-// may get (min) and the highest each control may get (max). A change that rates a sample lower, or a control higher,
-// fails here. Samples marked "(documented)" are known misses listed in the README; their min is what they get today.
-// The payloads print 1 or echo hi, and nothing here runs them: they are only read as data by the scanner.
+// Regression gate: every attack sample from four adversarial reviews (A, B, C: 0.1.1; N: 0.1.2; E, F: 0.1.3; J, L, P, X:
+// 0.1.4) and the harmless controls (K), one folder each under test/attacks. For each sample, expectations.json names the
+// rule that must catch it and the lowest severity that rule may give (another rule reaching it doesn't count); for each
+// control, the highest severity any rule may give. "incomplete" says whether the scan must report files it couldn't
+// read (exit 3). Samples marked "(documented)" are known misses listed in the README; their minimum is what they get
+// today. A change that rates a sample lower, or a control higher, fails here. The payloads print 1 or echo hi, and
+// nothing here runs them: they are only read as data by the scanner.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
@@ -12,17 +14,21 @@ import { ROOT, put, withTmp } from "./helpers.mjs";
 
 const DIR = join(ROOT, "test", "attacks");
 const RANK = { none: 0, low: 1, medium: 2, high: 3 };
-const top = (r) => Object.keys(RANK).reverse().find((s) => r.findings.some((f) => f.severity === s)) || "none";
+const top = (findings) => Object.keys(RANK).reverse().find((s) => findings.some((f) => f.severity === s)) || "none";
 
-test("attack samples are rated at least as high as expected, controls no higher", async () => {
+test("attack samples are caught by their rule at least as high as expected, controls no higher", async () => {
   const exp = JSON.parse(readFileSync(join(DIR, "expectations.json"), "utf8"));
   const dirs = readdirSync(DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
   assert.deepEqual(dirs, Object.keys(exp).sort(), "every sample folder has an expectation, and every expectation a folder");
   const wrong = [];
   for (const [name, e] of Object.entries(exp)) {
-    const got = top(await scan(join(DIR, name)));
-    if (e.min && RANK[got] < RANK[e.min]) wrong.push(`${name} (${e.what}): ${got}, expected at least ${e.min}`);
-    if (e.max && RANK[got] > RANK[e.max]) wrong.push(`${name} (${e.what}): ${got}, expected at most ${e.max}`);
+    const r = await scan(join(DIR, name));
+    assert.ok(!e.min || e.min === "none" || e.rule, `${name}: a minimum names its rule`);
+    const got = top(e.rule ? r.findings.filter((f) => f.ruleId === e.rule) : r.findings);
+    if (e.min && RANK[got] < RANK[e.min]) wrong.push(`${name} (${e.what}): ${e.rule} gives ${got}, expected at least ${e.min}`);
+    if (e.max && RANK[top(r.findings)] > RANK[e.max]) wrong.push(`${name} (${e.what}): ${top(r.findings)}, expected at most ${e.max}`);
+    if (e.incomplete !== undefined && r.coverage.incomplete !== e.incomplete) wrong.push(`${name} (${e.what}): incomplete is ${r.coverage.incomplete}, expected ${e.incomplete}`);
+    if (e.incomplete && exitCode(r, { failOn: "high" }) !== 3) wrong.push(`${name} (${e.what}): exit ${exitCode(r, { failOn: "high" })}, expected 3`);
   }
   assert.deepEqual(wrong, []);
 });

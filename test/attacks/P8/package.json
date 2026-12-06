@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"dev": "cross-env NODE_OPTIONS=--require=./lib/boot.dat vite"}}

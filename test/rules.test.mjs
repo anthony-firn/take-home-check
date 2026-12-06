@@ -227,7 +227,8 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
     "/**\n * a" + " ".repeat(70) + "b\n", " * a" + " ".repeat(70) + "b\n", "a" + String.fromCharCode(0xa0, 0x3000).repeat(40), "aRe = /x/.exec(s); ", "x.exec(" + "aRe".repeat(2000) + " ",
     "\\/*", "\t".repeat(14) + "x", "\t ".repeat(8), " ".repeat(149) + "x\n", "`" + "x".repeat(22) + "\n", "\"" + "a".repeat(20) + "\\\n", "/*" + "x".repeat(20) + "\n", "/*\n * x" + " ".repeat(70) + "y\n", "a/b", "'/*\"/*", "require(\"./a.dat\") ",
     "<a ", "<a b=1 ", "</a>", "`${", "${`", "}`", "`${'`'}", "Function(", "Function (x", "a.constructor.constructor(", "runInThisContext(", "require(`./a.dat`) ",
-    "require(path.join(__dirname, \"a.dat\")) ", "x = 1 / 2; void /x" + " ".repeat(70) + "// y(1)\n"];
+    "require(path.join(__dirname, \"a.dat\")) ", "x = 1 / 2; void /x" + " ".repeat(70) + "// y(1)\n", "require(path.join(__dirname, \"a\", ", "require(__dirname + \"/",
+    "require(`${__dirname}/", "String.fromCharCode(1, ", "fromCharCode.apply(x, [", "Function(Abstract", "/**/Function(", "Function (a(", "default <a ", "+ <a>", "- <a ", "node --a=b "];
   const inputs = (n) => {
     const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
     const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
@@ -751,4 +752,24 @@ test("0.1.4: loaders without new or vm., JSX in .js files, and what Node runs fr
     const got = await readFolder(d);
     assert.ok(got.coverage.incomplete && got.skipped.some((s) => s.path === "lib/index" && /package\.json runs it, but its first bytes are not text/.test(s.reason)), JSON.stringify(got.skipped));
   });
+});
+
+test("0.1.5: JSX after default and operators, quoted and --flag=value script paths, path.join segments, char codes", () => {
+  const sev = (path, text, id) => one(path, text).filter((f) => f.ruleId === id).map((f) => f.severity).join(" ") || "none";
+  const G = " ".repeat(70), JD = "\n/** usage\n * </pre>; const run = String" + G + "&& Function";
+  for (const open of ["export default <pre>", "const h = -<pre>", "const h = 2 % <pre>", "const h = 1 ^ <pre>", "const h = !<pre>"])
+    assert.equal(sev("pages/a.js", open + JD, "whitespace-padding"), "high", open);
+  // Flags with =value, a quoted path, and + in a name; the value of a flag is not a script.
+  assert.deepEqual(scriptTargets('{"scripts":{"a":"node \\"./s.dat\\"","b":"node --env-file=.env --max-old-space-size=4096 b.dat","c":"node lib/c+1.dat","d":"node --env-file=.env.local"}}', "", true).filter((p) => !p.startsWith("-")).sort(),
+    ["b.dat", "lib/c+1.dat", "s.dat"]);
+  assert.deepEqual([...runTargets([{ path: "src/index.js", text: 'require(path.join(__dirname, "..", "lib", "a", "b.dat"));\nrequire(__dirname + "/c.dat");\nrequire(`${__dirname}/d.dat`);\nfs.readFileSync(path.join(__dirname, "e.dat"));' }]).keys()].sort(),
+    ["lib/a/b.dat", "src/c.dat", "src/d.dat"]);
+  // Char codes: eight or more numbers is decoding; a BOM or a spread of a variable isn't.
+  for (const t of ["String.fromCharCode(99,111,110,115,111,108,101,46)", "String.fromCharCode.apply(null, [0x63, 0x6f, 0x6e, 0x73, 0x6f, 0x6c, 0x65, 0x2e])", "String.fromCodePoint(...[99, 111, 110, 115, 111, 108, 101, 46])"])
+    assert.equal(sev("server/index.js", t, "base64-decode"), "medium", t);
+  for (const t of ["String.fromCharCode(99,111,110,115,111,108,101)", "String.fromCharCode(0xEF, 0xBB, 0xBF)", "String.fromCharCode(...bytes)"])
+    assert.equal(sev("server/index.js", t, "base64-decode"), "none", t);
+  // Function after a comment, and with a space before a call in the argument; not in a grammar's regex string.
+  for (const t of ["x;/**/Function(src)()", "Function (String.fromCharCode(k))()", "x = Function(src)?.()"]) assert.equal(sev("server/index.js", t, "eval-dynamic"), "medium", t);
+  for (const t of ['"|Extension|Function(Abstract)?)?|or)"', '"(Function(Expression)*)"', "src/Function(x)"]) assert.equal(sev("server/index.js", t, "eval-dynamic"), "none", t);
 });

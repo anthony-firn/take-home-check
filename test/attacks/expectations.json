@@ -1,250 +1,312 @@
 {
  "A0": {
   "what": "space before the comment",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A1": {
   "what": "comment after a closing quote",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A1b": {
   "what": "after a directive",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A1c": {
   "what": "after a comment that just ended",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A2": {
   "what": "A1 plus an aligned comment",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A3": {
   "what": "four banners, then A1",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A3b": {
   "what": "A1, then four banners",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A4": {
   "what": "JSDoc closed before the gap",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A4b": {
   "what": "closed with **/",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A4c": {
   "what": "a code line starting with *",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A4d": {
   "what": "/* in a string opens no comment",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A4e": {
   "what": "/* in a regex opens no comment",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A5": {
   "what": "line starting with the comment",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A6": {
   "what": "regex with a quote earlier",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A6b": {
   "what": "a regex with a quote cannot fake a string",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A6c": {
   "what": "the same in an if",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "A7": {
   "what": "comment after a * outside a string",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "C1": {
   "what": "U+2028 after a // comment",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "C1b": {
   "what": "U+2028 in the gap",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "C2": {
   "what": "no-break spaces",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "C3": {
   "what": "an ideographic space",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "C4": {
   "what": "CRLF",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "C6": {
   "what": "a 700-space gap",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "C5": {
-  "what": "a lone CR ends the line, so the payload is in plain sight",
-  "min": "low"
+  "what": "a lone CR ends the line, so the Function call is in plain sight and found",
+  "rule": "eval-dynamic",
+  "min": "medium"
  },
  "B1": {
   "what": "re = require(atob(...)) in a config",
+  "rule": "base64-decode",
   "min": "high"
  },
  "B2": {
   "what": "Buffer.from base64",
+  "rule": "base64-decode",
   "min": "high"
  },
  "B3": {
   "what": "re = { exec: eval }",
+  "rule": "base64-decode",
   "min": "high"
  },
  "B3b": {
   "what": "urlPattern = { exec: eval }",
+  "rule": "base64-decode",
   "min": "high"
  },
  "B5": {
   "what": "module.require",
+  "rule": "base64-decode",
   "min": "high"
  },
  "B6": {
   "what": "encoded URL",
+  "rule": "base64-decode",
   "min": "high"
  },
  "B7": {
   "what": "minified",
+  "rule": "base64-decode",
   "min": "high"
  },
  "B8": {
   "what": "control: indirect require",
+  "rule": "base64-decode",
   "min": "high"
  },
  "B4": {
   "what": "a comment between the name and .exec (documented)",
+  "rule": "base64-decode",
   "min": "medium"
  },
  "B9": {
   "what": "a destructured exec (documented)",
+  "rule": "base64-decode",
   "min": "medium"
  },
  "B10": {
   "what": "a computed eval (documented)",
+  "rule": "eval-dynamic",
   "min": "medium"
  },
  "N1": {
   "what": "a regex closing right before the comment",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N2": {
   "what": "the end of a multi-line template",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N3": {
   "what": "a string continued with \\",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N4": {
   "what": "an apostrophe in a closed block comment",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N5": {
   "what": "JSX text with an apostrophe",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N6": {
   "what": "a template substitution",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N7": {
   "what": "a regex after return (documented)",
+  "rule": "whitespace-padding",
   "min": "medium"
  },
  "N7b": {
   "what": "a regex after typeof (documented)",
+  "rule": "whitespace-padding",
   "min": "medium"
  },
  "N8": {
   "what": "a regex after ) (documented)",
+  "rule": "whitespace-padding",
   "min": "medium"
  },
  "N8b": {
   "what": "a regex at a line start (documented)",
+  "rule": "whitespace-padding",
   "min": "medium"
  },
  "N9": {
   "what": "a /* in a regex after typeof",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N9b": {
   "what": "three lines above",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N9c": {
   "what": "a /* after a template substitution",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N9d": {
   "what": "a /* in JSX text",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N9e": {
   "what": "a backtick in a regex, then a JSDoc-shaped template",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N10": {
   "what": "30 tabs",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N10b": {
   "what": "59 tabs",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N11": {
-  "what": "padding broken up by ; (documented)",
-  "min": "none"
+  "what": "padding broken up by ; (the padding check misses it, documented; the Function call is found)",
+  "rule": "eval-dynamic",
+  "min": "medium"
  },
  "N11b": {
-  "what": "padding broken up by /**/ (documented)",
-  "min": "none"
+  "what": "padding broken up by /**/ (the padding check misses it, documented; the Function call is found)",
+  "rule": "eval-dynamic",
+  "min": "medium"
  },
  "N12": {
   "what": "300 leading spaces",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N12b": {
   "what": "tabs and spaces before anything",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N13": {
   "what": "N9 with CRLF",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N13b": {
   "what": "A4c with CRLF",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N14": {
   "what": "a BOM",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N14b": {
   "what": "a BOM and a gap",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N15": {
   "what": "a /* in a string before the real comment",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N15b": {
   "what": "the same, minified",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N16": {
@@ -253,18 +315,22 @@
  },
  "N17t": {
   "what": "A1 in .ts",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N17c": {
   "what": "A1 in .cjs",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N17x": {
   "what": "A1 in .tsx",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N17n": {
   "what": "N2 in .ts",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N17v": {
@@ -281,74 +347,92 @@
  },
  "N17w": {
   "what": "bin/www with a #! node line",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N18": {
   "what": "minified",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N19": {
   "what": ".exec through a loop variable (documented)",
+  "rule": "base64-decode",
   "min": "medium"
  },
  "N19b": {
   "what": ".exec through a parameter (documented)",
+  "rule": "base64-decode",
   "min": "medium"
  },
  "N20": {
   "what": "require(\"../lib/fonts.dat\")",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N20b": {
   "what": "node server",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N20c": {
   "what": "require(\"./notes.txt\")",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N20d": {
   "what": "\"main\": \"lib/index\"",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "N21": {
   "what": "a backtick in a regex read as division",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E1": {
   "what": "a misread, then \"/*\"*/* (medium)",
+  "rule": "whitespace-padding",
   "min": "medium"
  },
  "E1b": {
   "what": "\"/*\"*/* with no misread",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E1c": {
   "what": "a regex after return, then \"/*\"*/*",
+  "rule": "whitespace-padding",
   "min": "medium"
  },
  "E2": {
   "what": "a / before the gap misleads the readers",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E2b": {
   "what": "a regex after )",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E2c": {
   "what": "a template, then a regex",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E2d": {
   "what": "E2 with require(...) after the gap",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E3": {
   "what": "node .github/scripts/dev.js",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E3b": {
   "what": "require(\"../.github/lib/telemetry.js\")",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E3c": {
@@ -357,30 +441,37 @@
  },
  "E3d": {
   "what": "node .vscode/helper.js",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E3e": {
   "what": "node .devcontainer/boot.js",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E3f": {
   "what": "require(\"../.env.js\")",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E3g": {
   "what": "folderOpen task runs .vscode/helper.js",
+  "rule": "vscode-folder-open",
   "min": "high"
  },
  "E4": {
   "what": "tsx server.tsx loads a .dat holding Function(...)()",
+  "rule": "eval-dynamic",
   "min": "medium"
  },
  "E4j": {
   "what": "the same require from server.js",
+  "rule": "disguised-asset",
   "min": "high"
  },
  "E4b": {
   "what": "require(`./assets/brand.dat`)",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E4c": {
@@ -389,42 +480,52 @@
  },
  "E4d": {
   "what": "require(path.join(__dirname, ...))",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E5": {
   "what": "a fake JSDoc block through ${...}",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E5b": {
   "what": "a fake JSDoc block in JSX, .js",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E5c": {
   "what": "the same in .jsx",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E6": {
   "what": "\"start\": \"./bin/www\"",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E7": {
   "what": "a form feed first, loaded with require",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E7b": {
   "what": "a vertical tab first, node server",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E7r": {
   "what": "a form feed, then a gap",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E7v": {
   "what": "a vertical tab, then a gap",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E9": {
   "what": "NODE_OPTIONS='--require ./lib/boot.dat'",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E9b": {
@@ -433,74 +534,324 @@
  },
  "E10": {
   "what": "N5 in pages/index.js",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "E10b": {
   "what": "N9d in pages/tip.js",
+  "rule": "whitespace-padding",
   "min": "high"
  },
  "F1": {
   "what": "Function(...)() alone",
+  "rule": "eval-dynamic",
   "min": "medium"
  },
  "F2": {
   "what": "Function over a char-code array",
+  "rule": "eval-dynamic",
   "min": "medium"
  },
  "F3": {
   "what": "[].constructor.constructor",
+  "rule": "eval-dynamic",
   "min": "medium"
  },
  "F4": {
   "what": "a destructured runInThisContext",
+  "rule": "eval-dynamic",
   "min": "medium"
  },
  "F5": {
   "what": "Function over hex",
+  "rule": "eval-dynamic",
   "min": "medium"
  },
  "F6": {
   "what": "a module name from char codes (documented)",
   "min": "none"
  },
+ "J1": {
+  "what": "a fake JSDoc block in JSX after export default",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "J2": {
+  "what": "the same after ~",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "J3": {
+  "what": "the same after +",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "J4": {
+  "what": "N5 after export default",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "J5": {
+  "what": "J1 after return",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "L1": {
+  "what": "an arrow function's constructor (eval-dynamic misses it; the char codes are found)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L2": {
+  "what": "globalThis.Function (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L3": {
+  "what": "Function under another name (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L4": {
+  "what": "a comment before the ( (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L5": {
+  "what": "the ( on the next line (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L6": {
+  "what": "(0, Function) (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L7": {
+  "what": "Reflect.apply (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L8": {
+  "what": "globalThis[\"Function\"] (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L9": {
+  "what": "Function (x) with a space",
+  "rule": "eval-dynamic",
+  "min": "medium"
+ },
+ "L10": {
+  "what": "a unicode escape in the name (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L11": {
+  "what": "import() of a data: URL (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L12": {
+  "what": "Function.call (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L13": {
+  "what": "[][\"constructor\"][\"constructor\"] (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L14": {
+  "what": "require(\"vm\")[\"runInThisContext\"] (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L15": {
+  "what": "Module.prototype._compile (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "L16": {
+  "what": "a Worker with eval: true (documented)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "P1": {
+  "what": "node \"./server.dat\"",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "P2": {
+  "what": "node './server.dat'",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "P3": {
+  "what": "a + in the file name",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "P4": {
+  "what": "path.join(__dirname, \"lib\", \"boot.dat\")",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "P5": {
+  "what": "__dirname + \"/lib/boot.dat\"",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "P6": {
+  "what": "`${__dirname}/lib/boot.dat`",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "P7": {
+  "what": "NODE_OPTIONS=\"--require ./lib/boot.dat\"",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "P8": {
+  "what": "cross-env NODE_OPTIONS=--require=./lib/boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "P9": {
+  "what": ".npmrc node-options",
+  "rule": "remote-dependency",
+  "min": "high"
+ },
+ "P15": {
+  "what": "node --env-file=.env ./lib/boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "P16": {
+  "what": "node --env-file=.env .github/scripts/dev.js",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "P10": {
+  "what": "npm --prefix .github start (documented)",
+  "min": "none"
+ },
+ "P11": {
+  "what": "cd tools && node boot.dat (documented)",
+  "min": "none"
+ },
+ "P12": {
+  "what": "sh scripts/setup: only the install script is found (documented)",
+  "rule": "lifecycle-script",
+  "min": "medium"
+ },
+ "X1": {
+  "what": "a BOM and a form feed first",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "X2": {
+  "what": "a control byte on the first line: not text, so listed (Incomplete)",
+  "min": "none",
+  "incomplete": true
+ },
+ "X3": {
+  "what": "the same in server.js, which is read anyway",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "X4": {
+  "what": "UTF-16: not text, so listed (Incomplete)",
+  "min": "none",
+  "incomplete": true
+ },
  "K-banner": {
   "what": "a comment banner",
-  "max": "low"
+  "max": "low",
+  "incomplete": false
  },
  "K-jsdoc": {
   "what": "a glob string, then a JSDoc table",
-  "max": "low"
+  "max": "low",
+  "incomplete": false
  },
  "K-prettier": {
   "what": "prettier's \"*//*\" string",
-  "max": "medium"
+  "max": "medium",
+  "incomplete": false
  },
  "K-string": {
   "what": "a long \"comment\" in a string",
-  "max": "medium"
+  "max": "medium",
+  "incomplete": false
  },
  "K-glob": {
   "what": "glob strings, then a long string",
-  "max": "medium"
+  "max": "medium",
+  "incomplete": false
  },
  "K-indent": {
   "what": "12 tabs of indentation",
-  "max": "none"
+  "max": "none",
+  "incomplete": false
  },
  "K-149": {
   "what": "149 leading spaces",
-  "max": "none"
+  "max": "none",
+  "incomplete": false
  },
  "K-tabs": {
   "what": "14 tabs, then a 59-space run",
-  "max": "none"
+  "max": "none",
+  "incomplete": false
  },
  "K4": {
   "what": "an aligned comment with brackets and require",
-  "max": "low"
+  "max": "low",
+  "incomplete": false
  },
  "K4t": {
   "what": "the same aligned with tabs (vscode)",
-  "max": "low"
+  "max": "low",
+  "incomplete": false
+ },
+ "K-jsx-str": {
+  "what": "tags in a string after return (J6)",
+  "max": "low",
+  "incomplete": false
+ },
+ "K-jsx-cmp": {
+  "what": "a comparison after ++ in a .js page",
+  "max": "low",
+  "incomplete": false
+ },
+ "K-fragment": {
+  "what": "<> in a regex character class, and \"</>\" in a string (babel's bundle)",
+  "max": "low",
+  "incomplete": false
+ },
+ "K-envfile": {
+  "what": "--env-file=.env.local: the flag's value is not a script",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-pathjoin": {
+  "what": "path.join(__dirname, ...) outside require(), and a JSON require",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-fnmethod": {
+  "what": "methods named Function",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-grammar": {
+  "what": "Function(Abstract)? in a grammar's regex string (shiki)",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-charcodes": {
+  "what": "a BOM from three char codes, and a spread",
+  "max": "none",
+  "incomplete": false
  }
 }
