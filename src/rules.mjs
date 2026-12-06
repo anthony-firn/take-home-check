@@ -257,10 +257,10 @@ function lexTo(l, w, to) {
   w.i = i; w.s = s; w.p = p; return s;
 }
 // JSX in a .js file (Next.js and Create React App put it there): an element that opens where an expression starts (after
-// = ( , : ? & | ! { } [ ; ) / =>, a keyword such as return, or at the start of a line) and is closed somewhere in the file
-// (</h1>, </>) or closes itself (<Card />). A tag inside a string ("<tag>...</tag>" in a parser, "<b/> <i>" in HTML) opens
+// = ( , : ? & | ! { } [ ; ) / + - * % ~ ^ =>, a keyword such as return or default, or at the start of a line) and is closed somewhere in the file
+// (</h1>, </>) or closes itself (<Card />). A fragment (<>) counts when an element, { or a word follows it. A tag inside a string ("<tag>...</tag>" in a parser, "<b/> <i>" in HTML) opens
 // after a quote or another tag, so it doesn't count. Two linear passes; each [^<>]* run stops at the next < or >.
-const JSX_OPEN = /(?:^|[=(,:?&|!{}\[;)\/]|=>|\b(?:return|yield|await|void|typeof|delete|in|of|case|throw|else|do))[ \t]*<\s*(?:([A-Za-z][\w.:-]*)(?=[\s>\/])|>)/gm;
+const JSX_OPEN = /(?:^|[=(,:?&|!{}\[;)\/+*%~^-]|=>|\b(?:return|yield|await|void|typeof|delete|in|of|case|throw|else|do|default))[ \t]*<\s*(?:([A-Za-z][\w.:-]*)(?=[\s>\/])|>(?=\s*(?:[<{\w]|$)))/gm;
 const JSX_SELF = /<\s*[A-Za-z][\w.:-]*(?:\s[^<>]*)?\/>/y;
 function hasJsx(text) {
   const closed = new Set(); for (const m of text.matchAll(/<\/\s*([A-Za-z][\w.:-]*)?\s*>/g)) closed.add(m[1] || "");
