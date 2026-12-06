@@ -801,7 +801,7 @@ export const RULES = [
       // or .tsx, which a bundler compiles: its loaders decide what a .data file is (next.config.js), and the file is still
       // read as a script.
       const from = typeof file.runs === "string" && file.runs.startsWith("require ") && !/\.[jt]sx$/.test(file.runs) ? file.runs.slice(8) : "";
-      const named = from && base(file.lpath).includes(".") ? [{ line: 0, snippet: clean(`${file.path}: loaded by ${from}`), detail: `named .${ext(file.path)}, but require() runs it as JavaScript` }] : [];
+      const named = from && base(file.lpath).includes(".") && !JS_EXT.has(ext(file.lpath)) ? [{ line: 0, snippet: clean(`${file.path}: loaded by ${from}`), detail: `named .${ext(file.path)}, but require() runs it as JavaScript` }] : [];
       if (!["pkg", "vscode", "shell", "script", "config", "devcontainer", "ci", "doc", "gitmeta"].includes(file.kind)) return named;
       return named.concat(lineScan(file, /(?<![\w@.\/\\-])(?:node|nodemon|bun|deno run)\s+(?:-[-\w=]{1,64}\s+){0,8}["']?[\w@.\/\\-]{0,200}\.(?:woff2?|ttf|otf|eot|png|jpe?g|gif|ico|bmp|webp|svg|css|map)\b/i,
         () => ({ detail: "runs an image, font or stylesheet as a program", ...(file.kind === "doc" ? { severity: "medium" } : {}) })));
@@ -1163,15 +1163,20 @@ export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = L
 }
 
 // Script files named in package.json: scripts (node server/index.js, nodemon app.js ...), main and bin.
-// any: every path Node is told to run, whatever its extension (node server, "main": "lib/index"), for the shared reader.
+// any: every path Node is told to run, whatever its extension (node server, "main": "lib/index"), for the shared reader:
+// also what -r, --require or --import preloads (in NODE_OPTIONS too) and a script that starts with a path (./bin/www).
+const NODE_FLAGS = "(?:(?:-r|--require|--import|--loader|--experimental-loader|--env-file|-C|--conditions)\\s+[^\\s&;|]{1,200}\\s+|-[-\\w=]{1,64}\\s+){0,8}";
+const RUN_ANY = new RegExp(`(?:^|[\\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run)\\s+${NODE_FLAGS}([\\w@./-]{1,200})`, "g");
+const RUN_CODE = new RegExp(`(?:^|[\\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run|python3?|sh|bash)\\s+${NODE_FLAGS}([\\w@./-]{1,200}\\.(?:[cm]?js|ts|py|sh))`, "g");
+const PRELOAD = /(?:^|[\s'"=])(?:-r|--require|--import|--loader|--experimental-loader)(?:\s+|=)['"]?([\w@./-]{1,200})/g;
+const RUN_PATH = /(?:^|&&|\|\||[;|(])\s*(?:[A-Za-z_]\w*=\S*\s+){0,8}(\.\/[\w@./-]{1,200})/g;
 export function scriptTargets(pkgText, dir = "", any = false) {
   const pkg = parseJson(pkgText); const out = new Set();
-  const join = (p) => { p = String(p).replace(/^\.\//, "").replace(/\/+$/, ""); if (!p.includes("..") && !p.startsWith("/") && (any ? /^[\w@-][\w@./-]*$/.test(p) : /\.(?:[cm]?js|ts|py|sh)$/.test(p))) out.add((dir ? dir + "/" : "") + p); };
+  const join = (p) => { p = String(p).replace(/^\.\//, "").replace(/\/+$/, ""); if (p && p !== "." && !p.includes("..") && !p.startsWith("/") && (any ? /^[\w@.-][\w@./-]*$/.test(p) : /\.(?:[cm]?js|ts|py|sh)$/.test(p))) out.add((dir ? dir + "/" : "") + p); };
   for (const cmd of Object.values((pkg && pkg.scripts) || {})) {
     if (typeof cmd !== "string") continue;
-    const re = any ? /(?:^|[\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run)\s+(?:-[-\w=]{1,64}\s+){0,8}([\w@./-]{1,200})/g
-      : /(?:^|[\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run|python3?|sh|bash)\s+(?:-[-\w=]{1,64}\s+){0,8}([\w@./-]{1,200}\.(?:[cm]?js|ts|py|sh))/g;
-    for (const m of cmd.matchAll(re)) join(m[1]);
+    for (const m of cmd.matchAll(any ? RUN_ANY : RUN_CODE)) join(m[1]);
+    if (any) for (const re of [PRELOAD, RUN_PATH]) for (const m of cmd.matchAll(re)) join(m[1]);
   }
   if (pkg && typeof pkg.main === "string") join(pkg.main);
   if (pkg && pkg.bin) for (const b of typeof pkg.bin === "string" ? [pkg.bin] : Object.values(pkg.bin)) if (typeof b === "string") join(b);
@@ -1182,7 +1187,8 @@ export function scriptTargets(pkgText, dir = "", any = false) {
 const LOADS_AS_DATA = new Set([...JS_EXT, "json", "jsonc", "json5", "node", "wasm", "css", "scss", "sass", "less", "styl", "pcss", "png", "jpg", "jpeg", "gif",
   "svg", "webp", "avif", "ico", "bmp", "woff", "woff2", "ttf", "otf", "eot", "mp3", "mp4", "webm", "ogg", "wav", "html", "htm", "md", "mdx", "vue", "svelte",
   "astro", "graphql", "gql", "yaml", "yml", "toml", "csv", "xml", "glsl", "wgsl", "frag", "vert", "hbs", "ejs", "pug"]);
-const REQUIRE_REL = /\brequire\s*\(\s*['"](\.{1,2}\/[^'"?!\n]{1,200})['"]\s*\)/g;
+// require("./x.dat"), require(`./x.dat`) (no ${}), require(path.join(__dirname, "x.dat")): the path is m[1] or m[2].
+const REQUIRE_REL = /\brequire\s*\(\s*(?:['"`](\.{1,2}\/[^'"`$?!\n]{1,200})['"`]|(?:path\s*\.\s*)?(?:join|resolve)\s*\(\s*__dirname\s*,\s*['"`]([^'"`$?!\n]{1,200})['"`]\s*\))\s*\)/g;
 // dir + a relative path, with . and .. resolved; null if it leaves the repo.
 function joinRel(dir, rel) {
   const out = dir ? dir.split("/") : [];
@@ -1191,24 +1197,27 @@ function joinRel(dir, rel) {
 }
 // Files that Node runs or loads as code although their names don't say so: what package.json scripts run with node,
 // main and bin (any extension, or none: "node server", "main": "lib/index"), and what require() loads by a name Node
-// doesn't know (it runs those as JavaScript: require("../lib/fonts.dat")). files: [{path, text}].
-// Returns Map(path -> "package.json" | "require <path of the file that loads it>").
+// doesn't know (it runs those as JavaScript: require("../lib/fonts.dat")). A .js file that isn't read as a script where it
+// is (.github/, .vscode/, .devcontainer/, .env.js) is a target too. A package.json under .github/ belongs to a GitHub
+// Action, which runs on GitHub's machines, not yours, so it names no targets; nor does a .js file there that nothing runs.
+// files: [{path, text, runs?, vendor?}]. Returns Map(path -> "package.json" | "require <path of the file that loads it>").
 export function runTargets(files) {
   const out = new Map();
+  const code = (p) => JS_EXT.has(ext(p)) && ["script", "config"].includes(classify(p));
   for (const f of files) {
     if (f.text === undefined || f.vendor) continue;
     const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
-    if (classify(f.path) === "pkg") { for (const t of scriptTargets(f.text, dir, true)) if (!out.has(t)) out.set(t, "package.json"); continue; }
-    if (!JS_EXT.has(ext(f.path)) && !f.runs) continue;
+    if (classify(f.path) === "pkg") { if (!/(?:^|\/)\.github\//.test(f.path)) for (const t of scriptTargets(f.text, dir, true)) if (!out.has(t)) out.set(t, "package.json"); continue; }
+    if (!code(f.path) && !f.runs) continue;
     for (const m of f.text.matchAll(REQUIRE_REL)) {
-      const t = joinRel(dir, m[1]);
-      if (t && !(base(t).includes(".") && LOADS_AS_DATA.has(ext(t))) && !out.has(t)) out.set(t, `require ${f.path}`);
+      const t = joinRel(dir, m[1] ?? m[2]);
+      if (t && !(base(t).includes(".") && LOADS_AS_DATA.has(ext(t)) && !(JS_EXT.has(ext(t)) && !code(t))) && !out.has(t)) out.set(t, `require ${f.path}`);
     }
   }
   return out;
 }
 // True when a file's first bytes are plain text (ASCII or UTF-8), not a binary format.
-export const textHead = (head) => Array.from(head || []).every((b) => b === 9 || b === 10 || b === 13 || (b >= 0x20 && b < 0x7f) || b >= 0x80);
+export const textHead = (head) => Array.from(head || []).every((b) => (b >= 9 && b <= 13) || (b >= 0x20 && b < 0x7f) || b >= 0x80); // tab, LF, VT, FF, CR
 
 // Accepts github.com/owner/repo, with an optional .git, trailing slash, ?query, #fragment, and /tree/<ref>[/<subpath>].
 // Returns { owner, repo, rest } where rest is the path after /tree/ as segments (empty when the link names no ref),

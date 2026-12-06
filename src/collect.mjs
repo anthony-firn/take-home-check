@@ -88,10 +88,16 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
       const k = at.get(p); if (k === undefined || isVendor(p)) continue;
       const f = files[k], h = headOnly.get(p);
       if (h) {
-        if (!textHead(h.head) || h.e.size > LIMITS.maxTextBytes || textBytes + h.e.size > LIMITS.maxTotalTextBytes) continue;
-        let text; try { text = await h.e.text(); } catch { continue; }
-        textBytes += text.length; files[k] = { path: p, size: h.e.size, head: h.head, text, runs: why }; headOnly.delete(p); byHead--; added++;
-      } else if (f.text !== undefined && !f.runs && ["doc", "other"].includes(classify(p))) { f.runs = why; added++; } // notes.txt; not a .js file under .github
+        // Node runs it: never leave it unread without saying so. Not read means Incomplete (exit 3).
+        headOnly.delete(p);
+        const why2 = why === "package.json" ? "package.json runs it" : `${why.slice(8)} loads it with require()`;
+        const skip = (reason) => { skipped.push({ path: p, reason: `${why2}, but ${reason}` }); read--; byHead--; };
+        if (h.e.size > LIMITS.maxTextBytes) { skip(`it is too large to read (${kb(h.e.size)} KB, limit ${kb(LIMITS.maxTextBytes)} KB)`); continue; }
+        if (textBytes + h.e.size > LIMITS.maxTotalTextBytes) { skip("the text budget was used up"); continue; }
+        if (!textHead(h.head)) { skip("its first bytes are not text, so it was not read"); continue; }
+        let text; try { text = await h.e.text(); } catch { skip("it could not be read"); continue; }
+        textBytes += text.length; files[k] = { path: p, size: h.e.size, head: h.head, text, runs: why }; byHead--; added++;
+      } else if (f.text !== undefined && !f.runs && !["script", "config", "shell"].includes(classify(p))) { f.runs = why; added++; } // notes.txt, .github/x.js, .env.js
     }
     if (!added) break;
   }
