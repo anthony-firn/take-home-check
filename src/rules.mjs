@@ -565,11 +565,11 @@ export const RULES = [
   },
   {
     id: "eval-dynamic", severity: "medium", title: "Runs text as code",
-    why: "eval (including indirect forms such as (0, eval)(…) or globalThis.eval), new Function and the Function constructor turn a string into running code. Loaders use them to hide what they run behind encoded text. In a config file, a build script or a file you never asked to run, this is a strong warning sign.",
+    why: "eval (including indirect forms such as (0, eval)(…) or globalThis.eval), new Function, the Function constructor (also as Function(x)() without new, or [].constructor.constructor) and Node's vm functions (runInThisContext, runInNewContext, compileFunction) turn a string into running code. Loaders use them to hide what they run behind encoded text. In a config file, a build script or a file you never asked to run, this is a strong warning sign.",
     docs: [{ title: "MDN: eval", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/eval#never_use_direct_eval!" }, cite("trend", "Trend research")],
     check(file) {
       if (!isCodeKind(file.kind) || file.kind === "shell") return [];
-      return lineScan(file, /(?<![\w.$])eval\s*(?:\?\.\s*)?\(|\(\s*0\s*,\s*eval\s*\)|(?<![\w$])(?:globalThis|window|self|global|this)\s*(?:\.\s*eval\b|\[\s*(?:(?:['"`][a-z]{0,6}['"`]\s*\+\s*)+['"`][a-z]{0,6}['"`]|['"`]eval['"`])\s*\])|=\s*eval\s*[;,)]|new\s+Function\s*\(|(?<![\w.$])Function\s*\(\s*['"`]|\bvm\.(runIn\w+|Script)\b|\bsetTimeout\s*\(\s*['"`]/,
+      return lineScan(file, /(?<![\w.$])eval\s*(?:\?\.\s*)?\(|\(\s*0\s*,\s*eval\s*\)|(?<![\w$])(?:globalThis|window|self|global|this)\s*(?:\.\s*eval\b|\[\s*(?:(?:['"`][a-z]{0,6}['"`]\s*\+\s*)+['"`][a-z]{0,6}['"`]|['"`]eval['"`])\s*\])|=\s*eval\s*[;,)]|new\s+Function\s*\(|(?<![\w.$])Function\s*\(\s*['"`]|(?<![\w.$\/]|\bfunction\s+)Function(?:\(\s*(?![)?\\])(?![\w$,\s]*\)\s*\{)|\s+\([^()\n]{1,200}\)\s*\()|\.constructor\s*\.\s*constructor\s*\(|\bvm\.(runIn\w+|Script)\b|(?<!\bfunction\s+)\b(?:runInThisContext|runInNewContext|compileFunction)\s*\((?!\s*[\w$]+\s*\??\s*:)(?![\w$,\s]*\)\s*\{)|\bsetTimeout\s*\(\s*['"`]/,
         () => (file.kind === "config" ? { severity: "high", detail: "in a config file" } : {}));
     },
   },
