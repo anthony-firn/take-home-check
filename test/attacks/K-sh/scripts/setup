@@ -1,0 +1,4 @@
+#!/bin/sh
+set -e
+npm ci                                                                      # install what the lockfile says
+echo done

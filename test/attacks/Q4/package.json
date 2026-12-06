@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"start": "node --no-warnings --no-deprecation --trace-warnings --enable-source-maps --preserve-symlinks --preserve-symlinks-main --throw-deprecation --trace-exit --trace-uncaught ./server.dat"}}

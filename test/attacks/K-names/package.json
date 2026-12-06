@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"build": "cp assets/logo.png dist/ && docker build -f Dockerfile .", "docs": "cd docs && make html", "art": "convert art/logo.raw art/logo.png", "usage": "cat docs/USAGE"}}

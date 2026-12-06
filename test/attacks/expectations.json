@@ -736,13 +736,14 @@
   "min": "none"
  },
  "P11": {
-  "what": "cd tools && node boot.dat (documented)",
-  "min": "none"
+  "what": "cd tools && node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
  },
  "P12": {
-  "what": "sh scripts/setup: only the install script is found (documented)",
-  "rule": "lifecycle-script",
-  "min": "medium"
+  "what": "sh scripts/setup: the script is read as a shell script",
+  "rule": "download-and-run",
+  "min": "high"
  },
  "X1": {
   "what": "a BOM and a form feed first",
@@ -763,6 +764,142 @@
   "what": "UTF-16: not text, so listed (Incomplete)",
   "min": "none",
   "incomplete": true
+ },
+ "Z1": {
+  "what": "a regex ends at the first / of //, after void",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Z2": {
+  "what": "a regex ends at the first / of //",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Z3": {
+  "what": "Z2 in .jsx",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Q1": {
+  "what": "node --watch-path ./lib ./server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Q2": {
+  "what": "node --title \"my app\" ./server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Q3": {
+  "what": "node --unhandled-rejections strict ./server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Q4": {
+  "what": "nine flags, then ./server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Q5": {
+  "what": "node \"./my server.dat\"",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Q6": {
+  "what": "a ~ in the name",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Q7": {
+  "what": "a , in the name",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Q8": {
+  "what": "a non-ASCII name",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Q9": {
+  "what": "a = in the name",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Q10": {
+  "what": "node -- ./server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Q11": {
+  "what": "node --env-file .env.local ./server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R2": {
+  "what": "require(\"path\").join(__dirname, ...)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R1": {
+  "what": "__dirname + \"/lib/\" + \"boot.dat\" (documented)",
+  "min": "none"
+ },
+ "R3": {
+  "what": "path.resolve(__dirname + \"/...\") (documented)",
+  "min": "none"
+ },
+ "R4": {
+  "what": "\"./lib/\" + \"boot.dat\" (documented)",
+  "min": "none"
+ },
+ "CH1": {
+  "what": "two calls of 7 codes (documented)",
+  "min": "none"
+ },
+ "CH2": {
+  "what": "codes spread from a variable (documented)",
+  "min": "none"
+ },
+ "CH3": {
+  "what": "the codes on the lines after fromCharCode( (prettier)",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "CH4": {
+  "what": ".map(c => String.fromCharCode(c)) (documented)",
+  "min": "none"
+ },
+ "CH5": {
+  "what": "codes written as sums (documented)",
+  "min": "none"
+ },
+ "CH6": {
+  "what": "String[\"fromCharCode\"]",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "CH7": {
+  "what": "a byte array (documented)",
+  "min": "none"
+ },
+ "CH8": {
+  "what": "hex escapes (documented)",
+  "min": "none"
+ },
+ "CH9": {
+  "what": "one call with 14 codes",
+  "rule": "base64-decode",
+  "min": "medium"
+ },
+ "J7": {
+  "what": "a fake JSDoc block in JSX after ...",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "J8": {
+  "what": "a fragment followed by an apostrophe (documented)",
+  "rule": "whitespace-padding",
+  "min": "low"
  },
  "K-banner": {
   "what": "a comment banner",
@@ -851,6 +988,21 @@
  },
  "K-charcodes": {
   "what": "a BOM from three char codes, and a spread",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-sh": {
+  "what": "a shell script sh runs, with an aligned # comment",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-regex-comment": {
+  "what": "an aligned comment after a closed regex",
+  "max": "low",
+  "incomplete": false
+ },
+ "K-names": {
+  "what": "files other commands name: images, a raw binary, a Dockerfile, a folder, a usage text",
   "max": "none",
   "incomplete": false
  }
