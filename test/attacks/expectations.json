@@ -902,7 +902,7 @@
   "min": "low"
  },
  "W1": {
-  "what": "node <a 213-character path>",
+  "what": "node with a word over 200 characters (./ 100 times, then server.dat: a 213-character file name can't be checked out on Windows)",
   "rule": "whitespace-padding",
   "min": "high"
  },
