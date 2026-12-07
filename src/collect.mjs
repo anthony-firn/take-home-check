@@ -62,7 +62,9 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
     try { head = Array.from(await e.head(LIMITS.headBytes)); } catch { skipped.push({ path: p, reason: "could not be read" }); continue; }
     const disguised = disguisedAsset(p, head);
     // A file without a code extension that starts with #!/usr/bin/env node (express-generator's bin/www) is a program.
-    const shebang = !isTextPath(p) && !disguised && /^#![^\n]{0,60}\b(?:node|nodejs|bun|deno|tsx|ts-node)\b/.test(String.fromCharCode(...head));
+    let line = head; // a #! line longer than the first bytes: read on to 256 bytes, as far as Linux reads it
+    if (line[0] === 35 && line[1] === 33 && line.length >= LIMITS.headBytes && !line.includes(10)) try { line = Array.from(await e.head(256)); } catch {}
+    const shebang = !isTextPath(p) && !disguised && /^#![^\n]*?\b(?:node|nodejs|bun|deno|tsx|ts-node)\b/.test(String.fromCharCode(...line));
     const mark = disguised ? { disguised } : gitmeta ? { gitmeta } : shebang ? { runs: "#!" } : {};
     if (isArchivePath(p) && !disguised) { files.push({ path: p, size: e.size, head }); skipped.push({ path: p, reason: "archive inside the repo, not opened" }); continue; }
     if (!isTextPath(p) && !disguised && !gitmeta && !shebang) { headOnly.set(p, { e, head, k: files.length }); files.push({ path: p, size: e.size, head }); read++; byHead++; continue; }

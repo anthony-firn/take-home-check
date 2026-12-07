@@ -1220,6 +1220,96 @@
   "min": "none",
   "incomplete": true
  },
+ "D1": {
+  "what": "an apostrophe in a body, then $(node boot.dat) (review A1)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D3": {
+  "what": "a data cd ../tools, then $(node boot.dat) in a second body (A3)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D4": {
+  "what": "a data cd ../tools and $(node boot.dat) in one body (A4)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D5": {
+  "what": "a delimiter named cd, then $(node boot.dat) in a second body (A5)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D7": {
+  "what": "a quoted body with cd ../tools, then $(node boot.dat) in an unquoted one (A7)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D10": {
+  "what": "usage text with It's, then $(node boot.dat) in a second body (A10)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D11": {
+  "what": "a data pushd ../lib, then $(node boot.dat) in a second body (A11)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "DM2": {
+  "what": "three heredocs on one line with a cd between their commands, data cd and pushd in the first two bodies (NM2)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D12": {
+  "what": "a data cd ../tools, then echo ${x:-<<EOF} and node boot.dat (A12)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D13": {
+  "what": "a data cd ../tools, then (( x = 1<<2 )) and node boot.dat (bash; A13)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D17": {
+  "what": "cat <<A && cd ../tools: the body's $( ) runs before the cd after it",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D18": {
+  "what": "a data cd ../tools, then echo $[1<<2] and node boot.dat (bash)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D8": {
+  "what": "backticks in a body: `node boot.dat` runs (A8)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D9": {
+  "what": "backticks in a command: echo `node boot.dat`",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D14": {
+  "what": "require() of a 240-character name (0.1.11 matched up to 200)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D19": {
+  "what": "require(path.join(__dirname, \u2026)) with 9 string parts (0.1.11 took up to 8)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "D15": {
+  "what": "a #! line that names node past its first 64 bytes, in a file nothing else names",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "D16": {
+  "what": "commands nested 8 deep, each heredoc body moving the second reading elsewhere: past the work budget, Incomplete",
+  "min": "none",
+  "incomplete": true
+ },
  "K-banner": {
   "what": "a comment banner",
   "max": "low",
@@ -1352,6 +1442,16 @@
  },
  "K-arith": {
   "what": "$((1<<2)) is arithmetic, so the cd after it runs",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-qbody": {
+  "what": "a body under a quoted delimiter is data, $( ) and all",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-esc": {
+  "what": "\\$( in an unquoted body is a plain $",
   "max": "none",
   "incomplete": false
  },

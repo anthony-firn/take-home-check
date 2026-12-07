@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"a": "cd lib && cat <<'A'\ncd ../tools\n$(node data.txt)\nA"}}
