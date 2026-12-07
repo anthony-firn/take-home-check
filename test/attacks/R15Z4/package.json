@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"start": "cd lib && cat >/dev/null <<'A'\n\"${SEP:-'\"'}\" is the separator\nUsage: run it with a name\nA\na[1<<2]=x\nnode boot.dat"}}

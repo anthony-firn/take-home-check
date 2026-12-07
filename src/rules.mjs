@@ -1231,24 +1231,28 @@ const LEAD = new Set(["if", "elif", "while", "until", "for", "then", "do", "else
 const BUDGET = () => `reading the scripts would take more than ${LIMITS.scriptWork} times their length plus ${LIMITS.scriptWorkBase / 1024} KB (commands nested in commands): the rest was not read`;
 // A word that names a folder: after cd, pushd or chdir, and the value of -C, --chdir, --prefix, --cwd or --dir.
 const FOLDER_WORD = /(?:^|[\s;&|(`"'])(?:cd|pushd|chdir)(?:\s+-[LPe@n]+)*\s+(?:--\s+)?(?:"([^"\n]*)"|'([^'\n]*)'|([^\s;&|()<>`'"]+))|(?:^|\s)(?:-C|--chdir|--prefix|--cwd|--dir)(?:=|\s*)(?:"([^"\n]*)"|'([^'\n]*)'|([^\s;&|()<>`'"]+))/g;
-const PLAIN = /[^ \t\n\r'"\\<>&|;()]+/y, IN_DOUBLE = /[^"\\]+/y, IN_SINGLE = /[^']+/y, FD = /[ \t]*(?:\d+-?|-)(?=[\s'"\\<>&|;()]|$)/y;
+const PLAIN = /[^ \t\n\r'"\\<>&|;()]+/y, IN_DOUBLE = /[^"\\]+/y, IN_SINGLE = /[^']+/y, LINE_DOUBLE = /[^"\\\n]+/y, LINE_SINGLE = /[^'\n]+/y, FD = /[ \t]*(?:\d+-?|-)(?=[\s'"\\<>&|;()]|$)/y;
 const ESCAPED = /[\s'"\\<>&|;()$`*?[\]{}~#!=]/, ESCAPED_IN_DOUBLE = /[$`"\\]/;
-export function* shellCommands(cmd, mode = "sh") {
-  let words = [], w = null, q = "", here = null, arith = 0, own = null, lead = true, timed = false; const docs = [], apart = [], xs = []; // here: a << waiting for its word
+// marks (for lineLocal, in mode "plain"): a ' or " still open at a line break, or a ` … ` that is, is added to marks and
+// taken as a plain character, and reading goes on right after it (reads: how often on this line; past 9, marks is
+// emptied and reading stops).
+export function* shellCommands(cmd, mode = "sh", marks = null) {
+  let words = [], w = null, q = "", qAt = 0, here = null, arith = 0, own = null, lead = true, timed = false, le = -1, reads = 0; const docs = [], apart = [], xs = []; // here: a << waiting for its word
   // lead: every word so far is one after which (( starts arithmetic (if, while, !…, and time's options: timed); xs: the ${, $[ and ( open in them
   const end = () => { if (w !== null) { words.push(w); timed = lead && (w === "time" || (timed && w[0] === "-")); lead &&= LEAD.has(w) || timed; if (here) docs.push([w, here, own]); here = null; } w = null; }; // time -p (( … ))
   const run = (re, i) => { re.lastIndex = i; const m = re.exec(cmd); return m ? m[0] : ""; }; // a stretch of plain characters, taken at once
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
     if (q) {
-      const r = run(q === '"' ? IN_DOUBLE : IN_SINGLE, i);
+      if (marks && (c === "\n" || (c === "\\" && cmd[i + 1] === "\n"))) { if (++reads > 9) return marks.clear(); marks.add(qAt); q = ""; w = ""; i = qAt; continue; } // open at a line break
+      const r = run(q === '"' ? (marks ? LINE_DOUBLE : IN_DOUBLE) : marks ? LINE_SINGLE : IN_SINGLE, i);
       if (r) { w += r; i += r.length - 1; } else if (c === q) q = "";
       else if (c === "\\" && i + 1 < cmd.length) { const d = cmd[++i]; if (d !== "\n") w += ESCAPED_IN_DOUBLE.test(d) ? d : "\\" + d; } else w += c;
     }
-    else if (c === "'" || c === '"') { q = c; w ??= ""; if (here) here.quoted = true; }
-    else if (c === "\\" && i + 1 < cmd.length) { const d = cmd[++i]; if (d !== "\n") { if (here) here.quoted = true; w = (w ?? "") + (ESCAPED.test(d) || here ? d : "\\" + d); } } // \ and a line break: the line goes on
+    else if (c === "'" || c === '"') { q = c; qAt = i; w ??= ""; if (here) here.quoted = true; }
+    else if (c === "\\" && i + 1 < cmd.length) { const d = cmd[++i]; if (d === "\n") reads = 0; else { if (here) here.quoted = true; w = (w ?? "") + (ESCAPED.test(d) || here ? d : "\\" + d); } } // \ and a line break: the line goes on
     else if (c === "\n") { // a line break ends a command, as ; does; then come the bodies of its heredocs, in order
-      end(); here = null; if (words.length) yield [words, ";", own]; words = []; own = null; lead = true; timed = false;
+      reads = 0; end(); here = null; if (words.length) yield [words, ";", own]; words = []; own = null; lead = true; timed = false;
       for (const [d, h, o] of docs.splice(0)) {
         let join = false; const body = i + 1;
         while (i < cmd.length) { // no delimiter line: data to the end, as in the shells
@@ -1283,7 +1287,11 @@ export function* shellCommands(cmd, mode = "sh") {
       if (words.length) yield [words, op, own]; words = []; own = null; lead = true; timed = false;
     }
     else if (c === "#" && w === null && mode !== "cmd") { const e = cmd.indexOf("\n", i); apart.push([APART, cmd.slice(i + 1, e < 0 ? cmd.length : e)]); i = (e < 0 ? cmd.length : e) - 1; } // a#b is a word
-    else if (c === "`" && mode !== "cmd") { const e = backtick(cmd, i + 1, cmd.length); apart.push([SUB, e.text, (own ??= {})]); w = (w ?? "") + "`"; i = e.end; } // `node a`: its text is run
+    else if (c === "`" && mode !== "cmd") {
+      if (marks && le < i && (le = cmd.indexOf("\n", i)) < 0) le = cmd.length;
+      const e = backtick(cmd, i + 1, marks ? le : cmd.length);
+      if (marks && e.end === le && le < cmd.length) { if (++reads > 9) return marks.clear(); marks.add(i); w = (w ?? "") + c; continue; } // open at a line break
+      apart.push([SUB, e.text, (own ??= {})]); w = (w ?? "") + "`"; i = e.end; } // `node a`: its text is run
     else { // || c: always moves on; ${ } and $[ ] (bash) hold no heredoc: a } closes only a ${, a ] only a $[
       const r = run(PLAIN, i) || c; w = (w ?? "") + r; i += r.length - 1;
       if (xs.length || r.includes("${") || r.includes("$[")) for (let k = 0; k < r.length; k++) {
@@ -1296,45 +1304,17 @@ export function* shellCommands(cmd, mode = "sh") {
   end(); if (words.length) yield [words, "", own];
   for (const t of apart) yield [t, ";"];
 }
-// The second reading once more, line by line: an opener (' " ` $( $(( ${ $[) with no partner on its own line is a plain
-// character, and reading goes on after it as normal text, so data (Here's how, x '`, a $( in usage text) can't make that
-// reading take the rest of the script for one word. What closes on its line keeps its meaning, and what it nests is read
-// as in the other readings. [] if every opener closes on its line.
+// The second reading once more, line by line: a quote or ` … ` that the reading's own tokenizer (shellCommands, "plain")
+// leaves open at a line break is a plain character from where it opened, and reading goes on right after it, so data
+// (Here's how, x '`, "${x:-'"'}") can't make that reading take the rest of the script for one word. What closes on its
+// line keeps its meaning. A line needs at most 3 marks (after an unpaired ' it holds no other ', so each is of another
+// kind); past 9 there is no such reading. [] if nothing is open at any line break.
 export function lineLocal(s) {
-  const marks = []; // [position, length] of each opener taken as plain characters
-  for (let a = 0; a < s.length; ) {
-    let b = s.indexOf("\n", a); if (b < 0) b = s.length;
-    for (let i = a, tries = 0; i < b; tries++) {
-      if (tries === 8) { for (let k = i; k < b; k++) { if (s[k] === "\\") k++; else if (`'"\``.includes(s[k])) marks.push([k, 1]); else if (s[k] === "$" && "({[".includes(s[k + 1])) marks.push([k++, 2]); } break; } // past 8 on one line: every opener left on it
-      const u = unclosed(s, i, b); if (!u) break;
-      marks.push(u); i = u[0] + u[1];
-    }
-    a = b + 1;
-  }
-  if (!marks.length) return [];
+  const marks = new Set(); for (const _ of shellCommands(s, "plain", marks));
+  if (!marks.size) return [];
   let out = "", from = 0;
-  for (const [k, n] of marks) { out += s.slice(from, k) + s.slice(k, k + n).replace(/./g, "\\$&"); from = k + n; }
+  for (const k of marks) { out += s.slice(from, k) + "\\"; from = k; } // in order: each mark is past the one before
   return [[out + s.slice(from), "lines"]];
-}
-// The outermost opener in s[i] to s[e] that nothing closes before e: [position, length], or null. Inside '…' nothing
-// counts; inside "…" only $, ` and \; ( and [ are counted inside $( and $[ so the right ) or ] closes them.
-function unclosed(s, i, e) {
-  const st = [];
-  for (; i < e; i++) {
-    const c = s[i], top = st.length ? st[st.length - 1][0] : "";
-    if (top === "'") { if (c === "'") st.pop(); continue; }
-    if (c === "\\") { i++; continue; }
-    if (c === "`") { if (top === "`") st.pop(); else st.push(["`", i, 1]); continue; }
-    if (c === "$" && "({[".includes(s[i + 1])) { const n = s[i + 1] === "(" && s[i + 2] === "(" ? 3 : 2; st.push([s.slice(i, i + n), i, n]); i += n - 1; continue; }
-    if (top === '"') { if (c === '"') st.pop(); continue; }
-    if (c === "'" || c === '"') st.push([c, i, 1]);
-    else if (!top) continue;
-    else if (c === "(" || (c === "[" && top !== "${")) st.push([c, i, 1]);
-    else if (c === ")" && (top === "(" || top === "$(")) st.pop();
-    else if (c === ")" && top === "$((" && s[i + 1] === ")") { st.pop(); i++; }
-    else if ((c === "}" && top === "${") || (c === "]" && (top === "$[" || top === "["))) st.pop();
-  }
-  return st.length ? [st[0][1], st[0][2]] : null;
 }
 // What an unquoted heredoc body from s[i] to s[e] runs: the text of each $( … ) and ` … ` in it, outermost first. ' and "
 // are plain characters there; \ keeps $, ` and \ from meaning anything. A $( with no ) runs to the end of the body. A
@@ -1566,6 +1546,7 @@ function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs
       for (const [r, w] of redirects) if (r === STDIN && !w.startsWith("-")) inn.push(...look(w)); // node < a.dat; > out.log is written, not read
       for (let j = i; j < words.length; j++) {
         const w = words[j];
+        if (also && w.includes("\n")) nested(w, here, null); // a quoted word over a line break, whatever it holds or is: data may have swallowed the rest of the script into it
         if (skip.has(j)) continue;
         const b = commandName(w), runs = runner(w) || (b !== "pm2" && MANAGERS.has(b) ? "pm" : "");
         if (how === "names" && (b === "pm2" || b === "pm2-runtime" || b === "pm2-dev")) pm2 = true; // these read config files

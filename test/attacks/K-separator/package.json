@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"a": "cat >&2 <<'EOF'\nThe \"${SEP:-'\"'}\" is the separator,\nand it can't be empty\nEOF\ncat data/users.txt | wc -l\nnode scripts/check.js"}}

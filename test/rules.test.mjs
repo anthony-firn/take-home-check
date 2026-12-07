@@ -216,10 +216,11 @@ test("JSON escapes, comments and committed node_modules do not hide a finding", 
 // CEILING. Growth compares two runs on the same machine, so a slow machine doesn't change it, and the times are CPU time,
 // so other programs on a busy machine don't either; the ceiling leaves room for both (the slowest rule takes about 0.13 s
 // here on a 2023 laptop). A rule that finishes 1.5 MB within FLOOR is not timed again: no file is bigger than that, so its
-// growth can't matter. A rule over the ceiling, or growing more than RECHECK times, is timed a few more times and the
+// growth can't matter, and growth is only judged over RATIO_FLOOR, where timer noise on a few ms (39 ms against 3 on a
+// Windows runner) can't pass for it. A rule over the ceiling, or growing more than RECHECK times, is timed a few more times and the
 // best runs count, so one pause (garbage collection counts as CPU time) doesn't decide the result either way.
 test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inputs", (t) => {
-  const MB = 1_500_000, FLOOR = 25, RECHECK = 5, GROWTH = 10, CEILING = 1000;
+  const MB = 1_500_000, FLOOR = 25, RATIO_FLOOR = 100, RECHECK = 5, GROWTH = 10, CEILING = 1000;
   const units = ["curl ", "Buffer.from(", "wget ", "eval ", "new Function ", "http://", "'", "<!--", "setTimeout(", "_0x1a2b", "\\x41", "a", " ", "a ".repeat(30), "resolved", "resolved ", "-enc ", "terminal.integrated.", "\"", "a".repeat(299) + " ", "; ", "| ",
     "/*", "/* */ x", "aHR0cHM6Ly", "68747470", "http://1.", "'8.8.8.8:", "Firefox", "core.hooksPath", "node a.woff ", "node ", "| sh ", "curl ; ", "curl " + "a".repeat(401) + "| sh ",
     "-node ", "-bun ", "-nodemon ", "node -a ", "/*" + " ".repeat(160) + "*/0", "<!(", "[core]\n\tfsmonitor = x\n", "gitdir: ", "gitdir: ../", "../", "logins.json ",
@@ -249,9 +250,9 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
         if (tb <= FLOOR) continue;
         fs ||= makeFile(path, small[j][1]);
         let ts = time(rule, fs);
-        for (let i = 0; i < 4 && tb < 3 * CEILING && (tb > CEILING || tb > RECHECK * ts); i++) { ts = Math.min(ts, time(rule, fs)); tb = Math.min(tb, time(rule, fb)); }
+        for (let i = 0; i < 4 && tb < 3 * CEILING && (tb > CEILING || (tb > RATIO_FLOOR && tb > RECHECK * ts)); i++) { ts = Math.min(ts, time(rule, fs)); tb = Math.min(tb, time(rule, fb)); }
         if (tb > worst.tb) worst = { tb, ts, what: `${rule.id} on ${path} x ${big[j][0]}` };
-        if (tb > CEILING || tb > GROWTH * ts) slow.push(`${rule.id} on ${path} x ${big[j][0]}: ${Math.round(tb)} ms at 1.5 MB, ${Math.round(ts)} ms at 375 KB`);
+        if (tb > CEILING || (tb > RATIO_FLOOR && tb > GROWTH * ts)) slow.push(`${rule.id} on ${path} x ${big[j][0]}: ${Math.round(tb)} ms at 1.5 MB, ${Math.round(ts)} ms at 375 KB`);
       }
     }
   }
@@ -1052,16 +1053,22 @@ test("0.1.14: in the second reading, a pm2 file looked up in every candidate fol
   assert.ok(r.gaps.some((g) => /would take more than/.test(g.reason)), JSON.stringify(r.gaps));
 });
 
-test("0.1.15: the line-by-line reading takes each opener with no partner on its own line as a plain character", () => {
+test("0.1.16: the line-by-line reading marks what the plain tokenizer itself leaves open at a line break", () => {
   const one = (s) => { const r = lineLocal(s); return r.length ? r[0][0] : s; };
   for (const [s, want] of [
-    ["x '`\ny'", "x \\'\\`\ny\\'"], // the round-14 review's W2: the ' and the ` are each alone on their line
-    ["a $( b", "a \\$\\( b"], ["a ${ b", "a \\$\\{ b"], ["a $(( b", "a \\$\\(\\( b"], ["a $[ b", "a \\$\\[ b"], ['a "x', 'a \\"x'], ["a ` b", "a \\` b"],
-    ["echo $(node a.dat) 'x", "echo $(node a.dat) \\'x"], // what closes on the line keeps its meaning
-    ['x "$("', 'x \\"\\$\\(\\"'], // $( inside "…" takes the second ", so neither closes
-    ["a $(b (c) d", "a \\$\\(b (c) d"], ["a $[b [c] d", "a \\$\\[b [c] d"], // ( and [ inside $( and $[ take their own ) and ]
-    ["$( ".repeat(12), "\\$\\( ".repeat(12)], // past 8 on one line: every opener left on it
-    ["echo 'a\\' \\$( \\`", "echo 'a\\' \\$( \\`"], // inside '…' nothing counts; \ keeps what follows from meaning anything
+    ["x '`\ny'", "x \\'\\`\ny'"], // the round-14 review's W2; the last line's ' crosses no line break
+    ["\"${x:-'\"'}\"\nA", "\"${x:-'\"\\'}\\\"\nA"], // Z1: inside "…" only \\ and " count, so the ' opens after the second "
+    ["\"$[ '\"' ]\"\nA", "\"$[ '\"\\' ]\\\"\nA"], // Z2
+    ["a `b ' c` 'd\ne", "a `b ' c` \\'d\ne"], // ` … ` runs to the next `, whatever quotes it holds
+    ["x\\\n#'\ny", "x\\\n#\\'\ny"], ["x \\\n#'\ny", "x \\\n#'\ny"], // after \\ and a line break: # in a word, or a comment
+    ["x\\\n#' \"\ny", "x\\\n#\\' \\\"\ny"], // and so when that line is read again
+    ["\"a\\\nb\" 'c\nd", "\\\"a\\\nb\\\" \\'c\nd"], // a quote open at \\ and a line break is open at the line break
+    ["x '\n".repeat(12), "x \\'\n".repeat(12)], // each line is read again from its own start
+    ["echo $(node a.dat) 'x\ny", "echo $(node a.dat) \\'x\ny"], // what closes on the line keeps its meaning
+    ["a $( b\nc ${ d $(( e $[ f\ng", "a $( b\nc ${ d $(( e $[ f\ng"], // these hold no quote in the tokenizer: nothing to mark
   ]) assert.equal(one(s), want, JSON.stringify(s));
   assert.deepEqual(lineLocal("echo `node a` \"$(b)\" '${c}' $((1+(2))) $[3] ${d} $(echo \")\")\nx 'y' \"z\""), []);
+  // the plain reading can't take a word over a line break once the marks are in (the reading after them only adds files)
+  const text = "\"${x:-'\"'}\" '\n` x\ny \"\nz";
+  for (const [words] of shellCommands(one(text), "plain")) for (const w of words) assert.ok(typeof w !== "string" || !w.includes("\n"), JSON.stringify(w));
 });

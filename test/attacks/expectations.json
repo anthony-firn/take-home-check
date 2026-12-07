@@ -1415,6 +1415,31 @@
   "rule": "whitespace-padding",
   "min": "high"
  },
+ "R15Z1": {
+  "what": "a quoted body's \"${x:-'\"'}\": the plain tokenizer closes the \" at the inner \", so the ' after it opens a quote; the line reading must mark what that tokenizer leaves open, and a quoted word over a line break is read as a script (review Z1)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R15Z2": {
+  "what": "R15Z1 with $[ '\"' ] (review Z2)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R15Z3": {
+  "what": "R15Z1 then a body line with no apostrophe, Here is how (review Z3)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R15Z4": {
+  "what": "usage text: \"${SEP:-'\"'}\" is the separator, then a usage line (review Z4)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R15Z7": {
+  "what": "R15Z1 outside a heredoc, with <<< for the second reading: the tokenizer's ' runs over the line break into node boot.dat (bash runs it; dash rejects the line)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
  "K-banner": {
   "what": "a comment banner",
   "max": "low",
@@ -1547,6 +1572,11 @@
  },
  "K-openers": {
   "what": "usage text with an unpaired ', `, $(, ${, $(( and $[ in a heredoc, then commands that only read data files",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-separator": {
+  "what": "usage text in a heredoc: \"${SEP:-'\"'}\" is the separator, over two lines, then commands that only read data files",
   "max": "none",
   "incomplete": false
  },

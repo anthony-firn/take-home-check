@@ -123,6 +123,18 @@ test("a body's $( ) and a long pm2 cwd cost what their size does", () => {
 
 // Whatever the shape, the reader's time per byte of input stays under one bound: 4 ms per KB, plus 50 ms (0.1.13 took 7 to
 // 23 ms per KB on the pm2, case and import shapes; 2 ms was too close for CI's slowest runner once 0.1.15 read more).
+test("the line-by-line reading reads each line a bounded number of times", () => { // 0.1.16: it runs the tokenizer again from a line's start
+  for (const [name, unit] of [["a quote open on every line", "x '\n"], ["\\ and a line break, then #'", "x\\\n#' "], ["\"${x:-'\"'}\" on every line", "\"${x:-'\"'}\"\n"]]) {
+    const ms = [];
+    for (const size of [64_000, 256_000, 1_400_000]) {
+      const text = JSON.stringify({ scripts: { a: "cd lib && : <<A\n" + unit.repeat(Math.floor(size / unit.length)) + "\nA\nnode boot.dat" } });
+      const [r, took] = timed(`${name} at ${size}`, [{ path: "package.json", text }], ["package.json", "lib/boot.dat"]);
+      ms.push(took);
+      assert.ok(r.has("lib/boot.dat"), `${name} at ${size}: the payload was not found`);
+    }
+    assert.ok(ms[2] < 3000 && ms[2] < 40 * Math.max(ms[0], 25), `${name}: ${ms.map(Math.round).join(", ")} ms at 64 KB, 256 KB and 1.4 MB`);
+  }
+});
 test("the reader's time per byte of input is bounded across every shape above", () => {
   const over = runs.filter(([, ms, bytes]) => ms > 50 + bytes / 256).map(([name, ms, bytes]) => `${name}: ${Math.round(ms)} ms for ${Math.round(bytes / 1024)} KB`);
   assert.deepEqual(over, []);
