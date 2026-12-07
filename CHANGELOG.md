@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.11 (2026-12-07)
+
+A tenth review found a **regression** in 0.1.10: a heredoc body that holds `$( … )` was read as commands on its own only two levels deep, sharing a cap of 2 with quoted words. With three heredocs nested in `$( … )` under unquoted delimiters, the innermost `$(node boot.dat)` was dropped without notice, though dash and bash run it (0.1.7 to 0.1.9: high; 0.1.10: none, exit 0). The same cap hid `cd ../tools && node boot.dat` after three `(( x = 1<<2 ))` lines (bash). The review also found that `echo ${x:-<<EOF}` made the reader see a heredoc the shells don't, so it skipped the lines after it.
+
+Changes, made for the whole class rather than the one form:
+
+- A script that holds `<<` is read twice: once with heredoc bodies as data, as the shells read them, and once with every body read as commands, as 0.1.9 read them, in case the shell doesn't take `<<` for a heredoc or runs the `$( … )` in a body. What either reading finds counts, so heredocs no longer nest reads, and a misread `<<` only adds files to follow.
+- A comment's text is read once more as cmd.exe runs it, where `#` starts nothing, so comments don't nest reads either.
+- **No cap on the reader passes silently.** Reaching one lists what wasn't read and makes the scan Incomplete (exit 3) with a line naming the cap:
+  - a command nested in quoted words more than 16 deep (`sh -c "sh -c …"`; it was 2, and silent);
+  - one pm2 file started from more than 8 folders (it was silent);
+  - a file more than 3 steps from `package.json`, such as a pm2 file's app or a chain of `require()` calls of names Node doesn't know (it was silent), in the command line and on the page;
+  - committed `node_modules` code more than 3 levels deep. The `node_modules` line also names its limits.
+- An install hook's `npm run` chain is followed to its end (a script already on the chain ends it). It stopped after two steps, so `postinstall: npm run a`, with `curl … | sh` three steps down, was rated medium instead of high.
+- **Trade-off:** a word after `node` in a heredoc body (`cat <<EOF`, `node x.dat`, `EOF`) is now followed, as on 0.1.7 to 0.1.9, because the reader can't always tell whether the shell takes `<<` for a heredoc. The K-heredoc control now holds heredocs as scripts use them (a `.env` and usage text written out, text piped into a script, a data file named with `cat`), all rated none.
+- README: the syntax list says a script with `<<` is read both ways; the limit on `<<` in `$[ ]` or `(( ))` is gone; and "What it doesn't do" lists the reader's caps and says reaching one makes the scan Incomplete.
+- **Regression gate:** 5 samples (H1 to H4, and H8: `sh -c` nested 3 deep, which the old cap of 2 dropped), 3 that must be Incomplete with exit 3 (H5 to H7, one per cap) and 2 controls (`<<'EOF'` with a line ending in `\`; `$((1<<2))`), now 248 samples and 30 controls. Reverting each part of the 0.1.11 change fails the gate (the two readings: H1 to H3, V6, V11; the caps and their reports: H5 to H8), except reading a comment's text as cmd.exe does rather than as sh does, which only the unit tests catch. The two 0.1.10 details whose misses the second reading now covers (a quoted delimiter, `$((1<<2))`) are held by the new controls.
+- Against 0.1.10: across the five repos in the README's false-positive table and the six `node_modules` folders on our machine, 2,138 `package.json` files make the reader follow exactly the same files, for the same reasons, and none reaches a cap (none of them holds `<<`); full scans of the five repos give the same findings and list the same files as not read. The malicious fixtures still give 69 findings, 43 of them high.
+
 ## 0.1.10 (2026-12-07)
 
 A ninth review found a **regression** in 0.1.9: its new rule that a line break ends a command also split a heredoc's body into commands. A `cd` or `pushd` line in the body then moved the reader to another folder, though the shell reads those lines as data, so the file the script really runs was read only by its first bytes, with exit 0 (0.1.7 and 0.1.8: high):
