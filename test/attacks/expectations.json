@@ -1291,7 +1291,7 @@
   "min": "high"
  },
  "D14": {
-  "what": "require() of a 240-character name (0.1.11 matched up to 200)",
+  "what": "require() of a 210-character path (0.1.11 matched up to 200; the name is short, as Windows checkouts need)",
   "rule": "whitespace-padding",
   "min": "high"
  },
