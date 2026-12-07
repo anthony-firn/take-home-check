@@ -989,6 +989,9 @@ test("0.1.13: the first reading parses (( )) after if/while/!, ${ } and $[ ] apa
   for (const c of ["$(# )\nnode boot.dat >&2)", "$(echo a # )\nnode boot.dat)", "$(case x in x) node boot.dat >&2;; esac)", "$(case x in (x) :;; esac; node boot.dat)"])
     assert.ok(sub("cat >/dev/null <<A\n" + c + "\nA"), c); // a ) in a comment or a case pattern doesn't end the $( )
   assert.ok(!sub("cat >/dev/null <<A\n$(echo a#)\nnode boot.dat\nA")); // a # inside a word starts no comment
+  assert.ok(sub("cd lib && : <<A\nHere's how\n$(node boot.dat >&2)\nA")); // 0.1.12: ' is a plain character in a body (the second reading also catches it now)
+  for (const c of ["cd lib && cat <<EOF\r\nEOF\ncd ../tools\nEOF\r\nnode boot.dat", "cd lib && cat >/dev/null <<-EOF\n\tcd ../tools\n\tEOF\nnode boot.dat",
+    "cd lib && cat <<EOF\nx\\\nEOF\ncd ../tools\nEOF\nnode boot.dat"]) assert.ok(runs(c) && !cmds(c).includes("cd ../tools"), JSON.stringify(c)); // 0.1.10: where a body ends (EOF\r, <<-, \)
   // the four 0.1.12 controls the second reading now over-reads (it looks in every folder the scripts name): the first reads them right
   assert.ok(cmds("cd lib && cat <<'EOF'\nx\\\nEOF\ncd ../tools\nEOF\nnode data.txt").includes("cd ../tools"));
   assert.ok(cmds("cd lib && echo $((1<<2))\ncd ../tools\n2\nnode data.txt").includes("cd ../tools"));
@@ -1006,6 +1009,8 @@ test("0.1.13: the second reading looks words up in every folder the scripts name
     assert.equal(run(H + named + "; node boot.dat").get("tools/boot.dat"), "package.json", named); // data or not, a named folder is looked in
   assert.equal(run(H + "cd nowhere && cd ../../.. && node boot.dat").has("tools/boot.dat"), false); // only folders named or reached
   assert.equal(run("cd 2>/dev/null lib && cd .. && cat >/dev/null <<A\nnode boot.dat\nA").get("lib/boot.dat"), "package.json"); // reached, not named
+  const pm = runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: "cd lib && cat >/dev/null <<A\ncd ../tools\npm2 start pm.json\nA" } }) }, { path: "lib/pm.json", text: '{"apps":[{"script":"boot.dat"}]}' }], [...tree, "lib/pm.json"]);
+  assert.equal(pm.get("lib/boot.dat"), "package.json"); // the pm2 file too, so its apps are followed
   const wide = ["package.json", "boot.dat"]; let w = H; for (let k = 0; k < 40; k++) { wide.push(`d${k}/f.txt`); w += `cd d${k} && cd ..\n`; }
   assert.deepEqual(run(w + "node boot.dat; cat" + " x".repeat(20_000), wide).gaps.map((g) => g.reason), [`reading the scripts would take more than ${LIMITS.scriptWork} times their length plus ${LIMITS.scriptWorkBase / 1024} KB (commands nested in commands): the rest was not read`]); // each lookup in 41 folders is charged
   const many = (n) => { const t = ["package.json", "boot.dat"]; let c = H; for (let k = 0; k < n; k++) { t.push(`d${k}/f.txt`); c += `cd d${k} && cat f.txt && cd ..\n`; } return run(c + "node boot.dat", t); };
