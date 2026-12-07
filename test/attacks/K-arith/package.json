@@ -1,1 +1,0 @@
-{"name": "app", "private": true, "scripts": {"a": "cd lib && echo $((1<<2))\ncd ../tools\n2\nnode data.txt"}}

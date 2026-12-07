@@ -1,2 +1,0 @@
-Usage: app <command>
-Runs the app (see the README)

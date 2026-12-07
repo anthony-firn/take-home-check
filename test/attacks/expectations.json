@@ -1310,6 +1310,56 @@
   "min": "none",
   "incomplete": true
  },
+ "G1": {
+  "what": "if (( x = 1<<2 )), after a data cd (bash) (review B1)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "G2": {
+  "what": "while (( 0<<1 )), after a data cd (bash) (review B2)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "G2b": {
+  "what": "! (( 1<<2 )), after a data cd (bash) (review B2b)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "G3": {
+  "what": "echo ${x:-]<<EOF}: a ] doesn't close ${, after a data cd (review B3)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "G3b": {
+  "what": "echo ${x:-$(echo })<<EOF}: a } in $( ) doesn't close ${, after a data cd (review B3b)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "G4": {
+  "what": "$(# ) in a body: the ) is in a comment, after a data cd (review B4)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "G4b": {
+  "what": "$(# ) in a body, without a data cd (review B4b)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "G5": {
+  "what": "$(case x in x) node boot.dat;; esac) in a body, after a data cd (review B5)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "G19": {
+  "what": "echo \"$(node<boot.dat)\": $( ) in double quotes, no space (review B19, a limit in 0.1.12)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "G6": {
+  "what": "a script with << that names 65 folders (the cap is 64): the second reading looks in 64, so the scan is Incomplete",
+  "min": "none",
+  "incomplete": true
+ },
  "K-banner": {
   "what": "a comment banner",
   "max": "low",
@@ -1435,23 +1485,8 @@
   "max": "none",
   "incomplete": false
  },
- "K-quoted": {
-  "what": "under a quoted delimiter a line ending in \\ joins nothing, so the cd after the first EOF runs",
-  "max": "none",
-  "incomplete": false
- },
- "K-arith": {
-  "what": "$((1<<2)) is arithmetic, so the cd after it runs",
-  "max": "none",
-  "incomplete": false
- },
- "K-qbody": {
-  "what": "a body under a quoted delimiter is data, $( ) and all",
-  "max": "none",
-  "incomplete": false
- },
- "K-esc": {
-  "what": "\\$( in an unquoted body is a plain $",
+ "K-folders": {
+  "what": "a script with a heredoc that names 12 folders but only reads data files there",
   "max": "none",
   "incomplete": false
  },
