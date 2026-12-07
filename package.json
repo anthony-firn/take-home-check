@@ -1,6 +1,6 @@
 {
   "name": "take-home-check",
-  "version": "0.1.17",
+  "version": "0.2.0",
   "description": "Scan a recruiter's take-home repo for fake-interview malware tricks before you run it. Reads files as text; runs nothing.",
   "keywords": [
     "security",

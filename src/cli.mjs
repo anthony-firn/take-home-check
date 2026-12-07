@@ -14,9 +14,9 @@ Usage
 
 Options
   --json               machine-readable result on stdout
-  --fail-on <level>    exit 1 when a finding is at least this severe: high, medium, low (default) or never
-  --brief              findings only, without the explanation and links for each rule
-  --exclude <path>     skip a folder or file (repeatable); excluded paths are listed as not read
+  --fail-on <level>    exit 1 when a finding is at least this severe: high (default), medium, low or never
+  --explain            add each rule's explanation and links, and where to report a fake recruiter
+  --exclude <path>     skip a folder or file (repeatable); listed as skipped on purpose, left out of the totals
   --allow-incomplete   exit 0 rather than 3 when some files could not be read
   --color / --no-color force colour on or off (default: on for a terminal, off when NO_COLOR is set)
   --max-download-mb N  largest GitHub download or archive file (default ${Math.round(LIMITS.maxDownloadBytes / 1e6)})
@@ -27,17 +27,19 @@ Options
 A github.com link is downloaded as one archive into memory (GITHUB_TOKEN or GH_TOKEN is used if set, only with
 api.github.com); nothing is written to disk. That is the only network access.
 
-Exit codes: 0 nothing at or above --fail-on, 1 found something, 2 usage or scan error,
-3 nothing found but the scan was incomplete (a file too large, encrypted or over a limit; the report lists them).
+Exit codes: 0 nothing at or above --fail-on, 1 a finding at or above --fail-on (by default a high one),
+2 usage or scan error, 3 nothing at or above --fail-on but the scan was incomplete (the report lists what was
+not fully read).
 `;
 
 export function parseArgs(argv) {
-  const o = { exclude: [], failOn: "low", json: false, brief: false, color: undefined, target: undefined, allowIncomplete: false };
+  const o = { exclude: [], failOn: "high", json: false, explain: false, color: undefined, target: undefined, allowIncomplete: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { const v = argv[++i]; if (v === undefined) throw new UsageError(`${a} needs a value`); return v; };
     if (a === "--json") o.json = true;
-    else if (a === "--brief") o.brief = true;
+    else if (a === "--explain") o.explain = true;
+    else if (a === "--brief") o.explain = false; // the default since 0.2.0; still accepted
     else if (a === "--color") o.color = true;
     else if (a === "--no-color") o.color = false;
     else if (a === "--fail-on") { o.failOn = val(); if (!["high", "medium", "low", "never"].includes(o.failOn)) throw new UsageError("--fail-on takes high, medium, low or never"); }
@@ -71,6 +73,6 @@ export async function main(argv, { stdout = process.stdout, stderr = process.std
     stderr.write(`take-home-check: ${clean(known ? e.message : `scan failed: ${e && e.message ? e.message : e}`)}\n`);
     return 2;
   }
-  stdout.write(o.json ? formatJson(result) : formatText(result, { color, brief: o.brief }));
+  stdout.write(o.json ? formatJson(result) : formatText(result, { color, explain: o.explain }));
   return exitCode(result, o);
 }

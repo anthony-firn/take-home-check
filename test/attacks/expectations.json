@@ -390,6 +390,31 @@
   "rule": "whitespace-padding",
   "min": "high"
  },
+ "SQ1": {
+  "what": "padding inside a template, then ${ } that runs code",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "SQ2": {
+  "what": "padding after code, then plain words that run",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "SQ3": {
+  "what": "a backtick in a regex: one reading of the line is in a template, the real one is not",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "SQ4": {
+  "what": "a template closed before the gap, then code",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "SQ5": {
+  "what": "aligned text in a template in a .jsx file (JSX files get no lower rating)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
  "E1": {
   "what": "a misread, then \"/*\"*/* (medium)",
   "rule": "whitespace-padding",
@@ -1598,6 +1623,11 @@
  "K-comment": {
   "what": "a # comment holding cd and node: the folder does not change",
   "max": "none",
+  "incomplete": false
+ },
+ "K-sql": {
+  "what": "column-aligned SQL in a template string, 60+ spaces between columns (first-visitor review #9): low at most",
+  "max": "low",
   "incomplete": false
  },
  "K-regex-comment": {

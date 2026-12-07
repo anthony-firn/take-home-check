@@ -2,7 +2,7 @@
 // 0.1.4) and the harmless controls (K), one folder each under test/attacks. For each sample, expectations.json names the
 // rule that must catch it and the lowest severity that rule may give (another rule reaching it doesn't count); for each
 // control, the highest severity any rule may give. "incomplete" says whether the scan must report files it couldn't
-// read (exit 3). Samples marked "(documented)" are known misses listed in the README; their minimum is what they get
+// read (exit 3). Samples marked "(documented)" are known misses listed in docs/LIMITS.md; their minimum is what they get
 // today. A change that rates a sample lower, or a control higher, fails here. The payloads print 1 or echo hi, and
 // nothing here runs them: they are only read as data by the scanner.
 import assert from "node:assert/strict";

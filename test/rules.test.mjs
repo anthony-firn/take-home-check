@@ -90,7 +90,7 @@ test("clean fixture finds nothing and the verdict never promises safety", async 
   assert.deepEqual(await scanDir(fx("clean")), []);
   const v = verdict([]);
   assert.match(v.headline, /not a guarantee/); assert.match(v.body, /disposable VM or container/);
-  assert.match(verdict([], coverageOf({ read: 5, total: 5 })).headline, /^Nothing from this list found in the 5 files read\./);
+  assert.match(verdict([], coverageOf({ read: 5, total: 5 })).headline, /^None of the \d+ rules matched in the 5 files read\./);
 });
 
 test("rules not covered by the folder fixtures", () => {
@@ -156,8 +156,8 @@ test("coverage: clean is only claimed when the files the rules care about were a
     put(big, "src/data.js", "// " + "x".repeat(LIMITS.maxTextBytes + 10) + "\n"); put(big, "a.js", "1\n");
     const r = await readFolder(big); const v = verdict(scanFiles(r.files), r.coverage);
     assert.equal(r.skipped.length, 1); assert.equal(v.level, "partial");
-    assert.match(v.headline, /^Incomplete: nothing found in the 1 file read/);
-    assert.doesNotMatch(v.headline, /^Nothing from this list found/);
+    assert.match(v.headline, /^Incomplete\. None of the \d+ rules matched in the 1 file read/);
+    assert.equal(v.incomplete, "Incomplete: 1 file or script was not fully read (listed below). Read them yourself before running anything.");
     const out = run([big]); assert.match(out.stdout, /Not read: src\/data\.js \(too large to read/); assert.match(out.stdout, /^Incomplete: read 1 of 2 files/m);
     assert.equal(out.status, 3, "an incomplete scan is not a pass"); assert.equal(run([big, "--allow-incomplete"]).status, 0);
     // A setup file is never skipped for size: padding it is a finding, and its start is still checked.
@@ -173,7 +173,7 @@ test("coverage: clean is only claimed when the files the rules care about were a
   const plan = pickFiles(tree);
   assert.equal(plan.fetch.length, LIMITS.githubMaxFiles); assert.equal(plan.skipped.length, 20); assert.equal(plan.total, 61);
   const v = verdict([], coverageOf({ read: 40, total: 61, skipped: plan.skipped, mode: "github" }));
-  assert.match(v.headline, /^Incomplete: nothing found in the 40 files read; 21 files were not read/); assert.match(v.body, /clone the repo and use the folder option/);
+  assert.match(v.headline, /^Sample only: read 40 of 61 files; Incomplete\. None of the \d+ rules matched in the 40 files read/); assert.match(v.body, /clone the repo and use the folder option/);
   assert.equal(verdict([], coverageOf({ read: 0, total: 9, mode: "github" })).level, "partial");
   assert.match(verdict([{ severity: "high" }], coverageOf({ read: 3, total: 9, skipped: [{ path: "a", reason: "r" }] })).headline, /Incomplete/);
   assert.doesNotMatch(verdict([], coverageOf({ read: 3, total: 3, mode: "archive" })).body, /From GitHub only/);
@@ -319,7 +319,7 @@ test("install-script chains, indirect eval, symlinks", async () => {
     const r = run([root]); assert.equal(r.status, 1);
     // The target is printed as stored: Windows stores this one as tools\editor.
     assert.match(r.stdout, /high \.vscode  \.vscode -> tools[\/\\]editor  \[symbolic link, not followed or read\]/);
-    assert.match(r.stdout, /Not read: \.vscode \(symbolic link, not followed\)/);
+    assert.match(r.stdout, /Skipped on purpose: \.vscode \(symbolic link, not followed\)/);
   });
 });
 
@@ -410,7 +410,7 @@ test("the shared reader: excludes, links, unsafe and unreadable entries, disguis
     { path: "secret.zip", type: "unreadable", size: 9, reason: "encrypted, not read" },
     { path: "public/fonts/a.woff2", ...text("// not a font\neval(atob(p))\n") },
   ], { exclude: ["test/fixtures/"] });
-  assert.equal(got.total, 7, "excluded files count as files not read; git's object store is listed apart"); assert.equal(got.read, 3);
+  assert.equal(got.total, 6, "excluded files are left out of the total; git's object store is listed apart"); assert.equal(got.read, 3);
   assert.deepEqual(got.skipped.map((s) => s.path).sort(), ["../x", ".git", "link", "secret.zip", "test/fixtures"].sort());
   assert.match(got.skipped.find((s) => s.path === ".git").reason, /git's own data \(1 file\), not read; its config and hooks were read/);
   assert.deepEqual(got.skipped.filter((s) => !s.deliberate).map((s) => s.path), ["secret.zip"], "only the encrypted entry is a gap");
@@ -632,7 +632,7 @@ test("hiding shapes from the 0.1.1 review: everything 0.1.0 rated high is high a
   ]) assert.match(sev(path, text, id), /^high( high)*$/, name);
   for (const t of ["const urlRe = /x/;\nurlRe.exec(s); atob(x);", "const re = new RegExp(p);\nre.exec(s); atob(x);", "const re = RegExp(p), b = re == x;\nre.exec(s); atob(x);"])
     assert.equal(sev("src/a.js", t, "base64-decode"), "medium", t);
-  // Known misses (README, "What it doesn't do"): a comment between the name and .exec, a destructured exec, a computed eval.
+  // Known misses (docs/LIMITS.md): a comment between the name and .exec, a destructured exec, a computed eval.
   for (const t of ['const cp = require("child" + "_process");\ncp/* run */.exec(Buffer.from("ZWNobyBoaQ==", "base64").toString());',
     `const { exec: run } = module.require(${cp});\nrun(${hi});`, `globalThis["ev"+"al"](${log});`]) assert.match(sev("server/index.js", t, "base64-decode"), /^medium/, t);
 });
@@ -689,7 +689,7 @@ test("hiding shapes from the 0.1.2 review: high again, and code Node runs is rea
   assert.equal(pad(S, 'f("/**/n/**/*"); g("' + C + '*/"); h();'), "medium");
   // N6: a template substitution is code (0.1.4).
   assert.equal(pad(S, "const t = `${''/*" + C + "*/}`;" + F), "high");
-  // Known misses (README, "What it doesn't do"): a regex after return, typeof, ) or at a line start, padding broken up by
+  // Known misses (docs/LIMITS.md): a regex after return, typeof, ) or at a line start, padding broken up by
   // other characters, and .exec( through a loop variable or a parameter.
   const cp = 'atob("Y2hpbGRfcHJvY2Vzcw==")', hi = 'atob("ZWNobyBoaQ==")';
   for (const t of ["function f() { return /'/ }; const x = ''/*" + C + "*/;" + F, "const t = typeof /'/, e = ''/*" + C + "*/;" + F,

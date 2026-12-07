@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 (2026-12-07)
+
+Polish before the repository goes public, from a first-visitor review. Two defaults change, so this is a minor version. This release has not had a review round of its own yet.
+
+- **`--fail-on` is `high` by default**, as in the Action: exit 1 now means a high finding. Use `--fail-on medium` or `--fail-on low` for the old behaviour.
+- **Brief output by default.** `--explain` adds each rule's reasons and links, and where to report a fake recruiter. `--brief` is still accepted and changes nothing. The demo in the README is the real default output.
+- **Aligned text inside a template string is low, not high.** Column-aligned SQL such as `` generateUUIDv4()   ...   AS trace_id, `` in a template literal was rated high `whitespace-padding`: any run of 60 or more spaces mid-line counted as code pushed off-screen. It is now rated low when both readings of the line are inside a template string at the gap and what follows can't leave it or run anything (no quotes, backticks, `${`, brackets, slashes or `;`, and none of `new`, `await`, `import`, `require`, `eval`...). Padding followed by code stays high, and so does padding in `.jsx` and `.tsx` files. New gate samples SQ1 to SQ5 (`${ }` after the gap, code after it, a backtick inside a regex, a template closed before the gap, a `.jsx` file) and a control, K-sql.
+- **An Incomplete scan says the same thing everywhere.** It ends with "Incomplete: N files or scripts were not fully read (listed below). Read them yourself before running anything.", then the list. Files you `--exclude` are left out of the totals, and they, links and git's object store are listed under "Skipped on purpose". The verdict line no longer gives its own count of files not read, which could disagree with the list.
+- **The web page says when a GitHub link was only sampled.** It reads at most 75 files of a repo; the result now starts "Sample only: read N of M files; Incomplete", at the same level as an Incomplete scan on the command line, and the other files are listed as not fetched.
+- **Plainer words.** "None of the 29 rules matched (`--list-rules`)" instead of "Nothing from this list found". The page is titled "Take-home check: what to read before you run a recruiter's repo" and no longer asks whether a repo is "safe".
+- **A shorter README** (about 1,800 words, from 7,100): the known bypasses, each with its gate sample, are in [docs/LIMITS.md](docs/LIMITS.md); the false-positive measurements in [docs/FALSE-POSITIVES.md](docs/FALSE-POSITIVES.md); a real-world example and source for each rule in [docs/RULES.md](docs/RULES.md); the per-version false-positive notes in this changelog, under their versions. The README says how the tool was built and reviewed.
+
 ## 0.1.17 (2026-12-07)
 
 A sixteenth review passed 0.1.16 and made two suggestions, both taken. No change to what is detected.
@@ -8,6 +20,8 @@ A sixteenth review passed 0.1.16 and made two suggestions, both taken. No change
 - **The cap on marks per line is no longer silent.** When the line-by-line reading would take more than 9 quotes or `` ` … `` on one line as plain characters (`LIMITS.maxLineMarks`; a real line needs at most 3), it is dropped as before, and the scan now lists that as a gap: Incomplete, exit 3. A unit test lowers the cap to reach it. The README's list of caps names it.
 - **Reverting each part:** removing the line-by-line reading now fails the gate (R16N1, R16N3); in 0.1.16 it failed no test. Removing the cap check (for quotes or for `` ` … ``), the gap it records, or the reading's passing that gap on each fails the new unit test.
 - Against 0.1.16: across the five repos in the README's false-positive table and the six `node_modules` folders on our machine, 2,138 `package.json` files make the reader follow exactly the same files, and F1 to F16 give the same findings and make it follow the same files.
+
+On the five repos of the README's false-positive table (moved here from the README in 0.2.0): 0.1.8 to 0.1.17 change nothing on them either: the same 2,138 `package.json` files make the reader follow exactly the same files as 0.1.7.
 
 ## 0.1.16 (2026-12-07)
 
@@ -209,6 +223,8 @@ Changes:
 - **Regression gate:** 11 samples (W1, W2, W2b, W3, W4, W6, W7, W10, W12, W16, W17) and 1 control (files redirected into or out of a `node` that has a file of its own, piped into one, or named by `pm2 logs`, and a Python file that `pm2 start` runs), now 195 samples and 22 controls. Reverting each fix from 0.1.4 to 0.1.7 one at a time, 57 reverts in all, fails the gate 50 times, including 11 of the 12 reverts of what 0.1.7 adds; the other 7 each fail a unit test (the 0.1.5 script-path forms, the 0.1.4 forms for a path starting with `.` and for `./bin/www`, skipping `NODE_ENV=x` before a command, and pm2 running `.py` files with Python).
 - Against 0.1.6 on the five repos in the README's false-positive table: no finding and no read count changes. Across those repos and the six `node_modules` folders on our machine, 2,138 `package.json` files make the reader follow exactly the same files, for the same reasons, as in 0.1.6. The rules' checks themselves are unchanged. The malicious fixtures still give 69 findings, 43 of them high.
 
+On the five repos of the README's false-positive table (moved here from the README in 0.2.0): 0.1.7 changes nothing on these five repos either: across them and the six `node_modules` folders, 2,138 `package.json` files make the reader follow exactly the same files as 0.1.6.
+
 ## 0.1.6 (2026-12-06)
 
 A fifth adversarial review found code rated low because a `//` after a gap was taken for a comment when it wasn't one, files a `package.json` script runs left unread with a clean exit, and a char-code claim wider than what is found. These claims in the 0.1.5 notes and README were false:
@@ -227,6 +243,8 @@ Changes:
 - **Regression gate:** 29 samples from the fifth review (Z1–Z3, Q1–Q11, R1–R4, CH1–CH9 for the review's C1–C9, J7, J8) and 3 controls (an aligned comment after a closed regular expression; images, a binary, a Dockerfile, a folder and a usage text that other commands in scripts name; a shell script that `sh` runs, with an aligned `#` comment) are added, now 184 samples and 21 controls. Reverting each fix from 0.1.4 to 0.1.6 one at a time, 45 reverts in all, fails the gate 39 times, including all 13 reverts of what 0.1.6 adds to find things. Four more fail a unit test: the 0.1.5 script-path forms (`--flag=value`, quotes, `+`), which the word split now also finds, and skipping `NODE_ENV=x` before a command. The last two, the 0.1.4 forms for a script path starting with `.` and for `./bin/www`, now change nothing when reverted: the word split finds those files by itself.
 - README: "What it doesn't do" lists the `require()` paths built by concatenation (R1, R3, R4), the char-code and other encodings that aren't found (CH1, CH2, CH4, CH5, byte arrays, hex escapes) and fragments followed by an apostrophe (J8); P11 and P12 are no longer listed.
 - Against 0.1.5 on the five repos in the README's false-positive table: no finding and no read count changes (vscode's aligned comments are all in `.ts` files). On 48,671 third-party files from six `node_modules` folders on our machine: no change. Across those repos and the 2,136 `package.json` files in the `node_modules` folders, splitting scripts into words finds 21 more named files, all of them already read under their own names. The malicious fixtures still give 69 findings, 43 of them high.
+
+On the five repos of the README's false-positive table (moved here from the README in 0.2.0): 0.1.6 changes nothing on these five repos either, nor on those 48,671 files. The vscode lows in the table are aligned comments in `.ts` files, where the `//` is a comment however the line is read; none is in a `.tsx` file. Splitting `package.json` scripts into words finds 21 more files that scripts name across the five repos and the 2,136 `package.json` files in the six `node_modules` folders (`cd test/smoke && node test/index.js` in vscode, `tsx scripts/bootstrap.ts` in a next.js example, `sh run.sh`). Each was already read under its own name (`.js`, `.ts`, `.sh`), so the read counts and findings on the five repos are the same as 0.1.5; the one such file in `node_modules` is protobufjs's `index.d.ts`.
 
 ## 0.1.5 (2026-12-06)
 
@@ -247,6 +265,8 @@ Changes:
 - **Regression gate:** each sample now names the rule that must catch it, and its minimum is that rule's severity; controls keep a maximum over all rules, and samples that must make the scan Incomplete (exit 3) say so. Minimums that sat below what 0.1.4 already gave are raised (C5, N11, N11b). 39 samples from the fourth review (J1–J5, L1–L16, P1–P12, P15, P16, X1–X4) and 8 controls (tags in strings, comparisons, `--env-file=.env.local`, `path.join` outside `require()`, methods named `Function`, a grammar's regular expression string, short char-code strings, and babel's `<>` in a regular expression) are added, now 155 samples and 18 controls (0.1.5 first said 17). Reverting each fix from 0.1.4 and 0.1.5 one at a time, 31 reverts in all and bringing back the dropped 0.1.3 exception among them, fails the gate 30 times; the 31st, no longer following `./bin/www`, changes nothing in a folder scan (a file with a `#!… node` line is read anyway) and fails a unit test instead.
 - README: "What it doesn't do" lists the spellings of `Function` and `eval` that `eval-dynamic` doesn't find, and the ways of loading a file that aren't followed (`cd tools && node x`, `npm --prefix .github start`, a shell script without a `.sh` name, paths built from variables).
 - Against 0.1.4 on the five repos in the README's false-positive table: no finding changes. On 48,671 third-party files from six `node_modules` folders on our machine, the only change is 4 fewer `eval-dynamic` mediums, in shiki grammar files. The malicious fixtures still give 69 findings, 43 of them high.
+
+On the five repos of the README's false-positive table (moved here from the README in 0.2.0): 0.1.5 changes nothing on these five repos. On 48,671 third-party JavaScript and TypeScript files from six `node_modules` folders on our machine, its only change is 4 fewer mediums: shiki grammar files where `Function(Abstract)?` inside a regular expression string looked like a call. Other corpora can differ: a reviewer's 22,150 files had 11 new mediums in 0.1.4, where ours had 5.
 
 ## 0.1.4 (2026-12-05)
 
@@ -276,6 +296,8 @@ Changes:
 - **Regression gate:** every attack sample from the three reviews, 116 of them, and 10 harmless controls are committed under `test/attacks`, with the lowest top severity each may get (or the highest, for controls). The test fails if any is rated lower, or a control higher. Reverting the first fix above makes it fail on three samples.
 - README: "What it doesn't do" opens with "No finding does not mean safe", and lists the ways of loading a file that are still not followed.
 - Against 0.1.3 on the five repos in the README's false-positive table: express is unchanged, and react, vite, vscode and next.js gain 19 mediums between them, each listed under the table (13 real calls that run text as code, a type declaration, a `.github` script that `npm run perf:css` runs, and one compiled glob string). No highs or lows change. On 35,581 third-party files from `node_modules` folders, 5 mediums are new (protobufjs code generation running `Function(source)()`) and nothing else changes. The malicious fixtures still give 69 findings, 43 of them high.
+
+On the five repos of the README's false-positive table (moved here from the README in 0.2.0): 0.1.4 adds 19 mediums and no highs or lows. 13 are code that really turns text into code, which `eval-dynamic` now also finds without `new` or `vm.`: react's form test runs `Function(action.slice(11))()`, vite's SSR runtime tests call `runInThisContext` 3 times, vscode calls `runInNewContext`, `compileFunction` and `runInThisContext` 4 times, and next.js 5 times (in its compiled `crypto-browserify`, its manifest loader and three tests). One is react's type declaration of `runInNewContext`, split over several lines. vscode's 4 `child-process` mediums are in `.github/skills/…/workbench-css-performance.mts`, which `npm run perf:css` runs on your machine, so it is now read as a script; it starts `git`. next.js's one `whitespace-padding` medium is a glob string in a compiled file, which 0.1.3 passed over and 0.1.4 rates like any other long "comment" that starts inside a string.
 
 ## 0.1.3 (2026-12-05)
 

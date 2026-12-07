@@ -75,7 +75,7 @@ test("this repository passes its own Action, with its tests and pattern lists ex
   await withTmp(async (t) => {
     const r = await runAction({ path: ".", exclude: "test\nsrc/rules.mjs\nscripts/readme-rules.mjs\n" }, ROOT, t);
     assert.equal(r.code, 0, r.log.slice(0, 3000));
-    assert.match(r.log, /Not read: test \(excluded/);
+    assert.match(r.log, /Skipped on purpose: test \(excluded/);
     const fixtures = await runAction({ path: "test/fixtures/malicious" }, ROOT, t);
     assert.equal(fixtures.code, 1);
   });

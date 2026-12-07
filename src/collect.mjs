@@ -14,7 +14,7 @@ const gitRoot = (p) => { const parts = p.split("/"); return parts.slice(0, parts
  *   { path, type: "unsafe", raw }                                        an archive entry whose name is unsafe
  *   { path, type: "unreadable", size?, reason }                          listed but cannot be read (encrypted, device, ...)
  * opts: { mode: "folder" | "archive", committed: true when node_modules came with the repo (archive), maxFiles, exclude: [prefix] }
- * Every entry is counted (up to LIMITS.maxListed), so the total is the real one. Setup files (package.json, .vscode,
+ * Every entry is counted (up to LIMITS.maxListed), so the total is the real one; --exclude'd files are left out of it. Setup files (package.json, .vscode,
  * git config and hooks, ...) are read first and do not count against maxFiles. Inside a .git folder only config files and
  * hooks are read, and links are reported; the object store is listed as not read. A git folder committed under another name (gitFolders) has its
  * config and hooks read first as well.
@@ -25,15 +25,16 @@ const gitRoot = (p) => { const parts = p.split("/"); return parts.slice(0, parts
 export async function collect(entries, { mode = "folder", committed = mode !== "folder", maxFiles = LIMITS.maxFolderFiles, exclude = [] } = {}) {
   const files = [], skipped = [], truncated = [], vendor = new Map(), excluded = new Map(), gitData = new Map(), project = [];
   const prefixes = exclude.map((x) => String(x).replace(/^\.\//, "").replace(/\/+$/, "")).filter(Boolean);
-  let total = 0, read = 0, vendorUnlisted = 0, listCut = false;
+  let total = 0, listed = 0, read = 0, vendorUnlisted = 0, listCut = false; // total: every file listed but the excluded
   // Pass 1: list every entry. Nothing is read yet.
   for await (const e of entries) {
     const p = e.path;
     if (isGitDir(p) && !isGitControl(p) && e.type !== "symlink" && e.type !== "hardlink") { const r = gitRoot(p); gitData.set(r, (gitData.get(r) || 0) + 1); continue; } // git's object store
-    if (total >= LIMITS.maxListed) { listCut = true; break; }
-    total++;
+    if (listed >= LIMITS.maxListed) { listCut = true; break; }
+    listed++;
     const ex = prefixes.find((x) => under(p, x));
     if (ex !== undefined) { excluded.set(ex, (excluded.get(ex) || 0) + 1); continue; }
+    total++;
     if (e.type === "file" && isVendor(p)) { // apart: node_modules never crowds out project files
       if (vendor.size < LIMITS.maxVendorListed) vendor.set(p, e); else vendorUnlisted++;
       continue;
@@ -54,9 +55,9 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
     counted++;
     if (e.type === "symlink" || e.type === "hardlink") {
       files.push({ path: p, symlink: e.target || "", ...(e.type === "hardlink" ? { hardlink: true } : {}), ...(gitmeta ? { gitmeta } : {}) });
-      skipped.push({ path: p, reason: `${e.type === "hardlink" ? "hard" : "symbolic"} link, not followed`, deliberate: true }); continue;
+      skipped.push({ path: p, reason: `${e.type === "hardlink" ? "hard" : "symbolic"} link, not followed`, deliberate: true, inTotal: true }); continue;
     }
-    if (e.type === "unsafe") { files.push({ path: p, unsafe: e.raw }); skipped.push({ path: p, reason: "unsafe name in archive, not read", deliberate: true }); continue; }
+    if (e.type === "unsafe") { files.push({ path: p, unsafe: e.raw }); skipped.push({ path: p, reason: "unsafe name in archive, not read", deliberate: true, inTotal: true }); continue; }
     if (e.type === "unreadable") { files.push({ path: p, size: e.size }); skipped.push({ path: p, reason: e.reason }); continue; }
     let head;
     try { head = Array.from(await e.head(LIMITS.headBytes)); } catch { skipped.push({ path: p, reason: "could not be read" }); continue; }
@@ -134,13 +135,13 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
   for (const { dir, count } of nodeModulesDirs(vendorPaths)) {
     const n = [...have].filter((p) => p.startsWith(dir + "/")).length;
     files.push({ path: dir, vendorDir: { count, read: n, committed, scripted: scripted.has(dir) } });
-    if (count - n > 0) skipped.push({ path: dir, reason: `node_modules: ${count - n} of ${count} files not read (only code the project loads is read: up to ${LIMITS.maxVendorFiles} files a level, 6 a package, 3 levels deep)` });
+    if (count - n > 0) skipped.push({ path: dir, count: count - n, reason: `node_modules: ${count - n} of ${count} files not read (only code the project loads is read: up to ${LIMITS.maxVendorFiles} files a level, 6 a package, 3 levels deep)` });
   }
   for (const [x, n] of excluded) skipped.push({ path: x, reason: `excluded (${plural(n, "file")})`, deliberate: true });
   for (const [r, n] of gitData) skipped.push({ path: r, reason: `git's own data (${plural(n, "file")}), not read; its config and hooks were read`, deliberate: true });
-  if (vendorUnlisted) skipped.push({ path: "(node_modules)", reason: `more than ${LIMITS.maxVendorListed} files; ${vendorUnlisted} more were counted but not listed or read` });
-  if (overCap) skipped.push({ path: "(more files)", reason: `more than ${maxFiles} project files: ${plural(overCap, "file")} not read (setup files were read first)` });
-  if (overBudget) skipped.push({ path: "(more files)", reason: `${plural(overBudget, "file")} not read: the ${Math.round(LIMITS.maxTotalTextBytes / 1e6)} MB reading budget was used up` });
+  if (vendorUnlisted) skipped.push({ path: "(node_modules)", count: vendorUnlisted, reason: `more than ${LIMITS.maxVendorListed} files; ${vendorUnlisted} more were counted but not listed or read` });
+  if (overCap) skipped.push({ path: "(more files)", count: overCap, reason: `more than ${maxFiles} project files: ${plural(overCap, "file")} not read (setup files were read first)` });
+  if (overBudget) skipped.push({ path: "(more files)", count: overBudget, reason: `${plural(overBudget, "file")} not read: the ${Math.round(LIMITS.maxTotalTextBytes / 1e6)} MB reading budget was used up` });
   if (listCut) skipped.push({ path: "(rest of the files)", reason: `more than ${LIMITS.maxListed} files; the rest were not counted or read` });
   return { files, skipped, truncated, total, read, byHead, coverage: coverageOf({ read, total, skipped, truncated, mode, byHead }) };
 }

@@ -1,5 +1,5 @@
-// Generates the README's rule table from src/rules.mjs, so the two cannot drift. Run: npm run readme-rules
-// The test suite fails if the committed README block differs from this output.
+// Generates the rule tables from src/rules.mjs, so they cannot drift: a short one in the README and one with a real-world
+// example per rule in docs/RULES.md. Run: npm run readme-rules. The test suite fails if a committed block differs.
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { RULES, SOURCES } from "../src/rules.mjs";
@@ -48,8 +48,15 @@ export function rulesTable() {
   return ["| Rule | Default severity | What it catches | Real-world example |", "| --- | --- | --- | --- |", ...rows, ""].join("\n");
 }
 
+// The README's table: id, severity and what it catches.
+export function rulesList() {
+  const rows = [...RULES].sort((a, b) => ORDER[a.severity] - ORDER[b.severity]).map((r) => `| \`${r.id}\` | ${r.severity} | ${r.title} |`);
+  return ["| Rule | Severity | What it catches |", "| --- | --- | --- |", ...rows, ""].join("\n");
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const file = new URL("../README.md", import.meta.url);
-  const readme = readFileSync(file, "utf8");
-  writeFileSync(file, readme.replace(/(<!-- rules:start -->\n)[\s\S]*?(<!-- rules:end -->)/, `$1${rulesTable()}$2`));
+  for (const [f, block] of [["../README.md", rulesList()], ["../docs/RULES.md", rulesTable()]]) {
+    const file = new URL(f, import.meta.url);
+    writeFileSync(file, readFileSync(file, "utf8").replace(/(<!-- rules:start -->\n)[\s\S]*?(<!-- rules:end -->)/, `$1${block}$2`));
+  }
 }

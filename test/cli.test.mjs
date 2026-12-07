@@ -10,9 +10,10 @@ const CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f\u{202a}-\u{202e}\u{2066}-\u{2069}]
 
 test("exit codes, JSON and help", () => {
   const bad = run([fx("malicious")]);
-  assert.equal(bad.status, 1); assert.match(bad.stdout, /Found \d+ things to look at/); assert.match(bad.stdout, /disposable VM/); assert.match(bad.stdout, /microsoft\.com/);
+  assert.equal(bad.status, 1); assert.match(bad.stdout, /Found \d+ things to look at/); assert.match(bad.stdout, /disposable VM/); assert.doesNotMatch(bad.stdout, /microsoft\.com|Why:/, "brief by default");
+  assert.match(run([fx("malicious"), "--explain"]).stdout, /microsoft\.com/);
   const good = run([fx("clean")]);
-  assert.equal(good.status, 0); assert.match(good.stdout, /Nothing from this list found in the 5 files read/);
+  assert.equal(good.status, 0); assert.match(good.stdout, /None of the \d+ rules matched \(--list-rules\) in the 5 files read/);
   const j = JSON.parse(run([fx("malicious"), "--json"]).stdout);
   assert.equal(j.tool, "take-home-check"); assert.ok(j.findings.length > 10); assert.equal(j.counts.high, j.findings.filter((f) => f.severity === "high").length);
   assert.equal(j.target.kind, "folder"); assert.equal(j.coverage.read, 12);
@@ -25,19 +26,33 @@ test("exit codes, JSON and help", () => {
   assert.match(run(["--version"]).stdout, /^\d+\.\d+\.\d+\n$/);
 });
 
-test("--fail-on, --brief and --exclude", async () => {
+test("--fail-on (high by default), --explain and --exclude", async () => {
   await withTmp(async (d) => {
     put(d, "package.json", '{"scripts":{"postinstall":"node setup.js"}}'); // medium only
-    assert.equal(run([d]).status, 1);
+    assert.equal(run([d]).status, 0, "exit 1 means a high finding, by default");
+    assert.equal(run([d, "--fail-on", "low"]).status, 1);
     assert.equal(run([d, "--fail-on", "high"]).status, 0);
     assert.equal(run([d, "--fail-on", "medium"]).status, 1);
     assert.equal(run([d, "--fail-on", "never"]).status, 0);
-    assert.doesNotMatch(run([d, "--brief"]).stdout, /Why:/);
-    assert.match(run([d]).stdout, /Why: npm runs these scripts/);
+    assert.doesNotMatch(run([d]).stdout, /Why:/);
+    assert.match(run([d, "--explain"]).stdout, /Why: npm runs these scripts/);
     put(d, "test/fixtures/x/.vscode/tasks.json", '{"tasks":[{"runOptions":{"runOn":"folderOpen"}}]}');
     assert.equal(run([d, "--fail-on", "high"]).status, 1);
     const ex = run([d, "--fail-on", "high", "--exclude", "test/fixtures"]);
-    assert.equal(ex.status, 0); assert.match(ex.stdout, /Not read: test\/fixtures \(excluded \(1 file\)\)/); assert.doesNotMatch(ex.stdout, /Incomplete/, "what you exclude is listed, not a gap");
+    assert.equal(ex.status, 0); assert.match(ex.stdout, /Skipped on purpose: test\/fixtures \(excluded \(1 file\)\)/); assert.doesNotMatch(ex.stdout, /Incomplete/, "what you exclude is listed, not a gap");
+    assert.match(ex.stdout, /Read 1 of 1 files/, "excluded files are left out of the totals");
+  });
+});
+
+test("an Incomplete scan ends with what was not fully read, and its counts agree", async () => {
+  await withTmp(async (d) => {
+    put(d, "ok.js", "const a = 1;\n"); put(d, "src/data.js", "x".repeat(2_000_000)); put(d, "vendor/lib.js", "const b = 2;\n");
+    const r = run([d, "--exclude", "vendor"]);
+    assert.equal(r.status, 3);
+    assert.match(r.stdout, /^Incomplete: read 1 of 2 files/m, "the excluded file is not in the total");
+    const end = r.stdout.trimEnd().split("\n\n").pop(); // the last block: the count, then each entry
+    assert.equal(end.replace(/\n(?!Not read|Cut short)/g, " "), "Incomplete: 1 file or script was not fully read (listed below). Read them yourself before running anything.\nNot read: src/data.js (too large to read (2000 KB, limit 1500 KB))");
+    assert.match(r.stdout, /Skipped on purpose: vendor \(excluded \(1 file\)\)/);
   });
 });
 

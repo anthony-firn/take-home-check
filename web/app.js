@@ -1,5 +1,5 @@
 // take-home-check web page. Repo content is untrusted: it only ever reaches the page through textContent.
-import { LIMITS, RULES, SOURCES, classify, clean, coverageOf, limitText, parseGithubUrl, pickFiles, report, resolveRef, runTargets, scanFiles, scriptTargets, vendorCandidates, verdict } from "../src/rules.mjs";
+import { LIMITS, RULES, SOURCES, classify, clean, coverageOf, limitText, parseGithubUrl, pickFiles, report, resolveRef, runTargets, scanFiles, scriptTargets, unsampled, vendorCandidates, verdict } from "../src/rules.mjs";
 import { collect } from "../src/collect.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -20,6 +20,7 @@ function show(findings, cov, note) {
   $("results").hidden = false;
   const box = $("verdict"); box.replaceChildren(el("strong", { text: v.headline }), el("span", { text: v.body }));
   if (note) box.append(el("p", { class: "scanned", text: note }));
+  if (v.incomplete) box.append(el("p", { class: "incomplete", text: v.incomplete }));
   box.dataset.level = v.level;
   const out = $("findings"); out.replaceChildren();
   for (const { rule, list, severity } of report(findings)) {
@@ -38,9 +39,9 @@ function show(findings, cov, note) {
     d.append(docs); out.append(d);
   }
   const sk = $("skipped"); sk.replaceChildren();
-  for (const [title, list] of [["Cut short (only the start was read)", cov.truncated], ["Not read", cov.skipped]]) {
+  for (const [title, list] of [["Cut short (only the start was read)", cov.truncated], ["Not read", cov.skipped.filter((s) => !s.deliberate)], ["Skipped on purpose", cov.skipped.filter((s) => s.deliberate)]]) {
     if (!list.length) continue;
-    sk.append(el("h3", { text: `${title} (${list.length})` }));
+    sk.append(el("h3", { text: `${title} (${list.reduce((n, s) => n + (s.count ?? 1), 0)})` })); // an entry for a group counts its files
     const ul = el("ul"); for (const s of list.slice(0, 60)) ul.append(el("li", { text: `${clean(s.path)}: ${s.reason}` }));
     if (list.length > 60) ul.append(el("li", { text: `and ${list.length - 60} more` }));
     sk.append(ul);
@@ -146,7 +147,7 @@ async function scanGithub(input) {
   }
   if (rawStopped) {
     for (const p of wanted) if (!texts.has(p) && !failed.has(p)) skipped.push({ path: p, reason: "raw.githubusercontent.com rate limit reached before this file was read" });
-    skipped.push({ path: "(remaining files)", reason: "raw.githubusercontent.com rate limit reached; scan is incomplete" });
+    skipped.push({ path: "(remaining files)", count: 0, reason: "raw.githubusercontent.com rate limit reached; scan is incomplete" }); // counted under "(the other files)"
   }
   const files = [...texts].map(([path, text]) => ({ path, text, size: text.length, ...(vendorRead.has(path) ? { vendor: true } : {}), ...(plan.gitmeta.has(path) ? { gitmeta: true } : {}) }));
   const runs = runTargets(files, sizes.keys()); // read as scripts, as the shared reader does
@@ -160,6 +161,9 @@ async function scanGithub(input) {
     files.push({ path: dir, vendorDir: { count, read: n, committed: true } });
     if (count - n > 0) skipped.push({ path: dir, reason: `committed node_modules: ${count - n} of ${count} files not read (only code the project loads is read: up to ${LIMITS.githubVendorFiles} files, 6 a package, 3 levels deep)` });
   }
+  // Every other file in the tree: the page reads a sample, so the scan is Incomplete and says how much was left.
+  const rest = unsampled(entries.map((e) => e.path), texts, new Set([...skipped.map((s) => s.path), ...plan.symlinks]));
+  if (rest) skipped.push(rest);
   const cov = coverageOf({ read: texts.size, total: plan.total, skipped, truncated, mode: "github" });
   const findings = scanFiles(files);
   const sub = subpath ? ` Your link points at the folder ${clean(subpath)}. Scanning one folder is not supported, so the whole repository was scanned.` : "";

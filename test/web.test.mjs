@@ -39,3 +39,21 @@ test("limits shown on the page come from the rules module", () => {
   assert.ok(shown.length >= 6);
   for (const [, key, value] of shown) assert.equal(String(limitText[key]), value, `limit text ${key} matches src/rules.mjs`);
 });
+
+test("a GitHub link's sample is Incomplete, and says how much it read", async () => {
+  const { coverageOf, unsampled, verdict } = await import("../src/rules.mjs");
+  const paths = [...Array.from({ length: 97 }, (_, k) => `src/f${k}.js`), "package.json", "node_modules/x/index.js", "link"];
+  const read = new Set(["package.json", "src/f0.js"]), skipped = [{ path: "link", reason: "symbolic link; its target was not followed" }];
+  const rest = unsampled(paths, read, new Set(skipped.map((s) => s.path)));
+  assert.equal(rest.count, 96); // not the files read, the link listed already, or node_modules
+  const cov = coverageOf({ read: read.size, total: paths.length, skipped: [...skipped, rest], truncated: [], mode: "github" });
+  const v = verdict([], cov);
+  assert.equal(v.level, "partial");
+  assert.match(v.headline, /^Sample only: read 2 of 100 files; Incomplete\. None of the \d+ rules matched in the 2 files read\./);
+  assert.equal(v.incomplete, "Incomplete: 97 files or scripts were not fully read (listed below). Read them yourself before running anything.");
+  const hit = verdict([{ severity: "high" }], cov);
+  assert.equal(hit.level, "high"); assert.match(hit.headline, /^Sample only: read 2 of 100 files; Incomplete\. Found 1 thing to look at, 1 of them high priority\./);
+  assert.equal(unsampled(["package.json"], new Set(["package.json"]), new Set()), null, "the whole tree read: no sample entry");
+  const app = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+  assert.match(app, /unsampled\(/); assert.match(app, /v\.incomplete/);
+});

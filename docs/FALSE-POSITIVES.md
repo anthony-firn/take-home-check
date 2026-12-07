@@ -1,0 +1,22 @@
+# False positives on real projects
+
+take-home-check is built for take-home-sized repos: a few hundred files you are about to run. Trimmed copies of the Vite, Next.js, Hardhat and Express starter templates, scanned in the test suite, give one finding between them: a medium `remote-dependency`, because Hardhat's template installs `forge-std` straight from GitHub. Big projects have test fixtures, bundled code and build scripts that use the same techniques for honest reasons, so expect findings there. Whole-repo scans of five popular projects (shallow clones on 5 Dec 2026, command-line defaults):
+
+| Repo (commit) | Files read | High | Medium | Low | What the highs are |
+| --- | --- | --- | --- | --- | --- |
+| expressjs/express (`43fca52`) | 231 of 231 | 0 | 2 | 0 | None. The two mediums are `eval(` inside an XSS test string. |
+| facebook/react (`1b7f0e2`) | 7,310 of 7,310 | 0 (0.1.0: 2) | 336 (0.1.3: 334) | 33 | None. |
+| vitejs/vite (`c126c33`) | 3,021 of 3,041 | 1 | 65 (0.1.3: 62) | 1 | `obfuscated-js` on a test file full of hex-escaped strings. |
+| microsoft/vscode (`b2edd04d`) | 17,497 of 22,347 | 39 (0.1.0: 113) | 1,042 (0.1.3: 1,034) | 74 | 11 `base64-decode` in files that also start processes; 11 `whitespace-padding` on long runs of spaces inside strings (grammar and test data); 6 `download-and-run` (`curl … \| bash` in CI, docs, setup scripts and a string that describes it); 6 `binary-file` (committed `.exe` and `.dll` build helpers, `.bin` test data); 2 `git-hooks` (code that names `core.hooksPath`); 2 `obfuscated-js` (tests); 1 `vscode-folder-open` (a real `runOn: folderOpen` build task). |
+| vercel/next.js (`57aa387f`) | 20,022 of 35,885 | 104 (0.1.0: 114) | 1,138 (0.1.3: 1,132) | 10 | 46 `whitespace-padding`, 43 of them generated test outputs that put an `import` after a long comment, the exact shape of the trick; 20 `obfuscated-js` and 14 `base64-decode` in bundled third-party code; 18 `suspicious-host` (`*.vercel.app` in tests); 2 `child-process` and 1 `disguised-asset` (a deliberately broken `favicon.ico`) in tests; 2 `git-hooks`; 1 `download-and-run` in CI. |
+
+Per-version changes to these counts are in the [CHANGELOG](../CHANGELOG.md).
+
+None of these findings is malware. Every high is either an honest use of a technique the rules look for (a `curl | sh` installer, a folder-open task, a committed `.exe`) or text that only looks like one (padding inside a string, bundled code). Mediums are mostly `packed-line`, `child-process` and `eval-dynamic` in build scripts, tests and bundles. VS Code and Next.js also pass the 20,000-file limit, so their scans are incomplete. Two harmless shapes are rated lower: padding followed only by comment text (`// ###    ###` banners, aligned comments, lines inside a JSDoc-style `/* */` comment) is low, and a "long comment" that starts inside a string or a regular expression (bundled code) is medium. A regular expression's `.exec(` doesn't count as running code, unless the file sets that name to something that isn't a regular expression. Versions 0.1.1 to 0.1.5 lowered more than that, including some real hidden code (0.1.4 and 0.1.5 only code after a `//` that ends a regular expression). 0.1.6 rates all of it high again, except the shapes listed under [What it doesn't do](#what-it-doesnt-do) (see the [changelog](CHANGELOG.md)). Every attack sample from fourteen adversarial reviews is committed under [`test/attacks`](test/attacks), with the rule that must catch it and the lowest rating that rule may give, and CI fails if any is rated lower, a harmless control higher, or a scan that must say Incomplete doesn't.
+
+Reading a result:
+
+- **Read every high** in a plain text viewer (not VS Code) at the line given. Highs in files that npm, VS Code or git act on by themselves (`package.json` scripts, `.vscode`, config files, git hooks) matter most.
+- **A low or medium is a pointer**, not a verdict: `whitespace-padding` at low, for example, means the gap is followed only by what reads as comment text. Read it anyway.
+- **On a big repo**, the default output is a short list (`--explain` adds each rule's reasons), and `--exclude` skips folders you have read or won't run (`--exclude test/fixtures --exclude vendor`). Excluded paths are still listed in the report, so nothing is hidden without saying so.
+- **If a normal project trips a rule**, please [open a false-positive issue](https://github.com/anthony-firn/take-home-check/issues/new?template=false-positive.yml) with the smallest text that triggers it.

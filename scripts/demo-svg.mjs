@@ -8,13 +8,13 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const COMMAND = "npx github:anthony-firn/take-home-check#v0.1.17 ./crypto-dashboard";
-// The CLI's --brief output on a copy of the fixture named like a real take-home.
+const COMMAND = "npx github:anthony-firn/take-home-check#v0.2.0 ./crypto-dashboard";
+// The CLI's default output on a copy of the fixture named like a real take-home.
 export function demoOutput(color) {
   const dir = mkdtempSync(join(tmpdir(), "thc-demo-"));
   try {
     cpSync(join(root, "test/fixtures/demo"), join(dir, "crypto-dashboard"), { recursive: true });
-    return spawnSync(process.execPath, [join(root, "bin/take-home-check.mjs"), "./crypto-dashboard", "--brief", color ? "--color" : "--no-color"], { cwd: dir, encoding: "utf8" }).stdout;
+    return spawnSync(process.execPath, [join(root, "bin/take-home-check.mjs"), "./crypto-dashboard", color ? "--color" : "--no-color"], { cwd: dir, encoding: "utf8" }).stdout;
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 export const demoBlock = () => ["```console", `$ ${COMMAND}`, ...demoOutput(false).trimEnd().split("\n"), "```", ""].join("\n");

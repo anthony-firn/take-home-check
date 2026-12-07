@@ -46,6 +46,7 @@ export async function run({ env = process.env, out = (s) => process.stdout.write
       ...(rows.length ? ["| Severity | Rule | Where | Snippet | Detail |", "| --- | --- | --- | --- | --- |", ...rows, ""] : []),
       ...(result.findings.length > 200 ? [`${result.findings.length - 200} more in the JSON report.`, ""] : []),
       `${result.coverage.incomplete ? "Incomplete: read" : "Read"} ${result.coverage.read} of ${result.coverage.total} files${result.coverage.byHead ? ` (${result.coverage.byHead} only by their first bytes)` : ""}. Nothing was run.`, "",
+      ...(result.verdict.incomplete ? [clean(result.verdict.incomplete), ""] : []),
     ].join("\n"));
   }
   const code = exitCode(result, { failOn, allowIncomplete: input("allow-incomplete", env) === "true" });

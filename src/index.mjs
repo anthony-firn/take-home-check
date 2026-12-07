@@ -19,7 +19,7 @@ function finish(target, got) {
   const findings = scanFiles(got.files);
   const counts = { high: 0, medium: 0, low: 0 };
   for (const f of findings) counts[f.severity]++;
-  return { tool: "take-home-check", version: VERSION, target, verdict: verdict(findings, got.coverage), counts, findings, skipped: got.skipped, coverage: got.coverage };
+  return { tool: "take-home-check", version: VERSION, target, verdict: verdict(findings, got.coverage, { hint: " (--list-rules)" }), counts, findings, skipped: got.skipped, coverage: got.coverage };
 }
 
 /**
@@ -50,7 +50,7 @@ export function failsAt(result, level) {
 
 // Exit code for the command line and the Action: 1 a finding at or above failOn; 3 none, but some files were not read
 // (unless allowIncomplete); 0 otherwise. 2 (usage or scan error) is decided by the caller.
-export function exitCode(result, { failOn = "low", allowIncomplete = false } = {}) {
+export function exitCode(result, { failOn = "high", allowIncomplete = false } = {}) {
   if (failsAt(result, failOn)) return 1;
   return result.coverage.incomplete && !allowIncomplete ? 3 : 0;
 }

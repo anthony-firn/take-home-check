@@ -299,8 +299,11 @@ function commentAfterGap(l, k, inBlock, realComment = () => false) {
   if (/[\u2028\u2029]/.test(l)) return false;
   if (rest.startsWith("//")) { rest = rest.slice(2); if (!realComment(k)) return false; if (!/[\/\\`]/.test(l.slice(0, k))) return /^[^'"`\/\\${}]*$/.test(rest); }
   else if (!/^\s*\/\//.test(l) && !(/^\s*\*/.test(l) && inBlock(k))) return false;
-  return /^[^'"`\/\\$(){}\[\];\u2028\u2029]*$/.test(rest) && !/\b(?:new|await|yield|import|require|eval|delete)\b/.test(rest);
+  return plainAfterGap(rest);
 }
+// Text that can't close a string, template, regex or comment, or run anything: no quotes, slashes, brackets, $ or ;, and
+// none of new, await, yield, import, require, eval or delete.
+const plainAfterGap = (rest) => /^[^'"`\/\\$(){}\[\];\u2028\u2029]*$/.test(rest) && !/\b(?:new|await|yield|import|require|eval|delete)\b/.test(rest);
 const lineOfText = (lines, needle) => { const i = lines.findIndex((l) => l.includes(needle)); return i < 0 ? 1 : i + 1; };
 // Tolerant JSON/JSONC parser (what VS Code reads): comments, trailing commas, a BOM, and the usual string escapes.
 // Returns { value, lines } where lines.get(object)[key] is the 1-based line of that key, or null when it cannot parse.
@@ -698,7 +701,12 @@ export const RULES = [
         // A // after the gap is a comment by every reading: the line read on its own and from the previous line's state,
         // each with an unclear / taken as division and as a regex. Not in JSX, which misleads the reader.
         const real = (k) => !jsx() && [false, true].every((rx) => [[stateAt(i)[rx ? "sx" : "s"], stateAt(i)[rx ? "tx" : "t"]], ["", []]].every(([s0, t0]) => lexTo(l, { i: 0, s: s0, rx, t: [...t0] }, k + 2) === "/"));
-        if (!commentAfterGap(l, g.end, (k) => !jsx() && stateAt(i).d && stateAt(i).dx && l.lastIndexOf("*/", k) < 0, real)) hits.push(h);
+        // Aligned text inside a template string (column-aligned SQL): both readings of the line, from where the previous line
+        // left off, are inside a template at the gap, and the rest of the line is words that can't leave it or run anything.
+        // Code after the gap (a backtick, ${, a quote, a bracket, a call) stays high.
+        const inTemplate = () => !jsx() && [false, true].every((rx) => { const a = stateAt(i); return lexTo(l, { i: 0, s: rx ? a.sx : a.s, rx, t: [...(rx ? a.tx : a.t)] }, g.index) === "`"; });
+        if (plainAfterGap(l.slice(g.end)) && inTemplate()) { if (weak.length < LIMITS.maxPerRuleFile) weak.push({ ...h, severity: "low", detail: "aligned text inside a template string" }); }
+        else if (!commentAfterGap(l, g.end, (k) => !jsx() && stateAt(i).d && stateAt(i).dx && l.lastIndexOf("*/", k) < 0, real)) hits.push(h);
         else if (weak.length < LIMITS.maxPerRuleFile) weak.push({ ...h, severity: "low", detail: "only comment text after the gap" });
       }
       // Code after a block comment of 150+ characters on the same line. Every /* is looked at (one inside a string can come
@@ -1047,27 +1055,35 @@ export function scanFiles(files, rules = RULES) {
 // makes the result incomplete, except skips marked deliberate: paths you excluded, links and unsafe archive entries
 // (each reported as a finding) and git's object store.
 // byHead: files checked only by their first bytes (images, fonts, binaries): counted as read, and said separately.
+// notFully: how many files or scripts were not fully read, the count each not-read entry stands for (an entry for a
+// group, such as a node_modules folder, says how many files it holds) plus each file cut short. Deliberate entries
+// (links not followed, --exclude, git's own data) are not counted, and a scan is Incomplete when notFully is above 0.
 export function coverageOf({ read = 0, total = 0, skipped = [], truncated = [], mode = "folder", byHead = 0 } = {}) {
-  const notRead = Math.max(0, total - read);
-  const gaps = skipped.filter((s) => !s.deliberate).length;
-  return { read, total, notRead, byHead, skipped, truncated, mode, gaps, incomplete: gaps > 0 || truncated.length > 0 || read === 0 };
+  const notFully = skipped.reduce((n, s) => n + (s.deliberate ? 0 : s.count ?? 1), 0) + truncated.length;
+  const onPurpose = skipped.filter((s) => s.deliberate && s.inTotal).length; // links and unsafe names: in the total, not read
+  return { read, total, byHead, skipped, truncated, mode, notFully, onPurpose, incomplete: notFully > 0 || read === 0 };
 }
-export function verdict(findings, cov) {
+// The page's GitHub path reads a sample. This is the not-read entry for every other file in the tree (node_modules has
+// entries of its own), so the scan is Incomplete and says how many were left; null when the sample was the whole tree.
+export function unsampled(paths, read, listed) {
+  const rest = paths.filter((p) => !read.has(p) && !listed.has(p) && !isVendor(p)).length;
+  return rest ? { path: "(the other files)", count: rest, reason: `sample only: ${rest} file${rest === 1 ? " was" : "s were"} not fetched. The page reads setup, config and entry files (up to ${LIMITS.githubMaxFiles}, plus up to ${LIMITS.githubTargetFiles} that scripts run and ${LIMITS.githubVendorFiles} in node_modules); clone the repo and use the folder option or the command line to read every file` } : null;
+}
+// hint: added after "rules" (the command line passes " (--list-rules)").
+export function verdict(findings, cov, { hint = "" } = {}) {
   const n = findings.length;
   const high = findings.filter((f) => f.severity === "high").length;
   const c = cov && "incomplete" in cov ? cov : cov ? coverageOf(cov) : null;
-  const part = c ? [c.gaps && `${c.gaps} file${c.gaps === 1 ? " was" : "s were"} skipped`, c.truncated.length && `${c.truncated.length} ${c.truncated.length === 1 ? "was" : "were"} cut short`].filter(Boolean).join(" and ") : "";
-  const scope = c ? ` in the ${c.read} file${c.read === 1 ? "" : "s"} read${c.notRead ? `; ${c.notRead} file${c.notRead === 1 ? " was" : "s were"} not read` : ""}` : "";
+  const inc = c && c.incomplete;
   const how = c && c.mode === "github" ? " From GitHub only setup, config and entry files are read; clone the repo and use the folder option to check every file." : "";
-  const caveat = c && c.incomplete ? ` Some files the checks care about were not read in full${part ? " (" + part + ")" : ""}; they are listed below, so this covers less than the whole repo.` : "";
-  if (!n) {
-    const head = !c ? "Nothing from this list found. That is not a guarantee."
-      : c.incomplete ? `Incomplete: nothing found${scope}${c.read === 0 ? " (no text files could be read)" : ""}. That is not a guarantee.`
-      : `Nothing from this list found${scope}. That is not a guarantee.`;
-    return { level: c && c.incomplete ? "partial" : "none", headline: head, body: "The rules look for known tricks, not every possible one. Run unknown code only in a disposable VM or container with no credentials." + caveat + how };
-  }
-  return { level: high ? "high" : "medium", headline: `Found ${n} thing${n === 1 ? "" : "s"} to look at${high ? `, ${high} of them high priority` : ""}.${c && c.incomplete ? ` Incomplete: ${c.read} file${c.read === 1 ? "" : "s"} read, ${c.notRead} not read.` : ""}`,
-    body: "A finding is a reason to read that code, not proof of malware. Do not run npm install, npm run or open the folder in an editor until you have read the listed files." + caveat + how };
+  const lead = !inc ? "" : c.mode === "github" ? `Sample only: read ${c.read} of ${c.total} files; Incomplete. ` : "Incomplete. ";
+  const incomplete = !inc ? "" : c.notFully
+    ? `Incomplete: ${c.notFully} ${c.notFully === 1 ? "file or script was" : "files or scripts were"} not fully read (listed below). Read them yourself before running anything.`
+    : "Incomplete: no file could be read. Read the files yourself before running anything.";
+  if (!n) return { level: inc ? "partial" : "none", headline: `${lead}None of the ${RULES.length} rules matched${hint}${c ? ` in the ${c.read} file${c.read === 1 ? "" : "s"} read` : ""}. That is not a guarantee.`,
+    body: "The rules look for known tricks, not every possible one. Run unknown code only in a disposable VM or container with no credentials." + how, incomplete };
+  return { level: high ? "high" : "medium", headline: `${lead}Found ${n} thing${n === 1 ? "" : "s"} to look at${high ? `, ${high} of them high priority` : ""}.`,
+    body: "A finding is a reason to read that code, not proof of malware. Do not run npm install, npm run or open the folder in an editor until you have read the listed files." + how, incomplete };
 }
 
 // ---- node_modules that is committed to the repo
