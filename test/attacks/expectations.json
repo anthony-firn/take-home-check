@@ -1125,6 +1125,61 @@
   "rule": "whitespace-padding",
   "min": "high"
  },
+ "V1": {
+  "what": "cd lib && cat >/dev/null <<EOF, cd ../tools in the body, then node boot.dat (review N4)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "V2": {
+  "what": "cd lib && cat <<'EOF', pushd ../tools in the body (N13)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "V3": {
+  "what": "cd lib && cat >/dev/null <<-EOF, tab-indented body and delimiter (N14)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "V4": {
+  "what": "cd tools # ; cd ../lib, then node boot.dat: the comment is not run (C1)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "V5": {
+  "what": "cd lib && echo # && node boot.dat: cmd.exe, npm's shell on Windows, runs what follows #",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "V6": {
+  "what": "$(node boot.dat) in a heredoc's body: the shell runs it",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "V7": {
+  "what": "a line \\ joins the next in an unquoted body, so EOF there ends nothing",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "V8": {
+  "what": "two heredocs on one line, read in order",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "V9": {
+  "what": "$((1<<2)) is arithmetic, not a heredoc",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "V10": {
+  "what": "<<EOF then CR: only a line EOF and CR ends the body, as in the shells",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "V11": {
+  "what": "$[1<<2] (bash arithmetic) read as a heredoc with no delimiter line: the rest is still read",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
  "K-banner": {
   "what": "a comment banner",
   "max": "low",
@@ -1242,6 +1297,16 @@
  },
  "K-redir": {
   "what": "redirects next to cd and env, with data files a node with a file of its own reads or writes, and a text file node runs",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-heredoc": {
+  "what": "node x.dat in a heredoc's body, which the shell never runs, and $(node z.dat) under a quoted delimiter",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-comment": {
+  "what": "a # comment holding cd and node: the folder does not change",
   "max": "none",
   "incomplete": false
  },

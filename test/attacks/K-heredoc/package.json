@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"a": "cd lib && cat >/dev/null <<EOF\nnode x.dat\nEOF", "b": "cd lib && cat <<-'END'\n\tnode y.dat\n\tEND\ncat <<<z", "c": "cd lib && cat <<'END'\n$(node z.dat)\nEND"}}

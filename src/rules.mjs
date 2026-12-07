@@ -1203,13 +1203,16 @@ export function scriptTargets(pkgText, dir = "", any = false) {
 // >&- and 2>&1 copy or close a descriptor and name no file. Outside single quotes a backslash escapes a character the
 // shell treats specially and is kept before any other (lib\boot.dat), as cmd.exe, which npm uses on Windows, reads it as
 // a folder separator; find tries both. Linear, and yields one command at a time, so a long script never holds all its
-// words at once.
-const STDIN = Symbol("<"), STDOUT = Symbol(">");
+// words at once. A heredoc's body (the lines after the next line break, up to the delimiter line) is data, as is a
+// comment (# at the start of a word, to the end of the line); each is also yielded as [[APART, text], ";"], to be read on
+// its own: a comment because cmd.exe runs it, a body when the shell runs what $( ) holds in it or when no delimiter line
+// ends it (bash takes $[1<<2] for arithmetic, not a heredoc).
+const STDIN = Symbol("<"), STDOUT = Symbol(">"), APART = Symbol("apart");
 const PLAIN = /[^ \t\n\r'"\\<>&|;()]+/y, IN_DOUBLE = /[^"\\]+/y, IN_SINGLE = /[^']+/y, FD = /[ \t]*(?:\d+-?|-)(?=[\s'"\\<>&|;()]|$)/y;
 const ESCAPED = /[\s'"\\<>&|;()$`*?[\]{}~#!=]/, ESCAPED_IN_DOUBLE = /[$`"\\]/;
 function* shellCommands(cmd) {
-  let words = [], w = null, q = "";
-  const end = () => { if (w !== null) words.push(w); w = null; };
+  let words = [], w = null, q = "", here = null, arith = 0; const docs = [], apart = []; // here: a << waiting for its word
+  const end = () => { if (w !== null) { words.push(w); if (here) docs.push([w, here]); here = null; } w = null; };
   const run = (re, i) => { re.lastIndex = i; const m = re.exec(cmd); return m ? m[0] : ""; }; // a stretch of plain characters, taken at once
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
@@ -1218,28 +1221,46 @@ function* shellCommands(cmd) {
       if (r) { w += r; i += r.length - 1; } else if (c === q) q = "";
       else if (c === "\\" && i + 1 < cmd.length) { const d = cmd[++i]; if (d !== "\n") w += ESCAPED_IN_DOUBLE.test(d) ? d : "\\" + d; } else w += c;
     }
-    else if (c === "'" || c === '"') { q = c; w ??= ""; }
-    else if (c === "\\" && i + 1 < cmd.length) { const d = cmd[++i]; if (d !== "\n") w = (w ?? "") + (ESCAPED.test(d) ? d : "\\" + d); } // \ and a line break: the line goes on
-    else if (c === "\n") { end(); if (words.length) yield [words, ";"]; words = []; } // a line break ends a command, as ; does
-    else if (c === " " || c === "\t" || c === "\r") end();
+    else if (c === "'" || c === '"') { q = c; w ??= ""; if (here) here.quoted = true; }
+    else if (c === "\\" && i + 1 < cmd.length) { const d = cmd[++i]; if (d !== "\n") { if (here) here.quoted = true; w = (w ?? "") + (ESCAPED.test(d) || here ? d : "\\" + d); } } // \ and a line break: the line goes on
+    else if (c === "\n") { // a line break ends a command, as ; does; then come the bodies of its heredocs, in order
+      end(); here = null; if (words.length) yield [words, ";"]; words = [];
+      for (const [d, h] of docs.splice(0)) {
+        const from = i + 1; let join = false;
+        for (;;) {
+          if (i >= cmd.length) { apart.push(cmd.slice(from)); break; } // no delimiter line: data to the end, as in the shells
+          const at = i + 1, e = cmd.indexOf("\n", at); i = e < 0 ? cmd.length : e;
+          const line = cmd.slice(at, i);
+          if (!join && (h.dash ? line.replace(/^\t+/, "") : line) === d) { if (!h.quoted && cmd.slice(from, at).includes("$(")) apart.push(cmd.slice(from, at)); break; }
+          let n = line.length; while (n && line[n - 1] === "\\") n--;
+          join = !h.quoted && (line.length - n) % 2 === 1; // <<EOF (unquoted): \ and a line break join the next line on
+        }
+      }
+      for (const t of apart.splice(0)) yield [[APART, t], ";"];
+    }
+    else if (c === " " || c === "\t" || c === "\r") { if (c === "\r" && here && w !== null) w += c; end(); } // <<EOF\r: the delimiter line is EOF\r
     else if (c === "<" || c === ">") {
       if (w !== null && /^\d+$/.test(w)) w = null;
       end(); if (cmd[i - 1] === c) continue; // >> and <<: the first one marked the word
       let mark = c === ">" || cmd[i + 1] === "<" ? STDOUT : STDIN; // << heredoc: its word isn't a file
-      if (c === "<" && cmd[i + 1] === ">") i++; // <> opens the word as stdin, for reading and writing
+      if (c === "<" && cmd[i + 1] === "<" && cmd[i + 2] !== "<" && !arith) { here = { dash: cmd[i + 2] === "-", quoted: false }; i += here.dash ? 2 : 1; } // << or <<-, not <<< or $((1<<2))
+      else if (c === "<" && cmd[i + 1] === ">") i++; // <> opens the word as stdin, for reading and writing
       else if (c === ">" && cmd[i + 1] === "|") i++;
       else if (cmd[i + 1] === "&") { i++; const d = run(FD, i + 1); if (d) { i += d.length; continue; } mark = STDOUT; } // >&file writes to it
       words.push(mark);
     }
     else if (c === "&" && cmd[i + 1] === ">") end(); // &> and &>> write to the word, as > does
     else if ("&|;()".includes(c)) {
+      if (c === "(" && (arith || (cmd[i + 1] === "(" && w !== null && w.endsWith("$")))) arith++; else if (c === ")" && arith) arith--; // $(( ))
       end(); let op = c;
       if ((c === "|" || c === "&") && cmd[i + 1] === c) op += cmd[++i]; else if (c === "|" && cmd[i + 1] === "&") { op = "|"; i++; } // |& pipes too
       if (words.length) yield [words, op]; words = [];
     }
+    else if (c === "#" && w === null) { const e = cmd.indexOf("\n", i); apart.push(cmd.slice(i + 1, e < 0 ? cmd.length : e)); i = (e < 0 ? cmd.length : e) - 1; } // a#b is a word
     else { const r = run(PLAIN, i) || c; w = (w ?? "") + r; i += r.length - 1; } // || c: always moves on
   }
   end(); if (words.length) yield [words, ""];
+  for (const t of apart) yield [[APART, t], ";"];
 }
 const NODE_RUNNERS = new Set(["node", "nodejs", "nodemon", "ts-node", "ts-node-dev", "tsx", "bun", "deno", "node-dev", "babel-node", "esno", "vite-node"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
@@ -1348,6 +1369,7 @@ function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs
     if (typeof cmd !== "string") continue;
     let cwd = dir, piped = null; const stack = [];
     for (const [all, op] of shellCommands(cmd)) {
+      if (all[0] === APART) { if (depth < 2) scriptWords([all[1]], cwd, read, ctx, depth + 1); continue; } // a comment or a heredoc body, from this folder
       const words = [], redirects = []; // each redirect and its word set aside, wherever it stands (2>/dev/null cd tools)
       for (let k = 0; k < all.length; k++) { const w = all[k]; if (typeof w === "string") words.push(w); else if (typeof all[k + 1] === "string") redirects.push([w, all[++k]]); }
       let i = 0; while (i < words.length - 1 && /^[A-Za-z_]\w*=/.test(words[i])) i++; // NODE_ENV=x node a

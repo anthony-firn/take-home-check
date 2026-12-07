@@ -891,3 +891,23 @@ test("0.1.9: redirects next to cd, pushd and env; a line break ends a command", 
     ["pm2 start pm2.json", { "pm2.json": R, "server.dat": R }], // comments and a trailing comma: still followed
   ]) assert.deepEqual(why(cmd), want, cmd);
 });
+
+test("0.1.10: a heredoc's body is data, in order and up to its delimiter line; # starts a comment", () => {
+  const tree = ["package.json", "lib/boot.dat", "tools/boot.dat", "lib/x.dat"];
+  const why = (cmd) => Object.fromEntries([...runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: cmd } }) }], tree)].filter(([p]) => tree.includes(p)));
+  const L = { "lib/boot.dat": "package.json" }, T = { "tools/boot.dat": "package.json" };
+  for (const [cmd, want] of [
+    ["cd lib && cat >/dev/null <<EOF\ncd ../tools\nEOF\nnode boot.dat", L], ["cd lib && cat <<'EOF'\npushd ../tools\nEOF\nnode boot.dat", L],
+    ["cd lib && cat >/dev/null <<-EOF\n\tcd ../tools\n\tEOF\nnode boot.dat", L], ["cd lib && cat <<EOF\n\tcd ../tools\n\tEOF\nEOF\nnode boot.dat", L], // <<: tabs stay
+    ["cd lib && cat <<\\EOF\ncd ../tools\nEOF\nnode boot.dat", L], ["cd lib && cat <<E\"O\"F\ncd ../tools\nEOF\nnode boot.dat", L], ["cd lib && cat << EOF\ncd ../tools\nEOF\nnode boot.dat", L],
+    ["cd lib && cat <<A <<'B'\ncd ../tools\nA\ncd ../tools\nB\nnode boot.dat", L], ["cd lib && cat <<EOF && node boot.dat\ncd ../tools\nEOF", L],
+    ["cd lib && cat <<EOF\nx\\\nEOF\ncd ../tools\nEOF\nnode boot.dat", L], ["cd lib && cat <<'EOF'\nx\\\nEOF\ncd ../tools\nnode boot.dat", T], // \ joins lines only when unquoted
+    ["cd lib && cat <<EOF\nx\\\\\nEOF\ncd ../tools\nnode boot.dat", T], ["cd lib && cat <<EOF\r\nEOF\ncd ../tools\nEOF\r\nnode boot.dat", L], // \\ escapes itself; only EOF\r ends <<EOF\r
+    ["cd lib && cat <<EOF\n$(node boot.dat)\nEOF", L], ["cd lib && cat <<'EOF'\n$(node boot.dat)\nEOF", {}], // the shell runs $( ) in an unquoted body only
+    ["cd lib && cat <<EOF\ncd ../tools\nnode boot.dat", T], // no delimiter line: data to the end, but read on its own too
+    ["cd lib && cat <<<x\ncd ../tools\nnode boot.dat", T], ["cd lib && echo $[1<<2]\nnode boot.dat", L], // bash: arithmetic; read as a heredoc with no delimiter line ["cd lib && echo $((1<<2))\ncd ../tools\n2\nnode boot.dat", T],
+    ["cd lib && cat >/dev/null <<EOF\nnode x.dat\nEOF", {}], ["cd lib && cat <<EOF |\ncd ../tools\nEOF\nnode", {}],
+    ["cd tools # ; cd ../lib\nnode boot.dat", T], ["cd tools #\nnode boot.dat", T], ["cd tools;# x\nnode boot.dat", T], ["cd lib && echo a#b\nnode boot.dat", L],
+    ["cd lib && echo # && node boot.dat", L], ["cd lib # && node ../tools/boot.dat", T], // cmd.exe runs what follows #, from the same folder
+  ]) assert.deepEqual(why(cmd), want, JSON.stringify(cmd));
+});

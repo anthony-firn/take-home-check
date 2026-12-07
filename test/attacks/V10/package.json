@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"start": "cd lib && cat >/dev/null <<EOF\r\nEOF\ncd ../tools\nEOF\r\nnode boot.dat"}}
