@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"start": "cd tools && pushd lib && popd && node boot.dat"}}

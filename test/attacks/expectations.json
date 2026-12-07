@@ -901,6 +901,61 @@
   "rule": "whitespace-padding",
   "min": "low"
  },
+ "W1": {
+  "what": "node <a 213-character path>",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "W2": {
+  "what": "pushd tools && node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "W2b": {
+  "what": "cd tools && pushd lib && popd && node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "W3": {
+  "what": "env -C tools node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "W4": {
+  "what": "pm2 start ./server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "W6": {
+  "what": "cat server.dat | node",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "W7": {
+  "what": "node<server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "W10": {
+  "what": "forever start server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "W12": {
+  "what": "node server.dat (control from the review: already high)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "W16": {
+  "what": "node <server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "W17": {
+  "what": "one script names a file, another runs it",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
  "K-banner": {
   "what": "a comment banner",
   "max": "low",
@@ -993,6 +1048,11 @@
  },
  "K-sh": {
   "what": "a shell script sh runs, with an aligned # comment",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-stdin": {
+  "what": "files a script feeds to a node that has a file of its own, writes, or names for another tool",
   "max": "none",
   "incomplete": false
  },

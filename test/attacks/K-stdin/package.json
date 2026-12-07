@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"a": "node render.js < data/input", "b": "node render.js > logs/out", "c": "cat docs/USAGE | node render.js", "d": "pm2 logs docs/USAGE2", "e": "pm2 start tools/app.py"}}

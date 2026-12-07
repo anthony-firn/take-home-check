@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"a": "cat lib/boot~1.dat", "b": "node lib/boot~1.dat"}}
