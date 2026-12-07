@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"a": "cd 2>/dev/null tools && node render.js < data/input", "b": "2>/dev/null cd tools && cat USAGE > logs/out", "c": "env -i 2>/dev/null -C tools node render.js > logs/out2", "d": "cd 2>/dev/null tools && node data.txt"}}

@@ -874,3 +874,20 @@ test("0.1.8: descriptor copies, <>, cd and env options, case, backslashes, node@
   // A pm2 file that isn't JSON is still run (pm2 runs it as JavaScript); its apps aren't known.
   assert.deepEqual(Object.fromEntries(runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: "pm2 start pm2.json" } }) }, { path: "pm2.json", text: "({ apps: [{ script: './server' + '.dat' }] })" }], tree)), { "pm2.json": R });
 });
+
+test("0.1.9: redirects next to cd, pushd and env; a line break ends a command", () => {
+  const tree = ["package.json", "server.dat", "tools/boot.dat", "tools/data.txt", "render.js", "pm2.json"];
+  const why = (cmd) => Object.fromEntries([...runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: cmd } }) }, { path: "pm2.json", text: '{ "apps": [ { "script": "server.dat" }, ], // pm2 runs this as JavaScript\n}' }], tree)].filter(([p]) => tree.includes(p)));
+  const R = "package.json", N = "package.json names";
+  for (const [cmd, want] of [
+    ["cd 2>/dev/null tools && node boot.dat", { "tools/boot.dat": R }], ["cd -P 2>/dev/null -- tools && node boot.dat", { "tools/boot.dat": R }],
+    ["pushd >/dev/null tools && node boot.dat", { "tools/boot.dat": R }], ["pushd 2>/dev/null -n tools && popd && node boot.dat", { "tools/boot.dat": R }],
+    ["2>/dev/null cd tools && node boot.dat", { "tools/boot.dat": R }], ["X=1 2>x cd tools && node boot.dat", { "tools/boot.dat": R }],
+    ["env -i 2>/dev/null -C tools node boot.dat", { "tools/boot.dat": R }], ["env -C 2>/dev/null tools node boot.dat", { "tools/boot.dat": R }],
+    ["2>/dev/null node < server.dat", { "server.dat": R }], ["<server.dat node", { "server.dat": R }], ["node render.js < server.dat 2>/dev/null", { "render.js": R, "server.dat": N }],
+    ["cd 2>/dev/null tools && node render.js < data.txt", { "render.js": R, "tools/data.txt": N }], ["< server.dat", { "server.dat": N }], ["> server.dat", {}],
+    ["cd tools\nnode boot.dat", { "tools/boot.dat": R }], ["cd tools\r\nnode boot.dat", { "tools/boot.dat": R }], ["cd tools &&\nnode boot.dat", { "tools/boot.dat": R }],
+    ["cat server.dat |\nnode", { "server.dat": R }], ["cd tools \\\nnode boot.dat", {}], ["node 'boot\n.dat' server.dat", { "server.dat": R }],
+    ["pm2 start pm2.json", { "pm2.json": R, "server.dat": R }], // comments and a trailing comma: still followed
+  ]) assert.deepEqual(why(cmd), want, cmd);
+});

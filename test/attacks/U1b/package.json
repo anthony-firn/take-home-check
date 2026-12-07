@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"start": "pushd >/dev/null tools && node boot.dat"}}

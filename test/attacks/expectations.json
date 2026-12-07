@@ -1095,6 +1095,36 @@
   "what": "pm2 start ecosystem.config.cjs (documented: a JavaScript config isn't run to find its apps)",
   "min": "none"
  },
+ "U1": {
+  "what": "cd 2>/dev/null tools && node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "U1b": {
+  "what": "pushd >/dev/null tools && node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "U1c": {
+  "what": "pushd 2>/dev/null -n tools && popd && node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "U2": {
+  "what": "2>/dev/null cd tools && node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "U3": {
+  "what": "env -i 2>/dev/null -C tools node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "U4": {
+  "what": "cd tools, a line break, node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
  "K-banner": {
   "what": "a comment banner",
   "max": "low",
@@ -1207,6 +1237,11 @@
  },
  "K-pm2": {
   "what": "a plain pm2.json: read as a script, its Python apps (by name and by interpreter) not as JavaScript",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-redir": {
+  "what": "redirects next to cd and env, with data files a node with a file of its own reads or writes, and a text file node runs",
   "max": "none",
   "incomplete": false
  },

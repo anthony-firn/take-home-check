@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"start": "env -i 2>/dev/null -C tools node boot.dat"}}

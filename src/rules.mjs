@@ -1196,7 +1196,8 @@ export function scriptTargets(pkgText, dir = "", any = false) {
 }
 
 // The commands of a package.json script: yields [words, op] for each, words with quotes removed, op the operator that
-// ends it ("|", "||", "&&", ";", "&", "(", ")" or ""). Splits on whitespace outside quotes and on those operators; < and
+// ends it ("|", "||", "&&", ";", "&", "(", ")" or ""; a line break counts as ";"). Splits on whitespace outside quotes
+// and on those operators; < and
 // > end a word too (a file descriptor number right before them, as in 2>, is dropped), and the word after a redirect is
 // marked by a STDIN entry before it when it is read (<, <>) or a STDOUT entry when it isn't (>, >>, >|, &>, <<). >&2, <&0,
 // >&- and 2>&1 copy or close a descriptor and name no file. Outside single quotes a backslash escapes a character the
@@ -1219,7 +1220,8 @@ function* shellCommands(cmd) {
     }
     else if (c === "'" || c === '"') { q = c; w ??= ""; }
     else if (c === "\\" && i + 1 < cmd.length) { const d = cmd[++i]; if (d !== "\n") w = (w ?? "") + (ESCAPED.test(d) ? d : "\\" + d); } // \ and a line break: the line goes on
-    else if (c === " " || c === "\t" || c === "\n" || c === "\r") end();
+    else if (c === "\n") { end(); if (words.length) yield [words, ";"]; words = []; } // a line break ends a command, as ; does
+    else if (c === " " || c === "\t" || c === "\r") end();
     else if (c === "<" || c === ">") {
       if (w !== null && /^\d+$/.test(w)) w = null;
       end(); if (cmd[i - 1] === c) continue; // >> and <<: the first one marked the word
@@ -1345,8 +1347,10 @@ function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs
   for (const cmd of cmds) {
     if (typeof cmd !== "string") continue;
     let cwd = dir, piped = null; const stack = [];
-    for (const [words, op] of shellCommands(cmd)) {
-      let i = 0; while (i < words.length - 1 && typeof words[i] === "string" && /^[A-Za-z_]\w*=/.test(words[i])) i++; // NODE_ENV=x node a
+    for (const [all, op] of shellCommands(cmd)) {
+      const words = [], redirects = []; // each redirect and its word set aside, wherever it stands (2>/dev/null cd tools)
+      for (let k = 0; k < all.length; k++) { const w = all[k]; if (typeof w === "string") words.push(w); else if (typeof all[k + 1] === "string") redirects.push([w, all[++k]]); }
+      let i = 0; while (i < words.length - 1 && /^[A-Za-z_]\w*=/.test(words[i])) i++; // NODE_ENV=x node a
       const c0 = words[i], fed = piped; piped = null;
       if (c0 === "cd" || c0 === "pushd" || c0 === "popd") { // cd -P, -L, -e, -@ and pushd/popd -n come before the folder; -- ends them
         let k = i + 1, n = false;
@@ -1371,12 +1375,11 @@ function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs
         if (o === "C") here = chdir(here, v);
       }
       if (here === null) continue;
-      let how = "names", pm2 = false, script = false, redirect = null; const own = [], inn = [];
+      let how = "names", pm2 = false, script = false; const own = [], inn = [];
+      for (const [r, w] of redirects) if (r === STDIN && !w.startsWith("-")) inn.push(...find(here, w)); // node < a.dat; > out.log is written, not read
       for (let j = i; j < words.length; j++) {
         const w = words[j];
-        if (w === STDIN || w === STDOUT) { redirect = w; continue; }
-        if (typeof w !== "string" || skip.has(j)) continue;
-        if (redirect) { const r = redirect; redirect = null; if (r === STDIN && !w.startsWith("-")) inn.push(...find(here, w)); continue; } // node < a.dat; > out.log is written, not read
+        if (skip.has(j)) continue;
         const b = commandName(w), runs = runner(w) || (b !== "pm2" && MANAGERS.has(b) ? "pm" : "");
         if (how === "names" && (b === "pm2" || b === "pm2-runtime" || b === "pm2-dev")) pm2 = true; // these read config files
         if (how === "names" && b === "pm2") continue;
