@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.7 (2026-12-06)
+
+A sixth review found seven ways a `package.json` script can run a file that 0.1.6 read only by its first bytes, or as data, with exit 0. None was in "What it doesn't do", and one made a README claim false:
+
+- README: "any word after the command that names a file in the repo counts". A word over 200 characters didn't (`node <a 213-character path>`).
+- Not followed and not documented: `pushd tools && node boot.dat`, `env -C tools node boot.dat`, `node<server.dat` and `node <server.dat`, `cat server.dat | node`, `pm2 start ./server.dat` and `forever start server.dat`.
+
+While fixing these we found that 0.1.6 also took a file redirected into or out of a `node` that runs a file of its own (`node render.js < data/input`, `node render.js > logs/out`) for a file Node runs, and rated its text as JavaScript. That false positive is now a control.
+
+Changes:
+
+- Script words are looked up in the repo's file list one folder at a time, so a word of any length counts, a lookup costs the same however deep the folder is, and only files that exist come out. A 1.5 MB hostile script takes under half a second.
+- `pushd X` moves like `cd X` and `popd` moves back; `env -C X` (`--chdir`) sets the folder for its command.
+- `<` and `>` end a word. A file fed to `node`, `sh` or `bash` on stdin (`node < x`, `cat x | node`) is read as what that command runs when it has no file of its own, and as data otherwise. A file after `>` is written, not read, so it isn't followed.
+- `pm2 start`, `pm2-runtime`, `pm2-dev` and `forever` run a file with Node unless its name says another interpreter (`.py`, `.rb`, `.sh` and so on).
+- When one script runs a file and another only names it, the file is read as code whichever comes first.
+- README: "What it doesn't do" adds the stdin, pipe and process-manager forms that still aren't followed (a flag with a value before `<`, process substitution, a pipe through another command, `supervisor`, a `Procfile`, a `Makefile` target). Such a file is read if it is text, but rated by its name.
+- **Regression gate:** 11 samples (W1, W2, W2b, W3, W4, W6, W7, W10, W12, W16, W17) and 1 control (files redirected into or out of a `node` that has a file of its own, piped into one, or named by `pm2 logs`, and a Python file that `pm2 start` runs), now 195 samples and 22 controls. Reverting each fix from 0.1.4 to 0.1.7 one at a time, 57 reverts in all, fails the gate 50 times, including 11 of the 12 reverts of what 0.1.7 adds; the other 7 each fail a unit test (the 0.1.5 script-path forms, the 0.1.4 forms for a path starting with `.` and for `./bin/www`, skipping `NODE_ENV=x` before a command, and pm2 running `.py` files with Python).
+- Against 0.1.6 on the five repos in the README's false-positive table: no finding and no read count changes. Across those repos and the six `node_modules` folders on our machine, 2,138 `package.json` files make the reader follow exactly the same files, for the same reasons, as in 0.1.6. The rules' checks themselves are unchanged. The malicious fixtures still give 69 findings, 43 of them high.
+
 ## 0.1.6 (2026-12-06)
 
 A fifth adversarial review found code rated low because a `//` after a gap was taken for a comment when it wasn't one, files a `package.json` script runs left unread with a clean exit, and a char-code claim wider than what is found. These claims in the 0.1.5 notes and README were false:
