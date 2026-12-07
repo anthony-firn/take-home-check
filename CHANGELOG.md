@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.17 (2026-12-07)
+
+A sixteenth review passed 0.1.16 and made two suggestions, both taken. No change to what is detected.
+
+- **The line-by-line reading has gate samples of its own.** R16N1 (the review's N1): a quoted heredoc body holds `say "hi`; after it come `a[1<<2]=x` and `\"x ; node boot.dat ; echo \"`, and bash runs `node boot.dat`. The second reading's `"` takes the rest of the script, and the word read from it turns `\"` into `"`, so there `"x ; node boot.dat ; echo "` is one quoted command word on one line, which nothing reads. Only the line-by-line reading reads `node boot.dat`. Every version since 0.1.7 rates it high. R16N3 is the same with `"${x:-'"'}"` as the body line (0.1.7: none). Without the line-by-line reading, both are none, so removing that reading now fails the gate.
+- **The cap on marks per line is no longer silent.** When the line-by-line reading would take more than 9 quotes or `` ` … `` on one line as plain characters (`LIMITS.maxLineMarks`; a real line needs at most 3), it is dropped as before, and the scan now lists that as a gap: Incomplete, exit 3. A unit test lowers the cap to reach it. The README's list of caps names it.
+- **Reverting each part:** removing the line-by-line reading now fails the gate (R16N1, R16N3); in 0.1.16 it failed no test. Removing the cap check (for quotes or for `` ` … ``), the gap it records, or the reading's passing that gap on each fails the new unit test.
+- Against 0.1.16: across the five repos in the README's false-positive table and the six `node_modules` folders on our machine, 2,138 `package.json` files make the reader follow exactly the same files, and F1 to F16 give the same findings and make it follow the same files.
+
 ## 0.1.16 (2026-12-07)
 
 A fifteenth review found **a regression against 0.1.10 and 0.1.14** in the line-by-line reading that 0.1.15 rewrote.

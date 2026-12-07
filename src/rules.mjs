@@ -49,6 +49,7 @@ export const LIMITS = {
   pm2AppWork: 128,                // what following one pm2 app from one folder costs, out of 8 times the length of all the
                                   // package.json and pm2 files of a scan plus 64 KB; past that: Incomplete
   maxCandidateFolders: 64,        // folders a package.json's scripts name or reach, where the second reading looks words up
+  maxLineMarks: 9,                // quotes or ` … ` the line-by-line reading takes as plain on one line; more: no such reading, Incomplete
 };
 const kb = (n) => Math.round(n / 1000);
 export const limitText = {
@@ -1234,8 +1235,8 @@ const FOLDER_WORD = /(?:^|[\s;&|(`"'])(?:cd|pushd|chdir)(?:\s+-[LPe@n]+)*\s+(?:-
 const PLAIN = /[^ \t\n\r'"\\<>&|;()]+/y, IN_DOUBLE = /[^"\\]+/y, IN_SINGLE = /[^']+/y, LINE_DOUBLE = /[^"\\\n]+/y, LINE_SINGLE = /[^'\n]+/y, FD = /[ \t]*(?:\d+-?|-)(?=[\s'"\\<>&|;()]|$)/y;
 const ESCAPED = /[\s'"\\<>&|;()$`*?[\]{}~#!=]/, ESCAPED_IN_DOUBLE = /[$`"\\]/;
 // marks (for lineLocal, in mode "plain"): a ' or " still open at a line break, or a ` … ` that is, is added to marks and
-// taken as a plain character, and reading goes on right after it (reads: how often on this line; past 9, marks is
-// emptied and reading stops).
+// taken as a plain character, and reading goes on right after it (reads: how often on this line; past
+// LIMITS.maxLineMarks, marks.over is set and reading stops).
 export function* shellCommands(cmd, mode = "sh", marks = null) {
   let words = [], w = null, q = "", qAt = 0, here = null, arith = 0, own = null, lead = true, timed = false, le = -1, reads = 0; const docs = [], apart = [], xs = []; // here: a << waiting for its word
   // lead: every word so far is one after which (( starts arithmetic (if, while, !…, and time's options: timed); xs: the ${, $[ and ( open in them
@@ -1244,7 +1245,7 @@ export function* shellCommands(cmd, mode = "sh", marks = null) {
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
     if (q) {
-      if (marks && (c === "\n" || (c === "\\" && cmd[i + 1] === "\n"))) { if (++reads > 9) return marks.clear(); marks.add(qAt); q = ""; w = ""; i = qAt; continue; } // open at a line break
+      if (marks && (c === "\n" || (c === "\\" && cmd[i + 1] === "\n"))) { if (++reads > LIMITS.maxLineMarks) return void (marks.over = true); marks.add(qAt); q = ""; w = ""; i = qAt; continue; } // open at a line break
       const r = run(q === '"' ? (marks ? LINE_DOUBLE : IN_DOUBLE) : marks ? LINE_SINGLE : IN_SINGLE, i);
       if (r) { w += r; i += r.length - 1; } else if (c === q) q = "";
       else if (c === "\\" && i + 1 < cmd.length) { const d = cmd[++i]; if (d !== "\n") w += ESCAPED_IN_DOUBLE.test(d) ? d : "\\" + d; } else w += c;
@@ -1290,7 +1291,7 @@ export function* shellCommands(cmd, mode = "sh", marks = null) {
     else if (c === "`" && mode !== "cmd") {
       if (marks && le < i && (le = cmd.indexOf("\n", i)) < 0) le = cmd.length;
       const e = backtick(cmd, i + 1, marks ? le : cmd.length);
-      if (marks && e.end === le && le < cmd.length) { if (++reads > 9) return marks.clear(); marks.add(i); w = (w ?? "") + c; continue; } // open at a line break
+      if (marks && e.end === le && le < cmd.length) { if (++reads > LIMITS.maxLineMarks) return void (marks.over = true); marks.add(i); w = (w ?? "") + c; continue; } // open at a line break
       apart.push([SUB, e.text, (own ??= {})]); w = (w ?? "") + "`"; i = e.end; } // `node a`: its text is run
     else { // || c: always moves on; ${ } and $[ ] (bash) hold no heredoc: a } closes only a ${, a ] only a $[
       const r = run(PLAIN, i) || c; w = (w ?? "") + r; i += r.length - 1;
@@ -1308,9 +1309,10 @@ export function* shellCommands(cmd, mode = "sh", marks = null) {
 // leaves open at a line break is a plain character from where it opened, and reading goes on right after it, so data
 // (Here's how, x '`, "${x:-'"'}") can't make that reading take the rest of the script for one word. What closes on its
 // line keeps its meaning. A line needs at most 3 marks (after an unpaired ' it holds no other ', so each is of another
-// kind); past 9 there is no such reading. [] if nothing is open at any line break.
-export function lineLocal(s) {
+// kind); past LIMITS.maxLineMarks there is no such reading, and gap says so. [] if nothing is open at any line break.
+export function lineLocal(s, gap = () => {}) {
   const marks = new Set(); for (const _ of shellCommands(s, "plain", marks));
+  if (marks.over) { gap(`a line of a script left a quote or \` … \` open at its end more than ${LIMITS.maxLineMarks} times: the script was not read line by line`); return []; }
   if (!marks.size) return [];
   let out = "", from = 0;
   for (const k of marks) { out += s.slice(from, k) + "\\"; from = k; } // in order: each mark is past the one before
@@ -1501,7 +1503,7 @@ function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs
     let s = ctx.seen.get(at); if (!s) ctx.seen.set(at, (s = new Set()));
     if (!s.has(mode + text)) { s.add(mode + text); scriptWords([text], at, read, ctx, depth + 1, mode); }
   };
-  reading: for (const text of cmds.filter((c) => typeof c === "string")) for (const [cmd, mode] of only ? [[text, only]] : !text.includes("<<") ? [[text, "sh"]] : [[text, "sh"], [text, "plain"], ...lineLocal(text)]) {
+  reading: for (const text of cmds.filter((c) => typeof c === "string")) for (const [cmd, mode] of only ? [[text, only]] : !text.includes("<<") ? [[text, "sh"]] : [[text, "sh"], [text, "plain"], ...lineLocal(text, ctx.gap)]) {
     if ((ctx.left -= cmd.length) < 0) { ctx.gap(BUDGET()); break reading; }
     let cwd = dir, piped = null; const stack = [], at = new Map(); // at: the folder each command with a heredoc or ` … ` started in
     const also = mode === "plain" || mode === "lines" ? cands() : null; // the second reading looks words up in every folder the scripts name, so data can't steer it away

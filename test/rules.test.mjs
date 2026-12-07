@@ -1053,6 +1053,18 @@ test("0.1.14: in the second reading, a pm2 file looked up in every candidate fol
   assert.ok(r.gaps.some((g) => /would take more than/.test(g.reason)), JSON.stringify(r.gaps));
 });
 
+test("0.1.17: past LIMITS.maxLineMarks on one line, the line-by-line reading is dropped and the scan says so", () => {
+  // A real line needs at most 3 marks (one of each kind), so the cap is lowered here to reach it.
+  const cap = LIMITS.maxLineMarks, line = "\" ' `\nx", why = (n) => `a line of a script left a quote or \` … \` open at its end more than ${n} times: the script was not read line by line`;
+  try {
+    LIMITS.maxLineMarks = 2; const gaps = [];
+    assert.deepEqual(lineLocal(line, (g) => gaps.push(g)), []); assert.deepEqual(gaps, [why(2)]);
+    const r = runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: "cd lib && : <<A\n" + line + "\nA\nnode boot.dat" } }) }], ["package.json", "lib/boot.dat"]);
+    assert.deepEqual(r.gaps, [{ path: "package.json", reason: why(2) }]); // Incomplete (exit 3)
+    LIMITS.maxLineMarks = 3; assert.deepEqual(lineLocal(line, () => assert.fail("no gap at 3 marks")), [["\\\" \\' \\`\nx", "lines"]]);
+  } finally { LIMITS.maxLineMarks = cap; }
+});
+
 test("0.1.16: the line-by-line reading marks what the plain tokenizer itself leaves open at a line break", () => {
   const one = (s) => { const r = lineLocal(s); return r.length ? r[0][0] : s; };
   for (const [s, want] of [

@@ -1440,6 +1440,16 @@
   "rule": "whitespace-padding",
   "min": "high"
  },
+ "R16N1": {
+  "what": "a quoted body's say \"hi, then a[1<<2]=x and \\\"x ; node boot.dat ; echo \\\" (bash runs node boot.dat): the second reading's \" takes the rest, and the word read from it unescapes \\\" into a one-line quoted command; only the line-by-line reading reads node boot.dat (review N1)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R16N3": {
+  "what": "R16N1 with \"${x:-'\"'}\" for the body line (review N3)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
  "K-banner": {
   "what": "a comment banner",
   "max": "low",
