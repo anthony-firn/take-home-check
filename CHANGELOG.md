@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.9 (2026-12-07)
+
+An eighth review found three forms inside the README's list of understood shell syntax that left the file a script runs unread, with exit 0 (0.1.7 missed them too), and one limit stated wider than the code:
+
+- `cd 2>/dev/null tools && node boot.dat`, `pushd >/dev/null tools && …` and `pushd 2>/dev/null -n tools && popd && …`: the redirect was read as the folder, so the rest of the script was skipped.
+- `2>/dev/null cd tools && node boot.dat`: only `NAME=value` was skipped before the command, so the `cd` wasn't seen.
+- `env -i 2>/dev/null -C tools node boot.dat`: the `env` options stopped at the redirect.
+- README and the 0.1.8 changelog: an app in a pm2 `.json` file was said to be followed only "when JSON can read it". The reader also accepts comments and trailing commas, so such a file's apps are followed too; the limit is now stated that way (unquoted keys or single quotes are not read).
+
+Changes:
+
+- Each redirect and its word are set aside before the command word, the `cd`, `pushd` and `popd` arguments and the `env` options are read, wherever they stand; files fed on stdin are taken from them as before.
+- A line break between commands ends a command, as `;` does (`"cd tools\nnode boot.dat"`). A backslash before the line break still continues the line.
+- README: "What it doesn't do" adds line breaks to the syntax the script reader understands, and How it works says a redirect next to `cd`, `pushd` or `env` is read.
+- **Regression gate:** 6 samples (U1, U1b, U1c, U2, U3, U4) and 1 control (redirects next to `cd` and `env` with data files read, written or named, and a text file `node` runs), now 229 samples and 26 controls. Reverting each of the two 0.1.9 fixes fails the gate (U1 to U3 and U4).
+- Against 0.1.8: across the five repos in the README's false-positive table and the six `node_modules` folders on our machine, 2,138 `package.json` files make the reader follow exactly the same files, for the same reasons. The rules' checks are unchanged, and the malicious fixtures still give 69 findings, 43 of them high.
+
 ## 0.1.8 (2026-12-06)
 
 A seventh review found six ways a `package.json` script can run a file that 0.1.7 read only by its first bytes, or as data, with exit 0. Two of them are regressions from 0.1.6, two made README claims false, and one sentence in "What it doesn't do" was false on its own:
@@ -19,7 +36,7 @@ Changes:
 - `cd` skips `-P`, `-L`, `-e`, `-@` and `--`, and a folder that isn't in the repo (one the script makes first: `mkdir -p dist && cd dist && node ../server.dat`) is taken as an empty one, so `..` from it still finds files; before, every later command in the script was skipped. Past the repo's root nothing is followed, as before; `pushd -n` and `popd -n` change only the stack; `pushd` alone swaps; `popd` on an empty stack stays where it is, as bash does. `env` reads `-C` inside combined options (`-iC tools`, `-iCtools`), and skips the values of `-u`, `-a` and `-P`.
 - A script word that names no file exactly is looked up without regard to case (and Unicode normalization), as macOS and Windows open files; only files that exist come out, and a name matching several such files counts for each. Outside single quotes a backslash before an ordinary character is kept, and tried both as sh reads it (an escape) and as cmd.exe does (a folder separator).
 - A runner's name counts with a version or in another case (`node@20`, `tsx@4`, `Node`, `node.exe`). A file fed by `<` to the command before a pipe into `node` (`cat < x | node`) is run like `cat x | node`.
-- pm2 runs a file whose name holds `.json` as JavaScript (it evaluates it in parentheses), so `pm2 start x.json` (also `restart`, `reload`, `startOrRestart` and the like, `pm2-runtime` and `pm2-dev`) reads that file as a script. When JSON can read it, each app's `script` (from its `cwd`) and the files in its `node_args` are run by Node unless the app's `interpreter` or the script's name says otherwise. pm2 config files written as JavaScript (`ecosystem.config.js`) or YAML are read but never run to find their apps; that, forever's JSON files and the other limits are listed in "What it doesn't do".
+- pm2 runs a file whose name holds `.json` as JavaScript (it evaluates it in parentheses), so `pm2 start x.json` (also `restart`, `reload`, `startOrRestart` and the like, `pm2-runtime` and `pm2-dev`) reads that file as a script. When it is JSON (comments and trailing commas allowed), each app's `script` (from its `cwd`) and the files in its `node_args` are run by Node unless the app's `interpreter` or the script's name says otherwise. pm2 config files written as JavaScript (`ecosystem.config.js`) or YAML are read but never run to find their apps; that, forever's JSON files and the other limits are listed in "What it doesn't do".
 - The web page now fetches script targets in up to three rounds within its 15-file budget, so it also reads the files a pm2 file or a fetched target names.
 - README: "What it doesn't do" corrects the Procfile and Makefile sentence, adds the forms above that still aren't followed, and says which shell syntax the script reader understands: plain words, quotes and backslashes, `NAME=value`, `&&`, `||`, `;`, `&`, `|`, `|&`, redirects including descriptor copies, `cd`, `pushd`, `popd`, `env -C` and pm2's JSON files. Any other shell syntax may hide a file.
 - **Regression gate:** 28 samples (Y1 to Y9b: each form above, plus `&>`, `>|`, `Node`, `node.exe`, a pm2 app's `node_args`, `pm2 startOrRestart`, `pushd -n` and `pushd` alone, a folder the script makes, and the documented Y3d, `pm2 start ecosystem.config.cjs`) and 3 controls (descriptor copies next to files that a `node` with a file of its own reads or writes, names that match no file even without regard to case, and a plain `pm2.json` with Python apps), now 223 samples and 25 controls. Reverting each fix from 0.1.4 to 0.1.8 one at a time, 82 reverts in all, fails the gate 74 times, including 24 of the 25 reverts of what 0.1.8 adds; the other 8 each fail a unit test (the 0.1.5 script-path forms, the 0.1.4 forms for a path starting with `.` and for `./bin/www`, skipping `NODE_ENV=x` before a command, pm2 running `.py` files with Python, and names that differ only in Unicode normalization).
