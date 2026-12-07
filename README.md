@@ -3,10 +3,10 @@
 **Check a recruiter's coding take-home for malware before you run it.** It reads the repo as text and flags the tricks fake-interview campaigns use: VS Code tasks that run when you open the folder, install scripts, "fonts" that are really JavaScript, payload URLs hidden in `.env`. It never runs anything.
 
 ```sh
-npx github:anthony-firn/take-home-check#v0.1.9 ./the-take-home
+npx github:anthony-firn/take-home-check#v0.1.10 ./the-take-home
 ```
 
-The `#v0.1.9` pins a release tag, so you run a reviewed release rather than whatever is on `main` today. The npm package is not published yet.
+The `#v0.1.10` pins a release tag, so you run a reviewed release rather than whatever is on `main` today. The npm package is not published yet.
 
 ![take-home-check flagging a VS Code task that runs on folder open, a font file that is really obfuscated JavaScript, and a base64-hidden payload URL](docs/demo.svg)
 
@@ -15,8 +15,8 @@ The `#v0.1.9` pins a release tag, so you run a reviewed release rather than what
 
 <!-- demo:start -->
 ```console
-$ npx github:anthony-firn/take-home-check#v0.1.9 ./crypto-dashboard
-take-home-check 0.1.9  ./crypto-dashboard
+$ npx github:anthony-firn/take-home-check#v0.1.10 ./crypto-dashboard
+take-home-check 0.1.10  ./crypto-dashboard
 Read 7 of 7 files (nothing was run).
 
 [HIGH] VS Code task that runs when you open the folder  (vscode-folder-open)
@@ -58,20 +58,20 @@ Since 2023, attackers linked to North Korea have posed as recruiters and sent de
 git clone https://github.com/<owner>/<assignment> the-take-home
 
 # 2. Check it. Don't open it in an editor or run npm install first.
-npx github:anthony-firn/take-home-check#v0.1.9 ./the-take-home
+npx github:anthony-firn/take-home-check#v0.1.10 ./the-take-home
 ```
 
 Or skip the clone:
 
 ```sh
-npx github:anthony-firn/take-home-check#v0.1.9 https://github.com/<owner>/<assignment>   # into memory; nothing written to disk
-npx github:anthony-firn/take-home-check#v0.1.9 ./assignment.zip                           # .zip, .tar or .tar.gz, read without unpacking
+npx github:anthony-firn/take-home-check#v0.1.10 https://github.com/<owner>/<assignment>   # into memory; nothing written to disk
+npx github:anthony-firn/take-home-check#v0.1.10 ./assignment.zip                           # .zip, .tar or .tar.gz, read without unpacking
 ```
 
 Without npx, clone the tool at the release tag and run it with Node 20 or later:
 
 ```sh
-git clone --branch v0.1.9 https://github.com/anthony-firn/take-home-check
+git clone --branch v0.1.10 https://github.com/anthony-firn/take-home-check
 node take-home-check/bin/take-home-check.mjs ./the-take-home
 ```
 
@@ -125,7 +125,7 @@ Each rule has a malicious test fixture that triggers it and a harmless "twin" th
 
 ## What it doesn't do
 
-**No finding does not mean safe.** take-home-check is a heuristic aid for the person reviewing the code: it points at known tricks so you know where to read first. It cannot prove a repo is safe, and eight rounds of adversarial review found new ways past it each time. Run unknown code only in a disposable VM or container, whatever the result.
+**No finding does not mean safe.** take-home-check is a heuristic aid for the person reviewing the code: it points at known tricks so you know where to read first. It cannot prove a repo is safe, and nine rounds of adversarial review found new ways past it each time. Run unknown code only in a disposable VM or container, whatever the result.
 
 - **It is a heuristic, not a sandbox or an antivirus.** It matches known tricks in the text of the files it reads. A new trick, or a known one written differently, can get past it. A clean result means "nothing from this list", not "safe".
 - **It doesn't install or inspect dependencies.** A malicious package named in `package.json` but not committed is invisible to it. Use a dependency scanner such as `npm audit`, [OSV-Scanner](https://github.com/google/osv-scanner) or [Socket](https://socket.dev/) for that. Lookalike package names are checked against a short built-in list only.
@@ -139,7 +139,7 @@ Each rule has a malicious test fixture that triggers it and a harmless "twin" th
   - Padding broken up by other characters (`;` or an empty `/**/` every 59 spaces) isn't seen as one gap.
   - `.vue`, `.svelte` and `.astro` files, and inline `<script>` in HTML, are not read as scripts, so the JavaScript checks don't see that code.
   - `eval-dynamic` finds `eval(…)`, `new Function(…)`, `Function(…)` called on the spot, `.constructor.constructor(…)` and Node's `vm` functions by name. Other spellings that run a string are not found: `globalThis.Function(…)`, `Function` under another name (`const Fn = Function`), a comment or a line break between `Function` and `(`, `(0, Function)(…)`, `Reflect.apply(Function, …)`, `globalThis["Function"](…)`, `Function.call(…)`, `[]["constructor"]["constructor"](…)`, an arrow function's `.constructor(…)`, a name written with a unicode escape (`\u0065val(…)`), `require("vm")["runInThisContext"](…)`, `Module.prototype._compile`, `import()` of a `data:` URL and a `Worker` with `eval: true`. The text they run is still a finding when it is decoded with `atob` or `Buffer.from(…, "base64")`, or built from eight or more numbers written in one `String.fromCharCode` or `fromCodePoint` call (also over several lines, as prettier wraps a long call, and through `String["fromCharCode"]`, `.apply`, `.call` or a spread array literal). It isn't found when the codes are split over several calls of fewer than eight, spread from a variable (`fromCharCode(...codes)`), mapped one at a time (`.map((c) => String.fromCharCode(c))`) or written as sums (`98+1`), nor with other encodings such as byte arrays (`Buffer.from([99, …])`) or hex escapes (`"\x63\x6f…"`), nor when the text is written out in plain sight.
-  - Some ways of loading a file aren't followed, so a payload in a file with a non-code name goes unread with no finding: `require` under another name (`const load = require; load("./x.dat")`), `node -e "require('./x.dat')"`, a module name built from character codes, a path built any other way (`require(dir + "/x.dat")`, `require(__dirname + "/lib/" + "boot.dat")`, `require("./lib/" + "boot.dat")`, `path.resolve(__dirname + "/x.dat")`, `path.join(process.cwd(), …)`), and `npm --prefix .github start` (a `package.json` under `.github/` is taken for a GitHub Action's and names nothing). A word of a script that names a file only through a variable, a glob or an absolute path (`node $DIR/x.dat`) isn't followed either, nor is a file that a `Procfile` or a `Makefile` target runs, nor an app in a pm2 config file written as JavaScript or YAML (`ecosystem.config.js`, `process.yml`: read, but never run to find their apps), in a pm2 `.json` file that isn't JSON even with comments and trailing commas allowed (unquoted keys or single quotes, say; pm2 runs it as JavaScript, so the file itself is read as a script) or that one `package.json` starts from more than 8 folders, or in a forever JSON file. Such a file is read only by its first bytes. Nor is a file a script feeds to Node in other ways: on stdin when a flag with a value comes first (`node --title x < x.dat`), from a process substitution (`node <(cat x.dat)`), through a pipe from any command but the one right before `node` (`cat x.dat | tr -d x | node`), or by a process manager it doesn't know (`supervisor x.dat`). Such a file is still read if it is text, but rated by its name. In general, the script reader understands only plain words, quotes and backslashes, `NAME=value` before a command, `&&`, `||`, `;` and line breaks, `&`, `|` and `|&`, redirects (`<`, `<>`, `>`, `>>`, `>|`, `&>`, `<<` and descriptor copies such as `2>&1`), `cd`, `pushd` and `popd` (as bash runs them: dash, the `sh` of Debian and Ubuntu, has no `pushd`), `env -C` and pm2's JSON files. Any other shell syntax may hide a file (`node $(echo x.dat)`, `eval`, a shell function, `cd -`, `pushd +1`, cmd.exe's `cd /d`). A file preloaded through `node-options` in `.npmrc` isn't read either, but that `.npmrc` line is a high finding of its own. A `.js` file that only a CI workflow runs is not read as a script either: it runs on GitHub's machines, not yours.
+  - Some ways of loading a file aren't followed, so a payload in a file with a non-code name goes unread with no finding: `require` under another name (`const load = require; load("./x.dat")`), `node -e "require('./x.dat')"`, a module name built from character codes, a path built any other way (`require(dir + "/x.dat")`, `require(__dirname + "/lib/" + "boot.dat")`, `require("./lib/" + "boot.dat")`, `path.resolve(__dirname + "/x.dat")`, `path.join(process.cwd(), …)`), and `npm --prefix .github start` (a `package.json` under `.github/` is taken for a GitHub Action's and names nothing). A word of a script that names a file only through a variable, a glob or an absolute path (`node $DIR/x.dat`) isn't followed either, nor is a file that a `Procfile` or a `Makefile` target runs, nor an app in a pm2 config file written as JavaScript or YAML (`ecosystem.config.js`, `process.yml`: read, but never run to find their apps), in a pm2 `.json` file that isn't JSON even with comments and trailing commas allowed (unquoted keys or single quotes, say; pm2 runs it as JavaScript, so the file itself is read as a script) or that one `package.json` starts from more than 8 folders, or in a forever JSON file. Such a file is read only by its first bytes. Nor is a file a script feeds to Node in other ways: on stdin when a flag with a value comes first (`node --title x < x.dat`), from a process substitution (`node <(cat x.dat)`), through a pipe from any command but the one right before `node` (`cat x.dat | tr -d x | node`), or by a process manager it doesn't know (`supervisor x.dat`). Such a file is still read if it is text, but rated by its name. In general, the script reader understands only plain words, quotes and backslashes, `NAME=value` before a command, `&&`, `||`, `;` and line breaks, `&`, `|` and `|&`, redirects (`<`, `<>`, `>`, `>>`, `>|`, `&>`, `<<<` and descriptor copies such as `2>&1`), heredocs (`<<EOF`, `<<-EOF`, `<<'EOF'`: the body is data up to its delimiter line, or to the end of the script if none comes; a body with no delimiter line, or one holding `$( … )` under an unquoted delimiter, is also read as commands on its own), `#` comments (skipped as sh skips them, and also read as commands on their own, from the same folder, as cmd.exe, npm's shell on Windows, runs that text), `cd`, `pushd` and `popd` (as bash runs them: dash, the `sh` of Debian and Ubuntu, has no `pushd`), `env -C` and pm2's JSON files. Any other shell syntax may hide a file (`node $(echo x.dat)`, `eval`, a shell function, `cd -`, `pushd +1`, cmd.exe's `cd /d`): so may a heredoc fed to `node` (`node <<EOF` with `require('./x.dat')` in its body), a `cd` inside `$( … )` or a `( … )` subshell, on one line or several (the reader takes the folder change to last after it), and `<<` in bash's `$[ ]` or `(( ))` arithmetic, which is read as a heredoc, as dash reads it (in `$(( ))` it is not). A file preloaded through `node-options` in `.npmrc` isn't read either, but that `.npmrc` line is a high finding of its own. A `.js` file that only a CI workflow runs is not read as a script either: it runs on GitHub's machines, not yours.
 - **Anything it did not read is listed**: files over 1.5 MB, encrypted archive entries, archives inside the repo, and files past the file-count or memory limits. Any of those makes the verdict **Incomplete** and the exit code 3 (`--allow-incomplete` accepts it). A setup file over 1.5 MB (`package.json`, `.vscode`, git config) is a high finding of its own, and its start is still checked. Links and unsafe archive entries are reported as findings (a link inside a `.git` folder, or a git folder stored under another name, is high: git follows it to config or hooks), and paths you `--exclude` and git's object store (`.git/objects` and the like, which runs nothing) are listed; none of these counts as a gap.
 
 ## False positives on real projects
@@ -162,9 +162,9 @@ take-home-check is built for take-home-sized repos: a few hundred files you are 
 
 0.1.7 changes nothing on these five repos either: across them and the six `node_modules` folders, 2,138 `package.json` files make the reader follow exactly the same files as 0.1.6.
 
-0.1.8 and 0.1.9 change nothing on them either: the same 2,138 `package.json` files make the reader follow exactly the same files as 0.1.7.
+0.1.8, 0.1.9 and 0.1.10 change nothing on them either: the same 2,138 `package.json` files make the reader follow exactly the same files as 0.1.7.
 
-None of these findings is malware. Every high is either an honest use of a technique the rules look for (a `curl | sh` installer, a folder-open task, a committed `.exe`) or text that only looks like one (padding inside a string, bundled code). Mediums are mostly `packed-line`, `child-process` and `eval-dynamic` in build scripts, tests and bundles. VS Code and Next.js also pass the 20,000-file limit, so their scans are incomplete. Two harmless shapes are rated lower: padding followed only by comment text (`// ###    ###` banners, aligned comments, lines inside a JSDoc-style `/* */` comment) is low, and a "long comment" that starts inside a string or a regular expression (bundled code) is medium. A regular expression's `.exec(` doesn't count as running code, unless the file sets that name to something that isn't a regular expression. Versions 0.1.1 to 0.1.5 lowered more than that, including some real hidden code (0.1.4 and 0.1.5 only code after a `//` that ends a regular expression). 0.1.6 rates all of it high again, except the shapes listed under [What it doesn't do](#what-it-doesnt-do) (see the [changelog](CHANGELOG.md)). Every attack sample from eight adversarial reviews is committed under [`test/attacks`](test/attacks), with the rule that must catch it and the lowest rating that rule may give, and CI fails if any is rated lower, a harmless control higher, or a scan that must say Incomplete doesn't.
+None of these findings is malware. Every high is either an honest use of a technique the rules look for (a `curl | sh` installer, a folder-open task, a committed `.exe`) or text that only looks like one (padding inside a string, bundled code). Mediums are mostly `packed-line`, `child-process` and `eval-dynamic` in build scripts, tests and bundles. VS Code and Next.js also pass the 20,000-file limit, so their scans are incomplete. Two harmless shapes are rated lower: padding followed only by comment text (`// ###    ###` banners, aligned comments, lines inside a JSDoc-style `/* */` comment) is low, and a "long comment" that starts inside a string or a regular expression (bundled code) is medium. A regular expression's `.exec(` doesn't count as running code, unless the file sets that name to something that isn't a regular expression. Versions 0.1.1 to 0.1.5 lowered more than that, including some real hidden code (0.1.4 and 0.1.5 only code after a `//` that ends a regular expression). 0.1.6 rates all of it high again, except the shapes listed under [What it doesn't do](#what-it-doesnt-do) (see the [changelog](CHANGELOG.md)). Every attack sample from nine adversarial reviews is committed under [`test/attacks`](test/attacks), with the rule that must catch it and the lowest rating that rule may give, and CI fails if any is rated lower, a harmless control higher, or a scan that must say Incomplete doesn't.
 
 Reading a result:
 
@@ -209,7 +209,7 @@ jobs:
           #   test/fixtures
 ```
 
-Outputs: `findings` (count), `high` (count) and `report` (path to the full JSON report). Any other CI can run the CLI directly: `npx --yes github:anthony-firn/take-home-check#v0.1.9 . --fail-on high` (add `--json` for machine-readable output).
+Outputs: `findings` (count), `high` (count) and `report` (path to the full JSON report). Any other CI can run the CLI directly: `npx --yes github:anthony-firn/take-home-check#v0.1.10 . --fail-on high` (add `--json` for machine-readable output).
 
 ## Command line
 
@@ -229,7 +229,7 @@ take-home-check <folder | archive.zip | archive.tar.gz | https://github.com/owne
 
 Exit codes: 0 nothing at or above `--fail-on`, 1 found something, 2 usage or scan error, 3 nothing found but the scan was incomplete.
 
-Node 20 or later. As a library (from git until the npm package is published: `npm install github:anthony-firn/take-home-check#v0.1.9`):
+Node 20 or later. As a library (from git until the npm package is published: `npm install github:anthony-firn/take-home-check#v0.1.10`):
 
 ```js
 import { scan } from "take-home-check";

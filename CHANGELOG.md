@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.10 (2026-12-07)
+
+A ninth review found a **regression** in 0.1.9: its new rule that a line break ends a command also split a heredoc's body into commands. A `cd` or `pushd` line in the body then moved the reader to another folder, though the shell reads those lines as data, so the file the script really runs was read only by its first bytes, with exit 0 (0.1.7 and 0.1.8: high):
+
+- `cd lib && cat >/dev/null <<EOF`, then `cd ../tools`, `EOF` and `node boot.dat` on lines of their own;
+- the same with `<<'EOF'` and `pushd ../tools`, and with `<<-EOF` and a tab-indented body and delimiter.
+
+Changes:
+
+- After `<<` or `<<-`, the lines that follow the next line break are data, up to the line that is the delimiter (its quotes removed; `<<-` strips leading tabs first). Several heredocs on one line are read in order. Under an unquoted delimiter, a body line ending in `\` joins the next, as the shells read it. A delimiter followed by a carriage return is ended only by a line with the same carriage return, as in the shells. With no delimiter line, the body runs to the end of the script. `<<<` here-strings and a `<<` inside `$(( ))` are not heredocs.
+- A body under an unquoted delimiter that holds `$( … )` is also read as commands on its own, since the shell runs what `$( )` holds there (0.1.7 to 0.1.9 followed `$(node boot.dat)` in a body); so is a body with no delimiter line, in case the shell didn't take `<<` for a heredoc.
+- `#` at the start of a word starts a comment that runs to the end of the line, as in sh (`a#b` is one word), so `cd tools # ; cd ../lib` stays in `tools`. cmd.exe, npm's shell on Windows, runs that text, so it is also read as commands on its own, from the same folder: `cd lib && echo # && node boot.dat` still finds `lib/boot.dat`.
+- README: "What it doesn't do" adds heredocs and `#` comments to the syntax the script reader understands, and names what stays a limit: a heredoc fed to `node` (`node <<EOF`), a `cd` inside `$( … )` or a `( … )` subshell, and `<<` in bash's `$[ ]` or `(( ))` arithmetic.
+- **Regression gate:** 11 samples (V1 to V11) and 2 controls (`node x.dat` in a heredoc body that the shell never runs, and `$(node z.dat)` under a quoted delimiter; a `#` comment holding `cd`), now 240 samples and 28 controls. Reverting any one of the eleven parts of the 0.1.10 change fails the gate, and so does reverting 0.1.9's line-break rule (U4, V4, V9).
+- Against 0.1.9: across the five repos in the README's false-positive table and the six `node_modules` folders on our machine, 2,138 `package.json` files make the reader follow exactly the same files, for the same reasons. The rules' checks are unchanged, and the malicious fixtures still give 69 findings, 43 of them high.
+
 ## 0.1.9 (2026-12-07)
 
 An eighth review found three forms inside the README's list of understood shell syntax that left the file a script runs unread, with exit 0 (0.1.7 missed them too), and one limit stated wider than the code:
