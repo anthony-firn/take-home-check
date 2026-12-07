@@ -415,6 +415,11 @@
   "rule": "whitespace-padding",
   "min": "high"
  },
+ "SQ6": {
+  "what": "a regex holding a backtick after if (\u2026): read as division, the next line would be in a template; it is code",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
  "E1": {
   "what": "a misread, then \"/*\"*/* (medium)",
   "rule": "whitespace-padding",

@@ -78,7 +78,7 @@ The output is brief by default; `--explain` adds each rule's reasons and links. 
 - **Nothing runs on install.** `package.json` has no dependencies and no install scripts, and a test keeps it that way. The only network call is the GitHub download you ask for.
 - **It reads, never runs.** Nothing in the repo is imported, evaluated or executed, and links are not followed. Output is cleaned, so a file name can't clear your screen or fake a clean result.
 - **It is tested both ways.** Every rule has a malicious fixture that must trigger it and a harmless twin that must not. The Vite, Next.js, Hardhat and Express starter templates give one finding between them, and [false positives on five big repos](docs/FALSE-POSITIVES.md) are measured.
-- **How it was built.** Built with AI coding agents. Sixteen review rounds, each by a separate AI reviewer agent, attacked releases 0.1.0 to 0.1.16; every bypass they found is a committed test in [`test/attacks`](test/attacks). The [changelog](CHANGELOG.md) records each round, and the bypasses still open are in [docs/LIMITS.md](docs/LIMITS.md).
+- **How it was built.** Built with AI coding agents. Each release from 0.1.1 to 0.1.16 was attacked by a separate AI reviewer agent, sixteen rounds in all; every bypass it found is a committed test in [`test/attacks`](test/attacks). The [changelog](CHANGELOG.md) records each round, and the bypasses still open are in [docs/LIMITS.md](docs/LIMITS.md).
 
 ## What it checks
 
