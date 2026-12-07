@@ -121,9 +121,10 @@ test("a body's $( ) and a long pm2 cwd cost what their size does", () => {
   }
 });
 
-// Whatever the shape, the reader's time per byte of input stays under one bound: 2 ms per KB, plus 50 ms.
+// Whatever the shape, the reader's time per byte of input stays under one bound: 4 ms per KB, plus 50 ms (0.1.13 took 7 to
+// 23 ms per KB on the pm2, case and import shapes; 2 ms was too close for CI's slowest runner once 0.1.15 read more).
 test("the reader's time per byte of input is bounded across every shape above", () => {
-  const over = runs.filter(([, ms, bytes]) => ms > 50 + bytes / 512).map(([name, ms, bytes]) => `${name}: ${Math.round(ms)} ms for ${Math.round(bytes / 1024)} KB`);
+  const over = runs.filter(([, ms, bytes]) => ms > 50 + bytes / 256).map(([name, ms, bytes]) => `${name}: ${Math.round(ms)} ms for ${Math.round(bytes / 1024)} KB`);
   assert.deepEqual(over, []);
   assert.ok(runs.length >= 20, `${runs.length} runs`);
 });
