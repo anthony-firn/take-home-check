@@ -1296,21 +1296,45 @@ export function* shellCommands(cmd, mode = "sh") {
   end(); if (words.length) yield [words, "", own];
   for (const t of apart) yield [t, ";"];
 }
-// The second reading once more, line by line: a ' or " with no closing one on its own line (Here's how, in a body) is a
-// plain character, so data can't make that reading take the rest of the script for one quoted word. [] if none is open.
-// That reading ("lines") follows each command's own words only: what they nest is read by the other two readings.
-function lineQuoted(s) {
-  let out = "", from = 0;
-  for (let i = 0, eol = -1; i < s.length; i++) {
-    if (i > eol) { eol = s.indexOf("\n", i); if (eol < 0) eol = s.length; }
-    const c = s[i];
-    if (c === "\\") { i++; continue; }
-    if (c !== "'" && c !== '"') continue;
-    let j = i + 1; while (j < eol && s[j] !== c) j += c === '"' && s[j] === "\\" ? 2 : 1;
-    if (j < eol) i = j; // closed on its line
-    else { out += s.slice(from, i) + "\\"; from = i; } // \' from here on
+// The second reading once more, line by line: an opener (' " ` $( $(( ${ $[) with no partner on its own line is a plain
+// character, and reading goes on after it as normal text, so data (Here's how, x '`, a $( in usage text) can't make that
+// reading take the rest of the script for one word. What closes on its line keeps its meaning, and what it nests is read
+// as in the other readings. [] if every opener closes on its line.
+export function lineLocal(s) {
+  const marks = []; // [position, length] of each opener taken as plain characters
+  for (let a = 0; a < s.length; ) {
+    let b = s.indexOf("\n", a); if (b < 0) b = s.length;
+    for (let i = a, tries = 0; i < b; tries++) {
+      if (tries === 8) { for (let k = i; k < b; k++) { if (s[k] === "\\") k++; else if (`'"\``.includes(s[k])) marks.push([k, 1]); else if (s[k] === "$" && "({[".includes(s[k + 1])) marks.push([k++, 2]); } break; } // past 8 on one line: every opener left on it
+      const u = unclosed(s, i, b); if (!u) break;
+      marks.push(u); i = u[0] + u[1];
+    }
+    a = b + 1;
   }
-  return from ? [[out + s.slice(from), "lines"]] : [];
+  if (!marks.length) return [];
+  let out = "", from = 0;
+  for (const [k, n] of marks) { out += s.slice(from, k) + s.slice(k, k + n).replace(/./g, "\\$&"); from = k + n; }
+  return [[out + s.slice(from), "lines"]];
+}
+// The outermost opener in s[i] to s[e] that nothing closes before e: [position, length], or null. Inside '…' nothing
+// counts; inside "…" only $, ` and \; ( and [ are counted inside $( and $[ so the right ) or ] closes them.
+function unclosed(s, i, e) {
+  const st = [];
+  for (; i < e; i++) {
+    const c = s[i], top = st.length ? st[st.length - 1][0] : "";
+    if (top === "'") { if (c === "'") st.pop(); continue; }
+    if (c === "\\") { i++; continue; }
+    if (c === "`") { if (top === "`") st.pop(); else st.push(["`", i, 1]); continue; }
+    if (c === "$" && "({[".includes(s[i + 1])) { const n = s[i + 1] === "(" && s[i + 2] === "(" ? 3 : 2; st.push([s.slice(i, i + n), i, n]); i += n - 1; continue; }
+    if (top === '"') { if (c === '"') st.pop(); continue; }
+    if (c === "'" || c === '"') st.push([c, i, 1]);
+    else if (!top) continue;
+    else if (c === "(" || (c === "[" && top !== "${")) st.push([c, i, 1]);
+    else if (c === ")" && (top === "(" || top === "$(")) st.pop();
+    else if (c === ")" && top === "$((" && s[i + 1] === ")") { st.pop(); i++; }
+    else if ((c === "}" && top === "${") || (c === "]" && (top === "$[" || top === "["))) st.pop();
+  }
+  return st.length ? [st[0][1], st[0][2]] : null;
 }
 // What an unquoted heredoc body from s[i] to s[e] runs: the text of each $( … ) and ` … ` in it, outermost first. ' and "
 // are plain characters there; \ keeps $, ` and \ from meaning anything. A $( with no ) runs to the end of the body. A
@@ -1497,13 +1521,13 @@ function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs
     let s = ctx.seen.get(at); if (!s) ctx.seen.set(at, (s = new Set()));
     if (!s.has(mode + text)) { s.add(mode + text); scriptWords([text], at, read, ctx, depth + 1, mode); }
   };
-  reading: for (const text of cmds.filter((c) => typeof c === "string")) for (const [cmd, mode] of only ? [[text, only]] : !text.includes("<<") ? [[text, "sh"]] : [[text, "sh"], [text, "plain"], ...lineQuoted(text)]) {
+  reading: for (const text of cmds.filter((c) => typeof c === "string")) for (const [cmd, mode] of only ? [[text, only]] : !text.includes("<<") ? [[text, "sh"]] : [[text, "sh"], [text, "plain"], ...lineLocal(text)]) {
     if ((ctx.left -= cmd.length) < 0) { ctx.gap(BUDGET()); break reading; }
     let cwd = dir, piped = null; const stack = [], at = new Map(); // at: the folder each command with a heredoc or ` … ` started in
-    const also = mode === "plain" || mode === "lines" ? cands() : null, flat = mode === "lines"; // the second reading looks words up in every folder the scripts name, so data can't steer it away
-    for (const [all, op, owner] of shellCommands(cmd, flat ? "plain" : mode)) {
-      if (all[0] === APART) { if (!flat) nested(all[1], cwd, "cmd"); continue; } // a comment's text, from this folder
-      if (all[0] === SUB) { if (!flat) nested(all[1], at.has(all[2]) ? at.get(all[2]) : cwd, null); continue; } // $( ) in a heredoc, ` … `: from where its command ran
+    const also = mode === "plain" || mode === "lines" ? cands() : null; // the second reading looks words up in every folder the scripts name, so data can't steer it away
+    for (const [all, op, owner] of shellCommands(cmd, mode === "lines" ? "plain" : mode)) {
+      if (all[0] === APART) { nested(all[1], cwd, "cmd"); continue; } // a comment's text, from this folder
+      if (all[0] === SUB) { nested(all[1], at.has(all[2]) ? at.get(all[2]) : cwd, null); continue; } // $( ) in a heredoc, ` … `: from where its command ran
       if (owner) at.set(owner, cwd);
       const words = [], redirects = []; // each redirect and its word set aside, wherever it stands (2>/dev/null cd tools)
       for (let k = 0; k < all.length; k++) { const w = all[k]; if (typeof w === "string") words.push(w); else if (typeof all[k + 1] === "string") redirects.push([w, all[++k]]); }
@@ -1549,9 +1573,9 @@ function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs
         if (how === "names" && pm2 && PM2_START.has(w)) { how = "pm"; continue; }
         if (how === "names" && runs) { how = runs; continue; }
         if (how === "pm" && !script && PM2_START.has(w)) continue; // forever start a.dat, pm2-runtime start a.json
-        if (!flat && /\$\(|`/.test(w)) nested(w, here, null); // "$(node<a.dat)": what it runs, whatever the word
+        if (/\$\(|`/.test(w)) nested(w, here, null); // "$(node<a.dat)": what it runs, whatever the word
         if (j === i && !/[/\\]/.test(w)) continue; // the command itself, unless it is a path (./bin/www)
-        if (!flat && /\s/.test(w) && !/\$\(|`/.test(w)) nested(w, here, null); // and also as a path: node "./my server.dat"
+        if (/\s/.test(w) && !/\$\(|`/.test(w)) nested(w, here, null); // and also as a path: node "./my server.dat"
         if (!w || /^[-/~]/.test(w) || /[$`*?{}]|^\w+:\/\//.test(w)) continue;
         if (how !== "names") script = true; // node has a file of its own, so stdin is data
         if (how === "pm" && pm2 && w.includes(".json")) { // as pm2 tells a config file; the second reading looks in every candidate folder, charged as look() is

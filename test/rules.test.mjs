@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { LIMITS, RULES, RULE_BY_ID, SOURCES, classify, shellCommands, clean, coverageOf, disguisedAsset, gitFolders, inGitFolder, isGitControl, isSetupPath, isVendor, makeFile, nearPopular, nodeModulesDirs, parseGithubUrl, parseJsonc, pickFiles, resolveRef, runTargets, safeJson, scanFiles, scriptTargets, vendorCandidates, verdict } from "../src/rules.mjs";
+import { LIMITS, RULES, RULE_BY_ID, SOURCES, classify, lineLocal, shellCommands, clean, coverageOf, disguisedAsset, gitFolders, inGitFolder, isGitControl, isSetupPath, isVendor, makeFile, nearPopular, nodeModulesDirs, parseGithubUrl, parseJsonc, pickFiles, resolveRef, runTargets, safeJson, scanFiles, scriptTargets, vendorCandidates, verdict } from "../src/rules.mjs";
 import { collect } from "../src/collect.mjs";
 import { readFolder } from "../src/node/folder.mjs";
 import { archiveEntries } from "../src/node/archive.mjs";
@@ -1050,4 +1050,18 @@ test("0.1.14: in the second reading, a pm2 file looked up in every candidate fol
   const s = Array.from({ length: 64 }, (_, k) => `cd f${k}`).join("; ") + "; : <<A\nA\npm2 start " + "x".repeat(100_000) + ".json";
   const r = runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: s } }) }], tree);
   assert.ok(r.gaps.some((g) => /would take more than/.test(g.reason)), JSON.stringify(r.gaps));
+});
+
+test("0.1.15: the line-by-line reading takes each opener with no partner on its own line as a plain character", () => {
+  const one = (s) => { const r = lineLocal(s); return r.length ? r[0][0] : s; };
+  for (const [s, want] of [
+    ["x '`\ny'", "x \\'\\`\ny\\'"], // the round-14 review's W2: the ' and the ` are each alone on their line
+    ["a $( b", "a \\$\\( b"], ["a ${ b", "a \\$\\{ b"], ["a $(( b", "a \\$\\(\\( b"], ["a $[ b", "a \\$\\[ b"], ['a "x', 'a \\"x'], ["a ` b", "a \\` b"],
+    ["echo $(node a.dat) 'x", "echo $(node a.dat) \\'x"], // what closes on the line keeps its meaning
+    ['x "$("', 'x \\"\\$\\(\\"'], // $( inside "…" takes the second ", so neither closes
+    ["a $(b (c) d", "a \\$\\(b (c) d"], ["a $[b [c] d", "a \\$\\[b [c] d"], // ( and [ inside $( and $[ take their own ) and ]
+    ["$( ".repeat(12), "\\$\\( ".repeat(12)], // past 8 on one line: every opener left on it
+    ["echo 'a\\' \\$( \\`", "echo 'a\\' \\$( \\`"], // inside '…' nothing counts; \ keeps what follows from meaning anything
+  ]) assert.equal(one(s), want, JSON.stringify(s));
+  assert.deepEqual(lineLocal("echo `node a` \"$(b)\" '${c}' $((1+(2))) $[3] ${d} $(echo \")\")\nx 'y' \"z\""), []);
 });

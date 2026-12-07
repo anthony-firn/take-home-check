@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"a": "cat >&2 <<'EOF'\nHere's how to seed the users: npm run seed\nPrices: `$( ${ $(( $[ 'n\nEOF\ncat data/users.txt | wc -l\ngrep -c x data/users.txt; sort data/users.txt > /dev/null\nnode scripts/check.js"}}

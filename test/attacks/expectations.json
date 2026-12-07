@@ -1390,6 +1390,31 @@
   "rule": "whitespace-padding",
   "min": "high"
  },
+ "S1": {
+  "what": "a ` in a quoted body's data, after a ' that spans two lines, then Here's and a[1<<2]=x (bash): the line-by-line reading must not let the ` out (review W2)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "S2": {
+  "what": "S1 with $( for the ` (high on 0.1.14 too: a class sample)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "S3": {
+  "what": "S1 with ${ for the ` (high on 0.1.14 too: a class sample)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "S4": {
+  "what": "S1 with $(( for the ` (high on 0.1.14 too: a class sample)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "S5": {
+  "what": "S1 with $[ for the ` (high on 0.1.14 too: a class sample)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
  "K-banner": {
   "what": "a comment banner",
   "max": "low",
@@ -1517,6 +1542,11 @@
  },
  "K-apostrophe": {
   "what": "usage text with Here's in a heredoc, then commands that only read data files",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-openers": {
+  "what": "usage text with an unpaired ', `, $(, ${, $(( and $[ in a heredoc, then commands that only read data files",
   "max": "none",
   "incomplete": false
  },
