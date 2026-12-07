@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.15 (2026-12-07)
+
+A fourteenth review found **one regression against 0.1.7 and 0.1.10**, in the line-by-line reading that 0.1.14 added.
+
+- **W2, rated none with exit 0 (0.1.7 and 0.1.10: high).** A quoted heredoc body holds ``x '` `` and then `y'`, then `Here's how`; after the body come `a[1<<2]=x` and `node boot.dat`, which bash runs. The first reading takes `<<2` for a heredoc, as dash does; in the second, `Here's` opens a quote that takes the rest; and in the line-by-line reading, the `'` left alone on its line became a plain character, which let the `` ` `` out, and that took the rest of the script. So 0.1.14's "A quote can't blind the second reading" was not true.
+
+Changes:
+
+- **An opener left unpaired on a line can't blind the line-by-line reading.** In that reading, each `'`, `"`, `` ` ``, `$(`, `$((`, `${` and `$[` that has no partner on its own line is a plain character, and reading goes on after it as normal text; what opens and closes on one line keeps its meaning. Each line is checked at most 9 times over (past 8 unpaired openers on one line, every opener left on it is plain), so the check stays linear. Constructs that span lines are still read by the other two readings.
+- That reading now reads what a line's `` ` … `` and `$( … )` hold, as the other readings do, charged to the same work budget.
+- README: the syntax list says which openers that reading takes as plain characters.
+- **Regression gate:** W2 (S1: high), the same with `$(`, `${`, `$((` and `$[` in place of the `` ` `` (S2 to S5: high; 0.1.14 finds these too, so they guard the class), and a control with each opener unpaired in usage text, followed by commands that only read data files (K-openers: none). A unit test checks which openers the reading takes as plain characters.
+- **Reverting each part:** dropping the line-by-line reading, or never taking an opener as a plain character, fails the gate (S1 to S5, T6, T7). Taking `` ` ``, `"`, or `$(`, `${`, `$((` and `$[` out of the openers, not counting `(` and `[` inside `$(` and `$[`, or dropping the rule for more than 8 openers on a line, fails the unit test; a `` ` `` alone does not fail the gate, because what it lets out is a word holding a `` ` ``, which that reading now nests. Not nesting in that reading fails no test: in every shape tried, the second reading also nests each `$( … )` and `` ` … `` (a word that holds one is read as a script, quoted or not).
+- Against 0.1.14: across the five repos in the README's false-positive table and the six `node_modules` folders on our machine, 2,138 `package.json` files make the reader follow exactly the same files, for the same reasons, and none reaches a cap or a budget; none holds `<<`, so the line-by-line reading never applies to them. Full scans of the five repos give the same findings and list the same files as not read. The round-13 and round-14 reviews' realistic scripts (F1 to F16: a Dockerfile, a `.env`, usage text, SQL with quoted values, `node -` and `node -e` across lines, JSON written with a heredoc, a multi-line commit message with `It's`, Markdown with backticks and `Don't`) are rated as by 0.1.14: none, but for F10 and F11, a fixture with an 80-space gap that a script runs with `node`, high on every version since 0.1.7. The malicious fixtures still give 69 findings, 43 of them high. A fuzz of 92,000 random scripts found no crash and no file outside the repo; the slowest took 12 ms.
+
 ## 0.1.14 (2026-12-07)
 
 A thirteenth review found **four more regressions against 0.1.7 or 0.1.10**, and pm2 work that still grew with the number of `package.json` files.
@@ -12,7 +27,7 @@ A thirteenth review found **four more regressions against 0.1.7 or 0.1.10**, and
 
 Changes, made for each class:
 
-- **A quote can't blind the second reading.** A script that holds `<<` is read once more like the second reading, with each `'` or `"` that has no closing one on its own line taken as a plain character, so reading goes on from the next line as fresh commands. That reading follows each command's own words (what they nest is read by the other two readings), only adds files, and is charged to the work budget. The first reading keeps the shells' rules, where a quote may span lines.
+- **A quote can't blind the second reading.** (Corrected in 0.1.15: a quote it took as a plain character could let out a `` ` `` that then took the rest of the script, and what a line nested wasn't read in that reading.) A script that holds `<<` is read once more like the second reading, with each `'` or `"` that has no closing one on its own line taken as a plain character, so reading goes on from the next line as fresh commands. That reading follows each command's own words (what they nest is read by the other two readings), only adds files, and is charged to the work budget. The first reading keeps the shells' rules, where a quote may span lines.
 - **The first reading:** `((` is arithmetic after `for` and after `time` and its options too, and right after one of those words with no space (`if((`); a body's `$( … )` that holds a `<<` is also read to the end of the body, as one that holds a `case` already was. The README now names exactly where `((` counts.
 - **Every loop over what the input names is now charged to a budget or made linear:**
   - pm2: each app followed from each folder is charged 128 plus 8 for each character of its `cwd` (a folder that isn't in the repo is built a level at a time), and each name looked up for it (its `script`, each of its `node_args` and `interpreter_args`) 16 plus its length, from the scan's one pm2 budget;
