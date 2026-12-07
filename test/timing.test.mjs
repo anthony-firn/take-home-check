@@ -5,8 +5,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { performance } from "node:perf_hooks";
-import { runTargets } from "../src/rules.mjs";
+import { runTargets, vendorCandidates } from "../src/rules.mjs";
 
+const runs = []; // [name, ms, input bytes] of every run below, for the bound per byte at the end
+const timed = (name, files, tree) => { const t = performance.now(), r = runTargets(files, tree), ms = performance.now() - t; runs.push([name, ms, files.reduce((n, f) => n + f.text.length, 0)]); return [r, ms]; };
 const wrap = (x) => 'sh -c "' + x.replace(/[\\"$`]/g, (m) => "\\" + m) + '"';
 const SHAPES = {
   review: (inner, k) => "cd q && : <<A\nA\n" + wrap(inner), // the round-11 review's script: 2^16 readings in 0.1.11
@@ -23,7 +25,7 @@ for (const shape of Object.keys(SHAPES)) test(`the script reader stays linear: $
   const ms = [];
   for (const size of [64_000, 256_000, 1_400_000]) {
     const { text } = build(shape, size), payload = "boot.dat", tree = ["package.json", payload];
-    const t = performance.now(), r = runTargets([{ path: "package.json", text }], tree), took = performance.now() - t;
+    const [r, took] = timed(`${shape} at ${size}`, [{ path: "package.json", text }], tree);
     ms.push(took);
     assert.ok(took < 3000, `${shape} at ${size} bytes took ${Math.round(took)} ms`);
     assert.ok(r.has(payload) || r.gaps.length, `${shape} at ${size} bytes: neither the payload nor a gap`);
@@ -43,11 +45,85 @@ test("pm2 files cost the same whatever number of package.json files start them",
     const files = [{ path: "pm.json", text: pm }], tree = ["pm.json"];
     for (let a = 0; a < 8; a++) tree.push(`a${a}/s.js`);
     for (let k = 0; k < K; k++) { files.push({ path: `p${k}/package.json`, text: JSON.stringify({ scripts: { start } }) }); tree.push(`p${k}/package.json`); }
-    const t = performance.now(), r = runTargets(files, tree), took = performance.now() - t;
+    const [r, took] = timed(`pm2 apps at K = ${K}`, files, tree);
     ms.push(took);
     assert.ok(took < 3000, `pm2 at K = ${K} took ${Math.round(took)} ms`);
     assert.ok(r.has("a0/s.js") || r.gaps.length, `pm2 at K = ${K}: neither an app nor a gap`);
   }
   // the input grows by 0.02% from K = 1 to 80: the time may not grow by more than noise
   assert.ok(ms[3] < 3 * ms[0] + 250, `pm2: ${ms.map(Math.round).join(" / ")} ms`);
+});
+
+// The round-13 review's shape: one 1 MB pm2 file whose one app has 200,000 node_args, started by K package.json files from
+// 8 folders of their own each (folders that aren't in the repo). 0.1.13 charged a walk a flat 128 whatever the app held:
+// 1 s at K = 1, 99 s at K = 100 (never Incomplete). Each name looked up is now charged by its length.
+test("pm2 node_args cost the same whatever number of package.json files start them", () => {
+  const pm = JSON.stringify({ apps: [{ script: "s.js", node_args: Array.from({ length: 200_000 }, (_, k) => `--a${k}`) }] });
+  const start = Array.from({ length: 8 }, (_, a) => `${a ? "cd ../" : "cd "}q${a} && pm2 start ../../pm.json`).join("; ");
+  const ms = [];
+  for (const K of [1, 25, 50, 100]) {
+    const files = [{ path: "pm.json", text: pm }], tree = ["pm.json", "s.js"];
+    for (let k = 0; k < K; k++) { files.push({ path: `p${k}/package.json`, text: JSON.stringify({ scripts: { start } }) }); tree.push(`p${k}/package.json`); }
+    const [r, took] = timed(`node_args at K = ${K}`, files, tree);
+    ms.push(took);
+    assert.ok(took < 3000, `node_args at K = ${K} took ${Math.round(took)} ms`);
+    assert.ok(r.has("s.js") || r.gaps.length, `node_args at K = ${K}: neither the app nor a gap`);
+  }
+  assert.ok(ms[3] < 3 * ms[0] + 250, `node_args: ${ms.map(Math.round).join(" / ")} ms`);
+});
+
+// Imports into node_modules: 8,000 different missing files of one package of 8,000 files. Each import went through every
+// file of the package (0.1.13: 9 s here); the package is now indexed once.
+test("imports into a big package cost one pass over it", () => {
+  const paths = Array.from({ length: 8_000 }, (_, k) => `node_modules/big/lib/f${k}.js`);
+  const text = Array.from({ length: 8_000 }, (_, k) => `require("big/missing/m${k}");`).join("\n");
+  const t = performance.now(), got = vendorCandidates([{ path: "index.js", text }], paths), took = performance.now() - t;
+  runs.push(["imports into one package", took, text.length + paths.join("").length]);
+  assert.deepEqual(got, []); assert.ok(took < 3000, `${Math.round(took)} ms`);
+});
+
+// Work done once a scan is given once a scan. 10,000 pm2 apps, each its own file, started from the root folder by K
+// package.json files; and 4,095 files named alike but for case, a 4,096th case of which K package.json files run
+// (0.1.13: 2.8 s and 1.3 s at K = 1,000, each package.json giving the whole list again).
+test("a pm2 walk, and files named alike but for case, are given once a scan", () => {
+  const cases = Array.from({ length: 1 << 12 }, (_, m) => [..."abcdefghijkl"].map((c, i) => (m >> i) & 1 ? c.toUpperCase() : c).join("") + ".dat").slice(1);
+  const pm = JSON.stringify({ apps: Array.from({ length: 10_000 }, (_, k) => ({ script: `a/f${k}.dat` })) });
+  for (const [name, start, base, tree0] of [["pm2 walk", "cd .. && pm2 start pm.json", [{ path: "pm.json", text: pm }], ["pm.json", ...Array.from({ length: 10_000 }, (_, k) => `a/f${k}.dat`)]],
+    ["case", "node ../abcdefghijkl.dat", [], cases]]) {
+    const ms = [];
+    for (const K of [1, 1000]) {
+      const files = [...base], tree = [...tree0];
+      for (let k = 0; k < K; k++) { files.push({ path: `p${k}/package.json`, text: JSON.stringify({ scripts: { start } }) }); tree.push(`p${k}/package.json`); }
+      const [r, took] = timed(`${name} at K = ${K}`, files, tree);
+      ms.push(took);
+      assert.equal(r.size, name === "case" ? 4095 : 10_001); assert.deepEqual(r.gaps, []);
+    }
+    assert.ok(ms[1] < 3 * ms[0] + 250, `${name}: ${ms.map(Math.round).join(" / ")} ms`);
+  }
+});
+
+// A heredoc body with 32,000 $( ) that each hold a case or a <<: each added the rest of the body (0.1.14 before the fix:
+// 60 s for the << body); now the rest is added once. And one pm2 app whose cwd is 500 KB of a/a/…, a folder that isn't
+// in the repo, started from 8 folders by 1 and 25 package.json files (charged 128 a walk, 0.1.14 ran out of memory).
+test("a body's $( ) and a long pm2 cwd cost what their size does", () => {
+  for (const [name, item] of [["case", "$(case a in a) :;; esac)\n"], ["<<", "$(cat <<B\nB\n)\n"]]) {
+    const text = JSON.stringify({ scripts: { a: "cd lib && cat <<A\n" + item.repeat(32_000) + "A\nnode boot.dat" } });
+    const [r, took] = timed(`$( ) holding ${name}`, [{ path: "package.json", text }], ["package.json", "lib/boot.dat"]);
+    assert.ok(took < 3000, `${name}: ${Math.round(took)} ms`); assert.ok(r.has("lib/boot.dat") || r.gaps.length);
+  }
+  const pm = JSON.stringify({ apps: [{ script: "s.js", cwd: "a/".repeat(250_000) }] });
+  const start = Array.from({ length: 8 }, (_, a) => `${a ? "cd ../" : "cd "}q${a} && pm2 start ../../pm.json`).join("; ");
+  for (const K of [1, 25]) {
+    const files = [{ path: "pm.json", text: pm }], tree = ["pm.json", "s.js"];
+    for (let k = 0; k < K; k++) { files.push({ path: `p${k}/package.json`, text: JSON.stringify({ scripts: { start } }) }); tree.push(`p${k}/package.json`); }
+    const [, took] = timed(`pm2 cwd at K = ${K}`, files, tree);
+    assert.ok(took < 3000, `pm2 cwd at K = ${K}: ${Math.round(took)} ms`);
+  }
+});
+
+// Whatever the shape, the reader's time per byte of input stays under one bound: 2 ms per KB, plus 50 ms.
+test("the reader's time per byte of input is bounded across every shape above", () => {
+  const over = runs.filter(([, ms, bytes]) => ms > 50 + bytes / 512).map(([name, ms, bytes]) => `${name}: ${Math.round(ms)} ms for ${Math.round(bytes / 1024)} KB`);
+  assert.deepEqual(over, []);
+  assert.ok(runs.length >= 20, `${runs.length} runs`);
 });

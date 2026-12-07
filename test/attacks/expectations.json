@@ -1360,6 +1360,36 @@
   "min": "none",
   "incomplete": true
  },
+ "T1": {
+  "what": "for ((i=0; i<<2; i++)) after usage text with an apostrophe (bash) (review V1)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "T2": {
+  "what": "time -p (( x = 1<<2 )) after usage text with an apostrophe (bash) (review V2)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "T3": {
+  "what": "if((x = 1<<2)), no space, after usage text with an apostrophe (bash) (review V3)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "T5": {
+  "what": "a heredoc inside a body's $( ) whose body holds ) and it's (review V5)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "T6": {
+  "what": "a[1<<2]=x (an array element in bash, a heredoc in dash and the first reading) after usage text with an apostrophe: only the line-by-line reading finds it",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "T7": {
+  "what": "T6 with a data cd ../tools in the usage text: the line-by-line reading looks in every candidate folder",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
  "K-banner": {
   "what": "a comment banner",
   "max": "low",
@@ -1482,6 +1512,11 @@
  },
  "K-heredoc": {
   "what": "heredocs as scripts use them: a .env and a usage text written out, text piped into a script, a data file named in a body",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-apostrophe": {
+  "what": "usage text with Here's in a heredoc, then commands that only read data files",
   "max": "none",
   "incomplete": false
  },

@@ -1097,6 +1097,19 @@ function vendorIndex(allPaths) {
   vendorIndexes.set(allPaths, idx);
   return idx;
 }
+// One package's files by the name an import gives them (x for x.js and x/index.js), and the files a bare import of the
+// package loads; built once per package, so many imports into one big package cost one pass over it.
+const pkgIndexes = new WeakMap();
+function pkgIndex(root, inPkg) {
+  let ix = pkgIndexes.get(inPkg);
+  if (ix) return ix;
+  const rel = (p) => p.slice(root.length), subs = new Map();
+  for (const p of inPkg) { const k = rel(p).replace(/\.[cm]?[jt]s$/, "").replace(/\/index$/, ""); (subs.get(k) || subs.set(k, []).get(k)).push(p); }
+  const main = inPkg.filter((p) => !rel(p).includes("/") || /^(lib|dist|src)\/index\.[cm]?js$/.test(rel(p)))
+    .sort((a, b) => (/^index\./.test(rel(b)) ? 1 : 0) - (/^index\./.test(rel(a)) ? 1 : 0) || a.localeCompare(b));
+  pkgIndexes.set(inPkg, (ix = { subs, main }));
+  return ix;
+}
 // node_modules files that the given files load (one level; call again with the files you read to go deeper).
 // files: [{path, text}], allPaths: every path in the repo (the same array each call), have: Set of paths already read.
 export function vendorCandidates(files, allPaths, have = new Set(), cap = LIMITS.maxVendorFiles) {
@@ -1116,10 +1129,7 @@ export function vendorCandidates(files, allPaths, have = new Set(), cap = LIMITS
         const root = (d ? d + "/" : "") + "node_modules/" + name + "/";
         const inPkg = idx.get(root);
         if (inPkg) {
-          const rel = (p) => p.slice(root.length);
-          const want = sub ? inPkg.filter((p) => rel(p).replace(/\.[cm]?[jt]s$/, "").replace(/\/index$/, "") === sub)
-            : inPkg.filter((p) => !rel(p).includes("/") || /^(lib|dist|src)\/index\.[cm]?js$/.test(rel(p)))
-              .sort((a, b) => (/^index\./.test(rel(b)) ? 1 : 0) - (/^index\./.test(rel(a)) ? 1 : 0) || a.localeCompare(b));
+          const want = sub ? pkgIndex(root, inPkg).subs.get(sub) || [] : pkgIndex(root, inPkg).main;
           for (const p of want.slice(0, 6)) if (!seen.has(p) && chosen.length < cap) { seen.add(p); chosen.push(p); }
           break;
         }
@@ -1217,16 +1227,16 @@ export function scriptTargets(pkgText, dir = "", any = false) {
 // shell doesn't take << for a heredoc (${x:-<<EOF}, $[1<<2], ((x<<2)) in bash) or runs what $( ) holds in it. mode
 // "cmd": neither heredocs nor comments.
 const STDIN = Symbol("<"), STDOUT = Symbol(">"), APART = Symbol("apart"), SUB = Symbol("sub");
-const LEAD = new Set(["if", "elif", "while", "until", "then", "do", "else", "!", "time", "{"]); // (( after these is arithmetic in bash
+const LEAD = new Set(["if", "elif", "while", "until", "for", "then", "do", "else", "!", "time", "{"]); // (( after these is arithmetic in bash
 const BUDGET = () => `reading the scripts would take more than ${LIMITS.scriptWork} times their length plus ${LIMITS.scriptWorkBase / 1024} KB (commands nested in commands): the rest was not read`;
 // A word that names a folder: after cd, pushd or chdir, and the value of -C, --chdir, --prefix, --cwd or --dir.
 const FOLDER_WORD = /(?:^|[\s;&|(`"'])(?:cd|pushd|chdir)(?:\s+-[LPe@n]+)*\s+(?:--\s+)?(?:"([^"\n]*)"|'([^'\n]*)'|([^\s;&|()<>`'"]+))|(?:^|\s)(?:-C|--chdir|--prefix|--cwd|--dir)(?:=|\s*)(?:"([^"\n]*)"|'([^'\n]*)'|([^\s;&|()<>`'"]+))/g;
 const PLAIN = /[^ \t\n\r'"\\<>&|;()]+/y, IN_DOUBLE = /[^"\\]+/y, IN_SINGLE = /[^']+/y, FD = /[ \t]*(?:\d+-?|-)(?=[\s'"\\<>&|;()]|$)/y;
 const ESCAPED = /[\s'"\\<>&|;()$`*?[\]{}~#!=]/, ESCAPED_IN_DOUBLE = /[$`"\\]/;
 export function* shellCommands(cmd, mode = "sh") {
-  let words = [], w = null, q = "", here = null, arith = 0, own = null, lead = true; const docs = [], apart = [], xs = []; // here: a << waiting for its word
-  // lead: every word so far is one after which (( starts arithmetic (if, while, !…); xs: the ${, $[ and ( open in them
-  const end = () => { if (w !== null) { words.push(w); lead &&= LEAD.has(w); if (here) docs.push([w, here, own]); here = null; } w = null; };
+  let words = [], w = null, q = "", here = null, arith = 0, own = null, lead = true, timed = false; const docs = [], apart = [], xs = []; // here: a << waiting for its word
+  // lead: every word so far is one after which (( starts arithmetic (if, while, !…, and time's options: timed); xs: the ${, $[ and ( open in them
+  const end = () => { if (w !== null) { words.push(w); timed = lead && (w === "time" || (timed && w[0] === "-")); lead &&= LEAD.has(w) || timed; if (here) docs.push([w, here, own]); here = null; } w = null; }; // time -p (( … ))
   const run = (re, i) => { re.lastIndex = i; const m = re.exec(cmd); return m ? m[0] : ""; }; // a stretch of plain characters, taken at once
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
@@ -1238,7 +1248,7 @@ export function* shellCommands(cmd, mode = "sh") {
     else if (c === "'" || c === '"') { q = c; w ??= ""; if (here) here.quoted = true; }
     else if (c === "\\" && i + 1 < cmd.length) { const d = cmd[++i]; if (d !== "\n") { if (here) here.quoted = true; w = (w ?? "") + (ESCAPED.test(d) || here ? d : "\\" + d); } } // \ and a line break: the line goes on
     else if (c === "\n") { // a line break ends a command, as ; does; then come the bodies of its heredocs, in order
-      end(); here = null; if (words.length) yield [words, ";", own]; words = []; own = null; lead = true;
+      end(); here = null; if (words.length) yield [words, ";", own]; words = []; own = null; lead = true; timed = false;
       for (const [d, h, o] of docs.splice(0)) {
         let join = false; const body = i + 1;
         while (i < cmd.length) { // no delimiter line: data to the end, as in the shells
@@ -1266,11 +1276,11 @@ export function* shellCommands(cmd, mode = "sh") {
     }
     else if (c === "&" && cmd[i + 1] === ">") end(); // &> and &>> write to the word, as > does
     else if ("&|;()".includes(c)) {
-      if (c === "(" && (arith || (cmd[i + 1] === "(" && (w === null ? lead : w.endsWith("$"))))) arith++; else if (c === ")" && arith) arith--; // $(( )), and (( )) in bash
+      if (c === "(" && (arith || (cmd[i + 1] === "(" && (w === null ? lead : w.endsWith("$") || (lead && LEAD.has(w)))))) arith++; else if (c === ")" && arith) arith--; // $(( )), and (( )) in bash
       if (xs.length && c === "(") xs.push("("); else if (c === ")" && xs[xs.length - 1] === "(") xs.pop(); // $( ) inside ${ }
       end(); let op = c;
       if ((c === "|" || c === "&") && cmd[i + 1] === c) op += cmd[++i]; else if (c === "|" && cmd[i + 1] === "&") { op = "|"; i++; } // |& pipes too
-      if (words.length) yield [words, op, own]; words = []; own = null; lead = true;
+      if (words.length) yield [words, op, own]; words = []; own = null; lead = true; timed = false;
     }
     else if (c === "#" && w === null && mode !== "cmd") { const e = cmd.indexOf("\n", i); apart.push([APART, cmd.slice(i + 1, e < 0 ? cmd.length : e)]); i = (e < 0 ? cmd.length : e) - 1; } // a#b is a word
     else if (c === "`" && mode !== "cmd") { const e = backtick(cmd, i + 1, cmd.length); apart.push([SUB, e.text, (own ??= {})]); w = (w ?? "") + "`"; i = e.end; } // `node a`: its text is run
@@ -1286,16 +1296,32 @@ export function* shellCommands(cmd, mode = "sh") {
   end(); if (words.length) yield [words, "", own];
   for (const t of apart) yield [t, ";"];
 }
+// The second reading once more, line by line: a ' or " with no closing one on its own line (Here's how, in a body) is a
+// plain character, so data can't make that reading take the rest of the script for one quoted word. [] if none is open.
+// That reading ("lines") follows each command's own words only: what they nest is read by the other two readings.
+function lineQuoted(s) {
+  let out = "", from = 0;
+  for (let i = 0, eol = -1; i < s.length; i++) {
+    if (i > eol) { eol = s.indexOf("\n", i); if (eol < 0) eol = s.length; }
+    const c = s[i];
+    if (c === "\\") { i++; continue; }
+    if (c !== "'" && c !== '"') continue;
+    let j = i + 1; while (j < eol && s[j] !== c) j += c === '"' && s[j] === "\\" ? 2 : 1;
+    if (j < eol) i = j; // closed on its line
+    else { out += s.slice(from, i) + "\\"; from = i; } // \' from here on
+  }
+  return from ? [[out + s.slice(from), "lines"]] : [];
+}
 // What an unquoted heredoc body from s[i] to s[e] runs: the text of each $( … ) and ` … ` in it, outermost first. ' and "
 // are plain characters there; \ keeps $, ` and \ from meaning anything. A $( with no ) runs to the end of the body. A
-// case's patterns end in ), which closing() can't tell from the end of the $( ): when the text holds a case, the rest of
-// the body from the $( is read as well.
+// case's patterns end in ), and a heredoc's body may hold one, which closing() can't tell from the end of the $( ): when
+// the text holds a case or a <<, the rest of the body from the $( is read as well.
 function substitutions(s, i, e) {
-  const out = [];
+  const out = []; let rest = false; // the rest of the body is read once at most: it holds every later $( )
   while (i < e) {
     const c = s[i];
     if (c === "\\") i += 2;
-    else if (c === "$" && s[i + 1] === "(") { const j = closing(s, i + 2, e), t = s.slice(i + 2, j); out.push(t); if (/(?:^|[\s;&|(])case\s/.test(t)) out.push(s.slice(i + 2, e)); i = j + 1; }
+    else if (c === "$" && s[i + 1] === "(") { const j = closing(s, i + 2, e), t = s.slice(i + 2, j); out.push(t); if (!rest && (/(?:^|[\s;&|(])case\s/.test(t) || t.includes("<<"))) { rest = true; out.push(s.slice(i + 2, e)); } i = j + 1; }
     else if (c === "`") { const b = backtick(s, i + 1, e); out.push(b.text); i = b.end + 1; }
     else i++;
   }
@@ -1410,7 +1436,7 @@ function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs
     if (typeof t !== "string") { let s = folds.get(t); if (!s) folds.set(t, (s = new Set())); s.add(how); return; }
     how = kind(t, how); if (!(base(t).includes(".") && LOADS_AS_DATA.has(ext(t)) && (how !== "run" || !JS_EXT.has(ext(t))))) out.push([t, how]); // data, or a .js file a tool reads
   };
-  const pm2 = ctx.pm2 ?? { apps: new Map(), walks: new Map(), left: Infinity }; // shared by every package.json of a scan
+  const pm2 = ctx.pm2 ?? { apps: new Map(), walks: new Map(), folded: new Map(), left: Infinity }; // shared by every package.json of a scan
   const pm2Apps = (p) => { // read and parsed once a scan; the file itself is run
     let apps = pm2.apps.get(p);
     if (!apps) {
@@ -1426,17 +1452,19 @@ function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs
     let got = byFile.get(p);
     if (!got) {
       byFile.set(p, (got = []));
-      const dup = new Map(), put = (t, how) => { let h = dup.get(t); if (!h) dup.set(t, (h = new Set())); if (!h.has(how)) { h.add(how); got.push([t, how]); } }; // each once
-      for (const app of pm2Apps(p)) {
-        if ((pm2.left -= LIMITS.pm2AppWork) < 0) { got.cut = true; break; }
+      const put = (t, how) => got.push([t, how]); // a walk is given once a scan, so a name found twice costs one more entry
+      const pay = (n) => (pm2.left -= n) >= 0 || !(got.cut = true); // each app, and each name looked up for it, by its length
+      apps: for (const app of pm2Apps(p)) { // a cwd costs 8 a character: a folder that isn't in the repo is built a level at a time
+        if (!pay(LIMITS.pm2AppWork + (typeof app.cwd === "string" ? 8 * app.cwd.length : 0))) break;
         const at = typeof app.cwd === "string" ? chdir(here, app.cwd) : here, it = app.exec_interpreter ?? app.interpreter;
         if (!at) continue;
         const how = typeof it !== "string" ? "pm" : runner(it) || "names"; // interpreter: "python", "bash", "none"
-        if (typeof app.script === "string") for (const s of find(at, app.script)) put(s, how);
+        const look = (x, h) => { if (!pay(16 + x.length)) return false; for (const s of find(at, x)) put(s, h); return true; };
+        if (typeof app.script === "string" && !look(app.script, how)) break;
         const node = (typeof app.script === "string" ? kind(app.script, how) : how) === "run" ? "run" : "names"; // node_args: -r ./hook.dat
-        for (const k of ["node_args", "interpreter_args"]) { const v = app[k]; for (const x of typeof v === "string" ? v.split(/\s+/) : Array.isArray(v) ? v : []) if (typeof x === "string") for (const s of find(at, x.replace(/^--?[\w-]+=/, ""))) put(s, node); }
+        for (const k of ["node_args", "interpreter_args"]) { const v = app[k]; for (const x of typeof v === "string" ? v.split(/\s+/) : Array.isArray(v) ? v : []) if (typeof x === "string" && !look(x.replace(/^--?[\w-]+=/, ""), node)) break apps; }
       }
-    } else out.push([p, "run"]);
+    } else { out.push([p, "run"]); got = Object.assign([], { cut: got.cut }); } // what an earlier walk found is in the scan's results already: given once
     if (got.cut) ctx.gap(`following pm2 apps would take more than ${LIMITS.scriptWork} times the length of the package.json and pm2 files plus ${LIMITS.scriptWorkBase / 1024} KB: the rest were not followed`);
     return got;
   };
@@ -1469,13 +1497,13 @@ function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs
     let s = ctx.seen.get(at); if (!s) ctx.seen.set(at, (s = new Set()));
     if (!s.has(mode + text)) { s.add(mode + text); scriptWords([text], at, read, ctx, depth + 1, mode); }
   };
-  reading: for (const cmd of cmds.filter((c) => typeof c === "string")) for (const mode of only ? [only] : cmd.includes("<<") ? ["sh", "plain"] : ["sh"]) {
+  reading: for (const text of cmds.filter((c) => typeof c === "string")) for (const [cmd, mode] of only ? [[text, only]] : !text.includes("<<") ? [[text, "sh"]] : [[text, "sh"], [text, "plain"], ...lineQuoted(text)]) {
     if ((ctx.left -= cmd.length) < 0) { ctx.gap(BUDGET()); break reading; }
     let cwd = dir, piped = null; const stack = [], at = new Map(); // at: the folder each command with a heredoc or ` … ` started in
-    const also = mode === "plain" ? cands() : null; // the second reading looks words up in every folder the scripts name, so data can't steer it away
-    for (const [all, op, owner] of shellCommands(cmd, mode)) {
-      if (all[0] === APART) { nested(all[1], cwd, "cmd"); continue; } // a comment's text, from this folder
-      if (all[0] === SUB) { nested(all[1], at.has(all[2]) ? at.get(all[2]) : cwd, null); continue; } // $( ) in a heredoc, ` … `: from where its command ran
+    const also = mode === "plain" || mode === "lines" ? cands() : null, flat = mode === "lines"; // the second reading looks words up in every folder the scripts name, so data can't steer it away
+    for (const [all, op, owner] of shellCommands(cmd, flat ? "plain" : mode)) {
+      if (all[0] === APART) { if (!flat) nested(all[1], cwd, "cmd"); continue; } // a comment's text, from this folder
+      if (all[0] === SUB) { if (!flat) nested(all[1], at.has(all[2]) ? at.get(all[2]) : cwd, null); continue; } // $( ) in a heredoc, ` … `: from where its command ran
       if (owner) at.set(owner, cwd);
       const words = [], redirects = []; // each redirect and its word set aside, wherever it stands (2>/dev/null cd tools)
       for (let k = 0; k < all.length; k++) { const w = all[k]; if (typeof w === "string") words.push(w); else if (typeof all[k + 1] === "string") redirects.push([w, all[++k]]); }
@@ -1521,12 +1549,15 @@ function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs
         if (how === "names" && pm2 && PM2_START.has(w)) { how = "pm"; continue; }
         if (how === "names" && runs) { how = runs; continue; }
         if (how === "pm" && !script && PM2_START.has(w)) continue; // forever start a.dat, pm2-runtime start a.json
-        if (/\$\(|`/.test(w)) nested(w, here, null); // "$(node<a.dat)": what it runs, whatever the word
+        if (!flat && /\$\(|`/.test(w)) nested(w, here, null); // "$(node<a.dat)": what it runs, whatever the word
         if (j === i && !/[/\\]/.test(w)) continue; // the command itself, unless it is a path (./bin/www)
-        if (/\s/.test(w) && !/\$\(|`/.test(w)) nested(w, here, null); // and also as a path: node "./my server.dat"
+        if (!flat && /\s/.test(w) && !/\$\(|`/.test(w)) nested(w, here, null); // and also as a path: node "./my server.dat"
         if (!w || /^[-/~]/.test(w) || /[$`*?{}]|^\w+:\/\//.test(w)) continue;
         if (how !== "names") script = true; // node has a file of its own, so stdin is data
-        if (how === "pm" && pm2 && w.includes(".json")) { for (const n of also && also.size > 1 ? new Set([here, ...also]) : [here]) pm2File(n, w); continue; } // as pm2 tells a config file
+        if (how === "pm" && pm2 && w.includes(".json")) { // as pm2 tells a config file; the second reading looks in every candidate folder, charged as look() is
+          if (also && also.size > 1 && (ctx.left -= w.length * also.size) < 0) { ctx.gap(BUDGET()); continue; }
+          for (const n of also && also.size > 1 ? new Set([here, ...also]) : [here]) pm2File(n, w); continue;
+        }
         for (const t of look(w)) own.push([t, how]);
       }
       const takes = (how === "run" || how === "sh") && !script ? how : "names"; // node with no file runs what stdin gives it
@@ -1537,7 +1568,10 @@ function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs
     }
     if (piped) for (const t of piped) emit(t, "names");
   }
-  if (!depth) for (const [f, hows] of folds) for (const p of f.files) for (const h of hows) emit(p, h);
+  if (!depth) for (const [f, hows] of folds) { // each folder of files named alike but for case, once a scan for each way it is run
+    let done = pm2.folded.get(f); if (!done) pm2.folded.set(f, (done = new Set()));
+    for (const h of hows) if (!done.has(h)) { done.add(h); for (const p of f.files) emit(p, h); }
+  }
   return out;
 }
 
@@ -1568,7 +1602,7 @@ function joinRel(dir, rel) {
 const weight = (why) => why === "package.json names" ? 0 : why === "package.json sh" ? 1 : 2;
 export function runTargets(files, paths) {
   const out = new Map(), gaps = new Map(); let tree, texts;
-  const pm2 = { apps: new Map(), walks: new Map(), left: LIMITS.scriptWorkBase + LIMITS.scriptWork * files.reduce((n, f) => n + (f.text !== undefined && classify(f.path) === "pkg" ? f.text.length : 0), 0) };
+  const pm2 = { apps: new Map(), walks: new Map(), folded: new Map(), left: LIMITS.scriptWorkBase + LIMITS.scriptWork * files.reduce((n, f) => n + (f.text !== undefined && classify(f.path) === "pkg" ? f.text.length : 0), 0) };
   out.gaps = []; // [{path, reason}]: a limit the script reader reached, so the scan is Incomplete
   const read = (p) => (texts ??= new Map(files.filter((f) => f.text !== undefined).map((f) => [f.path, f.text]))).get(p); // a pm2 file's text
   const code = (p) => JS_EXT.has(ext(p)) && ["script", "config"].includes(classify(p));

@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"start": "cd lib && cat >&2 <<A\nHere's how\nA\nif((x = 1<<2)); then :; fi\nnode boot.dat"}}
