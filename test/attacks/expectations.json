@@ -420,6 +420,51 @@
   "rule": "whitespace-padding",
   "min": "high"
  },
+ "R17T1": {
+  "what": "a template run by globalThis.Function",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R17T2": {
+  "what": "a template run by eval",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R17T3": {
+  "what": "a <!-- comment holding a backtick, then code",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R17T6": {
+  "what": "a template run by vm.runInThisContext",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R17T7": {
+  "what": "a chained command past the screen edge in a template run by execSync",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R17T8": {
+  "what": "R17T1 as .mjs",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R17T10": {
+  "what": "R17T1 as .cjs",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R17T12": {
+  "what": "a String.raw template run by Function",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "R17T13": {
+  "what": "a chained assignment after the gap, run by Function",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
  "E1": {
   "what": "a misread, then \"/*\"*/* (medium)",
   "rule": "whitespace-padding",
@@ -1628,11 +1673,6 @@
  "K-comment": {
   "what": "a # comment holding cd and node: the folder does not change",
   "max": "none",
-  "incomplete": false
- },
- "K-sql": {
-  "what": "column-aligned SQL in a template string, 60+ spaces between columns (first-visitor review #9): low at most",
-  "max": "low",
   "incomplete": false
  },
  "K-regex-comment": {

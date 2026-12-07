@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const COMMAND = "npx github:anthony-firn/take-home-check#v0.2.0 ./crypto-dashboard";
+const COMMAND = "npx github:anthony-firn/take-home-check#v0.2.1 ./crypto-dashboard";
 // The CLI's default output on a copy of the fixture named like a real take-home.
 export function demoOutput(color) {
   const dir = mkdtempSync(join(tmpdir(), "thc-demo-"));

@@ -3,12 +3,12 @@
 **Check a recruiter's coding take-home for malware before you run it.** It reads the repo as text and flags the tricks fake-interview campaigns use: VS Code tasks that run when you open the folder, install scripts, "fonts" that are really JavaScript, payload URLs hidden in `.env`. It never runs anything.
 
 ```sh
-npx github:anthony-firn/take-home-check#v0.2.0 ./the-take-home
+npx github:anthony-firn/take-home-check#v0.2.1 ./the-take-home
 ```
 
 Zero dependencies, no install scripts, reads files only. To read it first: clone the tag and run `node bin/take-home-check.mjs`.
 
-The `#v0.2.0` pins a release tag, rather than whatever is on `main` today. The npm package is not published yet.
+The `#v0.2.1` pins a release tag, rather than whatever is on `main` today. The npm package is not published yet.
 
 ![take-home-check flagging a VS Code task that runs on folder open, a font file that is really obfuscated JavaScript, and a base64-hidden payload URL](docs/demo.svg)
 
@@ -17,8 +17,8 @@ The `#v0.2.0` pins a release tag, rather than whatever is on `main` today. The n
 
 <!-- demo:start -->
 ```console
-$ npx github:anthony-firn/take-home-check#v0.2.0 ./crypto-dashboard
-take-home-check 0.2.0  ./crypto-dashboard
+$ npx github:anthony-firn/take-home-check#v0.2.1 ./crypto-dashboard
+take-home-check 0.2.1  ./crypto-dashboard
 Read 7 of 7 files (nothing was run).
 
 [HIGH] VS Code task that runs when you open the folder  (vscode-folder-open)
@@ -61,13 +61,13 @@ Since 2023, attackers linked to North Korea have posed as recruiters and sent de
 git clone https://github.com/<owner>/<assignment> the-take-home
 
 # 2. Check it before you open it in an editor or run npm install.
-npx github:anthony-firn/take-home-check#v0.2.0 ./the-take-home
+npx github:anthony-firn/take-home-check#v0.2.1 ./the-take-home
 
 # Or check a GitHub link in memory, or a .zip, .tar or .tar.gz without unpacking it.
-npx github:anthony-firn/take-home-check#v0.2.0 https://github.com/<owner>/<assignment>
+npx github:anthony-firn/take-home-check#v0.2.1 https://github.com/<owner>/<assignment>
 
 # Without npx (Node 20 or later):
-git clone --branch v0.2.0 https://github.com/anthony-firn/take-home-check
+git clone --branch v0.2.1 https://github.com/anthony-firn/take-home-check
 node take-home-check/bin/take-home-check.mjs ./the-take-home
 ```
 
@@ -78,7 +78,7 @@ The output is brief by default; `--explain` adds each rule's reasons and links. 
 - **Nothing runs on install.** `package.json` has no dependencies and no install scripts, and a test keeps it that way. The only network call is the GitHub download you ask for.
 - **It reads, never runs.** Nothing in the repo is imported, evaluated or executed, and links are not followed. Output is cleaned, so a file name can't clear your screen or fake a clean result.
 - **It is tested both ways.** Every rule has a malicious fixture that must trigger it and a harmless twin that must not. The Vite, Next.js, Hardhat and Express starter templates give one finding between them, and [false positives on five big repos](docs/FALSE-POSITIVES.md) are measured.
-- **How it was built.** Built with AI coding agents. Each release from 0.1.1 to 0.1.16 was attacked by a separate AI reviewer agent, sixteen rounds in all; every bypass it found is a committed test in [`test/attacks`](test/attacks). The [changelog](CHANGELOG.md) records each round, and the bypasses still open are in [docs/LIMITS.md](docs/LIMITS.md).
+- **How it was built.** Built with AI coding agents. Each release from 0.1.1 to 0.1.16, and 0.2.0, was attacked by a separate AI reviewer agent, seventeen rounds in all; every bypass it found is a committed test in [`test/attacks`](test/attacks). The [changelog](CHANGELOG.md) records each round, and the bypasses still open are in [docs/LIMITS.md](docs/LIMITS.md).
 
 ## What it checks
 

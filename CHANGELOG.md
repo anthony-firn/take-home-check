@@ -1,8 +1,19 @@
 # Changelog
 
+## 0.2.1 (2026-12-07)
+
+Fixes a regression in 0.2.0 that the seventeenth review found. Nothing else changes.
+
+- **A gap of 60 or more columns inside a template string is high again**, as in 0.1.17. 0.2.0 rated it low when the rest of the line was plain words ("aligned text inside a template string"), assuming a template string is inert. It is not: the same file can run the template with `Function`, `eval`, `vm` or `execSync`, or tag it, and then the code past the edge of the screen runs. On 0.2.0 such files gave only a low finding, or a low one beside a medium, and exited 0 with the default `--fail-on high`; Node or the shell ran the hidden code. Whether a file runs a template can't be told reliably from its text, so 0.2.1 does not try.
+- **The finding says what to check instead.** When the gap is inside a template string and the rest of the line is plain, the high finding adds: "inside a template string: if this is aligned text such as SQL, check whether the string is ever executed (Function, eval, vm, exec) before trusting it". Column-aligned SQL is now listed as a known false positive in [docs/FALSE-POSITIVES.md](docs/FALSE-POSITIVES.md), with the reason it stays high.
+- **Gate:** the review's samples R17T1, R17T2, R17T3, R17T6, R17T7, R17T8, R17T10, R17T12 and R17T13 (a template run by `globalThis.Function`, `eval`, `vm.runInThisContext`, a `String.raw` tag, as `.mjs` and `.cjs`; a chained assignment; a `<!--` comment holding a backtick; a chained shell command run by `execSync`) must be high. Restoring the 0.2.0 low rating fails all nine. The K-sql control, capped at low in 0.2.0, is now a unit test that the SQL case is high and carries the hint. SQ1 to SQ6 stay high.
+- The README's review sentence counts the seventeenth round (0.2.0).
+
 ## 0.2.0 (2026-12-07)
 
-Polish before the repository goes public, from a first-visitor review. Two defaults change, so this is a minor version. This release has not had a review round of its own yet.
+**Superseded by 0.2.1**, which fixes a regression this release introduced: it rated a gap inside a template string low, and the seventeenth review showed hidden code in such a template running with exit 0 (see 0.2.1). Everything else below still holds.
+
+Polish before the repository goes public, from a first-visitor review. Two defaults change, so this is a minor version.
 
 - **`--fail-on` is `high` by default**, as in the Action: exit 1 now means a high finding. Use `--fail-on medium` or `--fail-on low` for the old behaviour.
 - **Brief output by default.** `--explain` adds each rule's reasons and links, and where to report a fake recruiter. `--brief` is still accepted and changes nothing. The demo in the README is the real default output.

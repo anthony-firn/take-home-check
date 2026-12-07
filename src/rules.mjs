@@ -301,6 +301,7 @@ function commentAfterGap(l, k, inBlock, realComment = () => false) {
   else if (!/^\s*\/\//.test(l) && !(/^\s*\*/.test(l) && inBlock(k))) return false;
   return plainAfterGap(rest);
 }
+export const TEMPLATE_HINT = "inside a template string: if this is aligned text such as SQL, check whether the string is ever executed (Function, eval, vm, exec) before trusting it";
 // Text that can't close a string, template, regex or comment, or run anything: no quotes, slashes, brackets, $ or ;, and
 // none of new, await, yield, import, require, eval or delete.
 const plainAfterGap = (rest) => /^[^'"`\/\\$(){}\[\];\u2028\u2029]*$/.test(rest) && !/\b(?:new|await|yield|import|require|eval|delete)\b/.test(rest);
@@ -701,12 +702,11 @@ export const RULES = [
         // A // after the gap is a comment by every reading: the line read on its own and from the previous line's state,
         // each with an unclear / taken as division and as a regex. Not in JSX, which misleads the reader.
         const real = (k) => !jsx() && [false, true].every((rx) => [[stateAt(i)[rx ? "sx" : "s"], stateAt(i)[rx ? "tx" : "t"]], ["", []]].every(([s0, t0]) => lexTo(l, { i: 0, s: s0, rx, t: [...t0] }, k + 2) === "/"));
-        // Aligned text inside a template string (column-aligned SQL): both readings of the line, from where the previous line
-        // left off, are inside a template at the gap, and the rest of the line is words that can't leave it or run anything.
-        // Code after the gap (a backtick, ${, a quote, a bracket, a call) stays high.
+        // A gap inside a template string stays high: the file can run the template (Function, eval, vm, exec, a tag), and
+        // whether it does can't be told from the text (0.2.0 rated it low, and hidden code ran). When both readings of the
+        // line are inside a template at the gap and the rest of the line is plain words, the finding says how to check it.
         const inTemplate = () => !jsx() && [false, true].every((rx) => { const a = stateAt(i); return lexTo(l, { i: 0, s: rx ? a.sx : a.s, rx, t: [...(rx ? a.tx : a.t)] }, g.index) === "`"; });
-        if (plainAfterGap(l.slice(g.end)) && inTemplate()) { if (weak.length < LIMITS.maxPerRuleFile) weak.push({ ...h, severity: "low", detail: "aligned text inside a template string" }); }
-        else if (!commentAfterGap(l, g.end, (k) => !jsx() && stateAt(i).d && stateAt(i).dx && l.lastIndexOf("*/", k) < 0, real)) hits.push(h);
+        if (!commentAfterGap(l, g.end, (k) => !jsx() && stateAt(i).d && stateAt(i).dx && l.lastIndexOf("*/", k) < 0, real)) hits.push(plainAfterGap(l.slice(g.end)) && inTemplate() ? { ...h, detail: TEMPLATE_HINT } : h);
         else if (weak.length < LIMITS.maxPerRuleFile) weak.push({ ...h, severity: "low", detail: "only comment text after the gap" });
       }
       // Code after a block comment of 150+ characters on the same line. Every /* is looked at (one inside a string can come

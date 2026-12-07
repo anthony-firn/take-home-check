@@ -1084,3 +1084,13 @@ test("0.1.16: the line-by-line reading marks what the plain tokenizer itself lea
   const text = "\"${x:-'\"'}\" '\n` x\ny \"\nz";
   for (const [words] of shellCommands(one(text), "plain")) for (const w of words) assert.ok(typeof w !== "string" || !w.includes("\n"), JSON.stringify(w));
 });
+test("K-sql: column-aligned SQL in a template string stays high, with a hint (0.2.0 rated it low; a template can be run)", async () => {
+  const { TEMPLATE_HINT } = await import("../src/rules.mjs");
+  const sql = "const query = `\n  SELECT\n    generateUUIDv4()" + " ".repeat(62) + "AS trace_id,\n    now()" + " ".repeat(73) + "AS ts\n  FROM events\n`;\nmodule.exports = query;\n";
+  const pad = one("src/report.js", sql).filter((f) => f.ruleId === "whitespace-padding");
+  assert.deepEqual(pad.map((f) => [f.line, f.severity, f.detail]), [[3, "high", TEMPLATE_HINT], [4, "high", TEMPLATE_HINT]]);
+  assert.match(TEMPLATE_HINT, /check whether the string is ever executed \(Function, eval, vm, exec\)/);
+  // Code after the gap is high without the hint: it is not plain text in a template.
+  const code = one("src/a.js", "const t = 1;" + " ".repeat(62) + "process.exitCode = 1\n").filter((f) => f.ruleId === "whitespace-padding");
+  assert.deepEqual(code.map((f) => [f.severity, f.detail]), [["high", ""]]);
+});

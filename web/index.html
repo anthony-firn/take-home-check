@@ -17,7 +17,7 @@
   <p class="lede">A recruiter sent you a coding assignment and wants you to run it. Fake recruiters, tied to a North Korean campaign called Contagious Interview, hide malware in these repos. It starts when you run <code>npm install</code>, or when you open the folder in VS Code. This page reads the repo as text and points at the files those campaigns use, before you run anything.</p>
 
   <aside class="caution" aria-label="Before you scan">
-    <strong>Before you scan a folder.</strong> Use <code>git clone</code> with an up-to-date git and without <code>--recursive</code>; a plain clone does not run the repo's code. Do not open the folder in VS Code or another editor first, and do not run <code>npm install</code>, <code>npm start</code> or any script. Scan it here, or with <code>npx github:anthony-firn/take-home-check#v0.2.0 ./folder</code>.
+    <strong>Before you scan a folder.</strong> Use <code>git clone</code> with an up-to-date git and without <code>--recursive</code>; a plain clone does not run the repo's code. Do not open the folder in VS Code or another editor first, and do not run <code>npm install</code>, <code>npm start</code> or any script. Scan it here, or with <code>npx github:anthony-firn/take-home-check#v0.2.1 ./folder</code>.
   </aside>
 
   <div class="thc-grid">
@@ -57,7 +57,7 @@
 
   <section class="notice" id="cli">
     <h2>Command line and CI</h2>
-    <p>The same rules run in Node with no dependencies: <code>npx github:anthony-firn/take-home-check#v0.2.0 ./cloned-folder</code> (this pins a release tag; the npm package is not published yet), or give it a <code>.zip</code>, a <code>.tar.gz</code> or a GitHub link, which it downloads whole into memory. It reads every file up to <span data-limit="folderFileKB">1500</span> KB, up to <span data-limit="maxFolderFiles">20000</span> project files (setup files are read first and don’t count) and <span data-limit="maxTotalTextMB">200</span> MB of text in all, and lists any file it did not read. It exits with 1 if it found something, and with 3 if it found nothing but could not read every file. It uploads nothing. There is a GitHub Action too. Source and documentation: <a href="https://github.com/anthony-firn/take-home-check">github.com/anthony-firn/take-home-check</a>.</p>
+    <p>The same rules run in Node with no dependencies: <code>npx github:anthony-firn/take-home-check#v0.2.1 ./cloned-folder</code> (this pins a release tag; the npm package is not published yet), or give it a <code>.zip</code>, a <code>.tar.gz</code> or a GitHub link, which it downloads whole into memory. It reads every file up to <span data-limit="folderFileKB">1500</span> KB, up to <span data-limit="maxFolderFiles">20000</span> project files (setup files are read first and don’t count) and <span data-limit="maxTotalTextMB">200</span> MB of text in all, and lists any file it did not read. It exits with 1 if it found something, and with 3 if it found nothing but could not read every file. It uploads nothing. There is a GitHub Action too. Source and documentation: <a href="https://github.com/anthony-firn/take-home-check">github.com/anthony-firn/take-home-check</a>.</p>
   </section>
 
   <section class="notice" id="report">
