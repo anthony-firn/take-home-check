@@ -80,14 +80,23 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
     if (big) truncated.push({ path: p, reason: `too large to read in full (${kb(e.size)} KB, limit ${kb(LIMITS.maxTextBytes)} KB); only the start was checked` });
     files.push({ path: p, size: e.size, head, text, ...mark, ...(big ? { oversized: true } : {}) }); read++;
   }
-  // Files Node runs or loads as code although their names do not say so: read them as scripts. Up to three rounds, as a
-  // file read this way can load another.
-  for (let round = 0; round < 3; round++) {
-    const at = new Map(files.map((f, k) => [f.path, k])); let added = 0;
-    for (const [p, why] of runTargets(files)) {
+  // Files Node runs or loads as code although their names do not say so: read them as scripts. Up to
+  // LIMITS.maxTargetRounds rounds, as a file read this way can load another; one still to read after that is listed.
+  const gaps = new Map(); // limits the script reader reached: listed as not read
+  for (let round = 0; ; round++) {
+    const at = new Map(files.map((f, k) => [f.path, k])); let added = 0; const runs = runTargets(files);
+    for (const g of runs.gaps) gaps.set(g.path + "\0" + g.reason, g);
+    for (const [p, why] of runs) {
       const k = at.get(p); if (k === undefined || isVendor(p)) continue;
       const f = files[k], h = headOnly.get(p);
       const names = why === "package.json names"; // only named by a command that isn't node or a shell: read it if it is text
+      if (round === LIMITS.maxTargetRounds) { // past the last round: list each file still to read as a script, and stop
+        if (!names && (h || (f.text !== undefined && !f.runs && !/^(?:script|config|shell)$/.test(classify(p))))) {
+          skipped.push({ path: p, reason: `${why.startsWith("package.json") ? "package.json runs it" : why.slice(8) + " loads it with require()"}, but it is more than ${LIMITS.maxTargetRounds} steps from package.json, so it was not read as a script` });
+          if (h) { headOnly.delete(p); read--; byHead--; }
+        }
+        continue;
+      }
       if (h) {
         if (names && (h.e.size > LIMITS.maxTextBytes || textBytes + h.e.size > LIMITS.maxTotalTextBytes || !textHead(h.head))) continue;
         // Node runs it: never leave it unread without saying so. Not read means Incomplete (exit 3).
@@ -101,12 +110,14 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
         textBytes += text.length; files[k] = { path: p, size: h.e.size, head: h.head, text, ...(names ? {} : { runs: why }) }; byHead--; added++;
       } else if (f.text !== undefined && !f.runs && !names && !["script", "config", "shell"].includes(classify(p))) { f.runs = why; added++; } // notes.txt, .github/x.js, .env.js
     }
-    if (!added) break;
+    if (!added || round === LIMITS.maxTargetRounds) break;
   }
+  for (const g of gaps.values()) skipped.push({ path: g.path, reason: `its scripts were not read in full: ${g.reason}` });
   // node_modules: read only what the project's own files load, up to three levels, and report each directory.
   const vendorPaths = [...vendor.keys()]; const have = new Set();
   let round = files.filter((f) => f.text !== undefined);
-  for (let depth = 0; depth < 3 && round.length; depth++) {
+  for (let depth = 0; round.length; depth++) {
+    if (depth === 3) { for (const p of vendorCandidates(round, vendorPaths, have)) skipped.push({ path: p, reason: "node_modules code the project loads more than 3 levels deep, not read" }); break; }
     const next = [];
     for (const p of vendorCandidates(round, vendorPaths, have)) {
       have.add(p); const e = vendor.get(p);
@@ -121,7 +132,7 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
   for (const { dir, count } of nodeModulesDirs(vendorPaths)) {
     const n = [...have].filter((p) => p.startsWith(dir + "/")).length;
     files.push({ path: dir, vendorDir: { count, read: n, committed, scripted: scripted.has(dir) } });
-    if (count - n > 0) skipped.push({ path: dir, reason: `node_modules: ${count - n} of ${count} files not read` });
+    if (count - n > 0) skipped.push({ path: dir, reason: `node_modules: ${count - n} of ${count} files not read (only code the project loads is read: up to ${LIMITS.maxVendorFiles} files a level, 6 a package, 3 levels deep)` });
   }
   for (const [x, n] of excluded) skipped.push({ path: x, reason: `excluded (${plural(n, "file")})`, deliberate: true });
   for (const [r, n] of gitData) skipped.push({ path: r, reason: `git's own data (${plural(n, "file")}), not read; its config and hooks were read`, deliberate: true });

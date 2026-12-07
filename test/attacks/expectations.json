@@ -1180,6 +1180,46 @@
   "rule": "whitespace-padding",
   "min": "high"
  },
+ "H1": {
+  "what": "three heredocs nested in $( ) under unquoted delimiters (review M3; 0.1.10 dropped the third)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "H2": {
+  "what": "echo ${x:-<<EOF}: no heredoc in bash, so the cd after it moves to tools (review H28)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "H3": {
+  "what": "three (( x = 1<<2 )) lines, then cd ../tools && node boot.dat (bash; review H27)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "H4": {
+  "what": "a cd in a body under a quoted delimiter whose line ends in \\: the first EOF ends it",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "H8": {
+  "what": "sh -c nested 3 deep is read (the cap is 16)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "H5": {
+  "what": "sh -c nested 17 deep (the cap is 16): the scan is Incomplete",
+  "min": "none",
+  "incomplete": true
+ },
+ "H6": {
+  "what": "one pm2 file started from 9 folders (the cap is 8): the scan is Incomplete",
+  "min": "none",
+  "incomplete": true
+ },
+ "H7": {
+  "what": "a require chain of 4 files without extensions from package.json main (the cap is 3 rounds): the scan is Incomplete",
+  "min": "none",
+  "incomplete": true
+ },
  "K-banner": {
   "what": "a comment banner",
   "max": "low",
@@ -1301,7 +1341,17 @@
   "incomplete": false
  },
  "K-heredoc": {
-  "what": "node x.dat in a heredoc's body, which the shell never runs, and $(node z.dat) under a quoted delimiter",
+  "what": "heredocs as scripts use them: a .env and a usage text written out, text piped into a script, a data file named in a body",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-quoted": {
+  "what": "under a quoted delimiter a line ending in \\ joins nothing, so the cd after the first EOF runs",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-arith": {
+  "what": "$((1<<2)) is arithmetic, so the cd after it runs",
   "max": "none",
   "incomplete": false
  },

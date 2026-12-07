@@ -1,1 +1,1 @@
-{"name": "app", "private": true, "scripts": {"a": "cd lib && cat >/dev/null <<EOF\nnode x.dat\nEOF", "b": "cd lib && cat <<-'END'\n\tnode y.dat\n\tEND\ncat <<<z", "c": "cd lib && cat <<'END'\n$(node z.dat)\nEND"}}
+{"name": "app", "private": true, "scripts": {"a": "cat > .env <<EOF\nPORT=3000\nAPI_URL=http://localhost:3000\nEOF", "b": "cd lib && cat <<-'END'\n\tUsage: node server.js [--port N]\n\tEND\ncat <<<z", "c": "cat <<EOF | node scripts/render.js\nhello\nEOF", "d": "cat > out.txt <<EOF\n$(cat data/input)\nEOF"}}
