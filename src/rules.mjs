@@ -1195,51 +1195,102 @@ export function scriptTargets(pkgText, dir = "", any = false) {
   return [...out];
 }
 
-// The commands of a package.json script, each as its words with quotes removed: split on whitespace outside quotes and
-// on && || ; | & ( ). Linear, and yields one command at a time, so a long script never holds all its words at once.
+// The commands of a package.json script: yields [words, op] for each, words with quotes removed, op the operator that
+// ends it ("|", "||", "&&", ";", "&", "(", ")" or ""). Splits on whitespace outside quotes and on those operators; < and
+// > end a word too (a file descriptor number right before them, as in 2>, is dropped), and the word after < or > is
+// marked by a STDIN or STDOUT entry before it. Linear, and yields one command at a time, so a long script never holds all
+// its words at once.
+const STDIN = Symbol("<"), STDOUT = Symbol(">");
+const PLAIN = /[^ \t\n\r'"\\<>&|;()]+/y, IN_DOUBLE = /[^"\\]+/y, IN_SINGLE = /[^']+/y;
 function* shellCommands(cmd) {
   let words = [], w = null, q = "";
   const end = () => { if (w !== null) words.push(w); w = null; };
+  const run = (re, i) => { re.lastIndex = i; const m = re.exec(cmd); return m ? m[0] : ""; }; // a stretch of plain characters, taken at once
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
-    if (q) { if (c === q) q = ""; else if (c === "\\" && q === '"' && i + 1 < cmd.length) w += cmd[++i]; else w += c; }
+    if (q) { const r = run(q === '"' ? IN_DOUBLE : IN_SINGLE, i); if (r) { w += r; i += r.length - 1; } else if (c === q) q = ""; else if (c === "\\" && i + 1 < cmd.length) w += cmd[++i]; else w += c; }
     else if (c === "'" || c === '"') { q = c; w ??= ""; }
     else if (c === "\\" && i + 1 < cmd.length) w = (w ?? "") + cmd[++i];
     else if (c === " " || c === "\t" || c === "\n" || c === "\r") end();
-    else if ("&|;()".includes(c)) { end(); if (words.length) yield words; words = []; }
-    else w = (w ?? "") + c;
+    else if (c === "<" || c === ">") { if (w !== null && /^\d+$/.test(w)) w = null; end(); if (cmd[i - 1] !== c) words.push(c === ">" ? STDOUT : cmd[i + 1] === "<" ? STDOUT : STDIN); } // << heredoc: its word isn't a file
+    else if ("&|;()".includes(c)) {
+      end(); let op = c;
+      if ((c === "|" || c === "&") && cmd[i + 1] === c) op += cmd[++i]; else if (c === "|" && cmd[i + 1] === "&") { op = "|"; i++; } // |& pipes too
+      if (words.length) yield [words, op]; words = [];
+    }
+    else { const r = run(PLAIN, i) || c; w = (w ?? "") + r; i += r.length - 1; } // || c: always moves on
   }
-  end(); if (words.length) yield words;
+  end(); if (words.length) yield [words, ""];
 }
 const NODE_RUNNERS = new Set(["node", "nodejs", "nodemon", "ts-node", "ts-node-dev", "tsx", "bun", "deno", "node-dev", "babel-node", "esno", "vite-node"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
+// Process managers that run a file with Node unless its name says otherwise (pm2 needs "start").
+const MANAGERS = new Set(["pm2", "pm2-runtime", "pm2-dev", "forever"]);
+const OTHER_INTERPRETER = /\.(?:py|rb|php|pl|coffee|ls|sh|bash)$/; // pm2 and forever run these with python, ruby, bash and so on
 // dir + rel with . and .. resolved: "" for dir itself, null if it leaves the repo.
-const intoDir = (dir, rel) => { const out = dir ? dir.split("/") : []; for (const s of rel.split("/")) { if (!s || s === ".") continue; if (s === "..") { if (!out.length) return null; out.pop(); } else out.push(s); } return out.join("/"); };
+// The repo's paths as a tree, so a script word is looked up one part at a time from the folder the script is in: linear
+// in the script, however deep that folder is, and only files that exist come out. walk returns the node for rel from
+// node (null if it isn't there or leaves the repo).
+function pathTree(paths) {
+  const root = { kids: new Map(), parent: null, path: "" };
+  for (const p of paths) {
+    let n = root;
+    for (const part of String(p).split("/")) { let c = n.kids.get(part); if (!c) n.kids.set(part, (c = { kids: new Map(), parent: n, path: n.path ? `${n.path}/${part}` : part })); n = c; }
+    n.file = true;
+  }
+  return root;
+}
+const walk = (node, rel) => { for (const s of rel.split("/")) { if (!node) return null; if (s && s !== ".") node = s === ".." ? node.parent : node.kids.get(s); } return node ?? null; };
 // Every word of a package.json script that could name a file in the repo, whatever the flags before it or the characters
-// in it, and how it is used: "run" after node and the like (Node runs it), "sh" after sh or bash, "names" after any other
-// command. A runner after another command (cross-env X=1 node a, npx tsx a, dotenv -- node a) takes over from it. Paths are
-// relative to dir, or to the folder an earlier `cd X` in the same script moved to. A quoted word with spaces
-// (concurrently "node a.dat") is also read as a command.
-function scriptWords(cmds, dir, out = [], depth = 0) {
+// in it, and how it is used: "run" after node and the like (Node runs it), "sh" after sh or bash, "pm" after pm2 start or
+// forever (Node runs it unless its name says otherwise), "names" after any other command. A runner after another command
+// (cross-env X=1 node a, npx tsx a, dotenv -- node a) takes over from it. A file fed to node, sh or bash on stdin
+// (node < a, cat a | node) is run too when the runner has no file of its own. Paths are relative to dir, or to the folder
+// an earlier `cd X` or `pushd X` in the same script moved to (`popd` moves back), or that `env -C X` gives one command. A
+// quoted word with spaces (concurrently "node a.dat") is also read as a command.
+function scriptWords(cmds, dir, out = [], depth = 0) { // dir: a pathTree node
+  const kind = (t, how) => how !== "pm" ? how : OTHER_INTERPRETER.test(t) ? (/\.(?:sh|bash)$/.test(t) ? "sh" : "names") : "run";
+  const emit = (t, how) => { how = kind(t, how); if (!(base(t).includes(".") && LOADS_AS_DATA.has(ext(t)) && (how !== "run" || !JS_EXT.has(ext(t))))) out.push([t, how]); }; // data, or a .js file a tool reads
+  const chdir = (from, d) => { const n = typeof d === "string" && d && !/^[-/~]/.test(d) && from ? walk(from, d) : null; return n && !n.file ? n : null; };
   for (const cmd of cmds) {
     if (typeof cmd !== "string") continue;
-    let cwd = dir;
-    for (const words of shellCommands(cmd)) {
-      let i = 0; while (i < words.length - 1 && /^[A-Za-z_]\w*=/.test(words[i])) i++; // NODE_ENV=x node a
-      if (words[i] === "cd") { const d = words[i + 1]; cwd = d && !d.startsWith("-") && cwd !== null && d.length <= 200 ? intoDir(cwd, d) : null; if (cwd && cwd.length > 400) cwd = null; continue; } // bounded, so linear
-      if (cwd === null) continue;
-      let how = "names";
-      for (let j = i; j < words.length; j++) {
-        const w = words[j], runs = NODE_RUNNERS.has(base(w)) ? "run" : SHELLS.has(base(w)) ? "sh" : "";
-        if (how === "names" && runs) { how = runs; continue; }
-        if (j === i && !w.includes("/")) continue; // the command itself, unless it is a path (./bin/www)
-        if (depth < 2 && /\s/.test(w)) scriptWords([w], cwd, out, depth + 1); // and also as a path: node "./my server.dat"
-        if (!w || w.length > 200 || /^[-/~]/.test(w) || /[$`*?{}]|^\w+:\/\//.test(w)) continue;
-        const t = intoDir(cwd, w); if (!t) continue;
-        if (base(t).includes(".") && LOADS_AS_DATA.has(ext(t)) && (how !== "run" || !JS_EXT.has(ext(t)))) continue; // data, or a .js file a tool reads
-        out.push([t, how]);
+    let cwd = dir, piped = null; const stack = [];
+    for (const [words, op] of shellCommands(cmd)) {
+      let i = 0; while (i < words.length - 1 && typeof words[i] === "string" && /^[A-Za-z_]\w*=/.test(words[i])) i++; // NODE_ENV=x node a
+      const c0 = words[i], fed = piped; piped = null;
+      if (c0 === "cd" || c0 === "pushd") { if (c0 === "pushd") stack.push(cwd); cwd = chdir(cwd, words[i + 1]); continue; }
+      if (c0 === "popd") { cwd = stack.length ? stack.pop() : null; continue; }
+      let here = cwd; const skip = new Set();
+      if (typeof c0 === "string" && base(c0) === "env") for (let j = i + 1; j < words.length; j++) { // env -C X, --chdir X, --chdir=X
+        const w = words[j]; if (typeof w !== "string") break;
+        if (w === "-C" || w === "--chdir") { here = chdir(here, words[++j]); skip.add(j); } else if (w.startsWith("--chdir=")) here = chdir(here, w.slice(8)); else if (/^-C./.test(w)) here = chdir(here, w.slice(2));
+        else if (w === "-u" || w === "--unset") skip.add(++j); else if (!w.startsWith("-") && !/^[A-Za-z_]\w*=/.test(w)) break;
       }
+      if (here === null) continue;
+      let how = "names", pm2 = false, script = false, redirect = null; const own = [], inn = [];
+      for (let j = i; j < words.length; j++) {
+        const w = words[j];
+        if (w === STDIN || w === STDOUT) { redirect = w; continue; }
+        if (typeof w !== "string" || skip.has(j)) continue;
+        if (redirect) { const r = redirect; redirect = null; const n = r === STDIN && !/^[-/~]/.test(w) && walk(here, w); if (n && n.file) inn.push(n.path); continue; } // node < a.dat; > out.log is written, not read
+        const b = base(w), runs = NODE_RUNNERS.has(b) ? "run" : SHELLS.has(b) ? "sh" : b === "pm2" ? "" : MANAGERS.has(b) ? "pm" : "";
+        if (how === "names" && b === "pm2") { pm2 = true; continue; }
+        if (how === "names" && pm2 && w === "start") { how = "pm"; continue; }
+        if (how === "names" && runs) { how = runs; continue; }
+        if (how === "pm" && !script && (w === "start" || w === "restart")) continue; // forever start a.dat
+        if (j === i && !w.includes("/")) continue; // the command itself, unless it is a path (./bin/www)
+        if (depth < 2 && /\s/.test(w)) scriptWords([w], here, out, depth + 1); // and also as a path: node "./my server.dat"
+        if (!w || /^[-/~]/.test(w) || /[$`*?{}]|^\w+:\/\//.test(w)) continue;
+        if (how !== "names") script = true; // node has a file of its own, so stdin is data
+        const n = walk(here, w); if (n && n.file) own.push([n.path, how]);
+      }
+      const takes = (how === "run" || how === "sh") && !script ? how : "names"; // node with no file runs what stdin gives it
+      for (const t of inn) emit(t, takes);
+      if (fed) for (const t of fed) emit(t, takes);
+      if (op === "|" && how === "names") piped = own.map(([t]) => t); // cat a.dat | node
+      else for (const [t, h] of own) emit(t, h);
     }
+    if (piped) for (const t of piped) emit(t, "names");
   }
   return out;
 }
@@ -1263,11 +1314,13 @@ function joinRel(dir, rel) {
 // doesn't know (it runs those as JavaScript: require("../lib/fonts.dat")). A .js file that isn't read as a script where it
 // is (.github/, .vscode/, .devcontainer/, .env.js) is a target too. A package.json under .github/ belongs to a GitHub
 // Action, which runs on GitHub's machines, not yours, so it names no targets; nor does a .js file there that nothing runs.
-// files: [{path, text, runs?, vendor?}]. Returns Map(path -> "package.json" (Node runs it) | "package.json sh" (a shell
+// files: [{path, text?, runs?, vendor?}]; paths: every path in the repo (default: those of files), which script words are
+// looked up in. Returns Map(path -> "package.json" (Node runs it) | "package.json sh" (a shell
 // runs it) | "package.json names" (another command names it: read in full if it is text, rated as what it is) |
 // "require <path of the file that loads it>").
-export function runTargets(files) {
-  const out = new Map();
+const weight = (why) => why === "package.json names" ? 0 : why === "package.json sh" ? 1 : 2;
+export function runTargets(files, paths) {
+  const out = new Map(); let tree;
   const code = (p) => JS_EXT.has(ext(p)) && ["script", "config"].includes(classify(p));
   for (const f of files) {
     if (f.text === undefined || f.vendor) continue;
@@ -1276,7 +1329,11 @@ export function runTargets(files) {
       if (/(?:^|\/)\.github\//.test(f.path)) continue;
       for (const t of scriptTargets(f.text, dir, true)) if (!out.has(t)) out.set(t, "package.json");
       const pkg = parseJson(f.text);
-      for (const [t, how] of scriptWords(Object.values((pkg && pkg.scripts) || {}), dir)) if (!out.has(t)) out.set(t, how === "run" ? "package.json" : `package.json ${how}`);
+      tree ??= pathTree(paths ?? files.map((x) => x.path));
+      for (const [t, how] of scriptWords(Object.values((pkg && pkg.scripts) || {}), walk(tree, dir))) {
+        const why = how === "run" ? "package.json" : `package.json ${how}`, had = out.get(t);
+        if (had === undefined || weight(had) < weight(why)) out.set(t, why); // node a.dat in one script beats cat a.dat in another
+      }
       continue;
     }
     if (!code(f.path) && !f.runs) continue;

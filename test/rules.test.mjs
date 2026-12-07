@@ -783,14 +783,15 @@ test("0.1.6: a // that isn't a comment, words of package.json scripts, char code
     assert.equal(sev(path, t, "whitespace-padding"), want, `${path}: ${t.trim()}`);
   assert.equal(sev("pages/a.js", "export const p = {...<pre>\n/** usage\n * </pre>}; const run = String" + G + "&& Function", "whitespace-padding"), "high");
   // Every word of a script that names a file: how it is used decides how it is read.
-  const pkg = (scripts) => [...runTargets([{ path: "app/package.json", text: JSON.stringify({ scripts }) }])];
+  const tree = ["app/package.json", "app/my server.dat", "app/tools/boot~1.dat", "app/scripts/setup", "app/Dockerfile", "app/x.dat", "app/a.png", "app/b.json", "app/c.js", "app/x", "x.invalid/a"];
+  const pkg = (scripts) => [...runTargets([{ path: "app/package.json", text: JSON.stringify({ scripts }) }], tree)];
   assert.equal(new Map(pkg({ a: 'node --title "my app" --unhandled-rejections strict "./my server.dat"' })).get("app/my server.dat"), "package.json");
   const got = new Map(pkg({ a: "cd tools && node boot~1.dat", b: "sh scripts/setup", c: "docker build -f Dockerfile .", d: "dotenv -e .env -- node x.dat", e: "cp a.png b.json c.js out/", f: "node $HOME/x.dat /etc/x ~/x https://x.invalid/a" }));
   assert.equal(got.get("app/tools/boot~1.dat"), "package.json"); assert.equal(got.get("app/scripts/setup"), "package.json sh");
   assert.equal(got.get("app/Dockerfile"), "package.json names"); assert.equal(got.get("app/x.dat"), "package.json");
   for (const p of ["app/a.png", "app/b.json", "app/c.js"]) assert.ok(!got.has(p), p);
   assert.ok(![...got.keys()].some((p) => /HOME|etc|app\/~|https|invalid/.test(p)), [...got.keys()].join(" "));
-  assert.deepEqual([...runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: "cd .. && node ../x.dat" } }) }]).keys()], []); // outside the repo
+  assert.deepEqual([...runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: "cd .. && node ../x.dat" } }) }], ["package.json", "x.dat"]).keys()], []); // outside the repo
   assert.deepEqual([...runTargets([{ path: "s.js", text: 'require(require("path").join(__dirname, "lib", "b.dat"))' }]).keys()], ["lib/b.dat"]);
   // Char codes: one call, across lines or through String["fromCharCode"]; not split over calls.
   const K = "99, 111, 110, 115, 111, 108, 101, 46";
@@ -805,14 +806,40 @@ test("0.1.6: a // that isn't a comment, words of package.json scripts, char code
 test("package.json scripts are parsed in linear time, also when hostile", () => {
   const FLOOR = 150, GROWTH = 10, CEILING = 2000;
   const now = process.platform === "win32" ? () => performance.now() : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
-  const time = (u, n) => { const text = JSON.stringify({ scripts: { a: u.repeat(Math.ceil(n / u.length)).slice(0, n) } }); let best = Infinity;
-    for (let k = 0; k < 3; k++) { const t0 = now(); runTargets([{ path: "package.json", text }]); best = Math.min(best, now() - t0); } return best; };
+  // A repo with a folder about 4,000 characters deep, so cd into it and lookups from it are timed too.
+  const deep = "a/".repeat(2040), tree = ["package.json", "a/b.dat", "a.dat", deep + "x.dat", ..."bcdefghij".split("").map((c) => deep + c)];
+  const fill = (u, n) => typeof u === "function" ? u(n) : u.repeat(Math.ceil(n / u.length)).slice(0, n);
+  const time = (u, n) => { const text = JSON.stringify({ scripts: { a: fill(u, n) } }); let best = Infinity;
+    for (let k = 0; k < 3; k++) { const t0 = now(); runTargets([{ path: "package.json", text }], tree); best = Math.min(best, now() - t0); } return best; };
+  const words = (n) => { let s = `cd ${deep}a && node `; for (let k = 0; s.length < n; k++) s += `${k.toString(36)} `; return s.slice(0, n); }; // then many different words
   const bad = (tb, ts) => tb > CEILING || (tb > FLOOR && tb > GROWTH * ts);
   const slow = [];
-  for (const u of ["a b ", 'node "a b" ', "cd a && ", "a&&", "\"node 'a b'\" ", "x=1 ", "a/b/../ "]) {
+  for (const u of ["a b ", 'node "a b" ', "cd a && ", "a&&", "\"node 'a b'\" ", "x=1 ", "a/b/../ ", "pushd a && ", "pushd a && popd && ", "< a ", "cat a | ", "node < a | ",
+    "env -C a ", "pm2 start a ", "2>a ", `cd ${deep}a && node b c d ; `, "node " + "a".repeat(4000) + " ", words, (n) => `cd ${deep}a && ${fill("cd . && ", n)}`.slice(0, n)]) {
     let tb = time(u, 1_500_000), ts = time(u, 375_000);
     for (let i = 0; i < 4 && bad(tb, ts); i++) { tb = Math.min(tb, time(u, 1_500_000)); ts = Math.min(ts, time(u, 375_000)); } // one pause doesn't decide it
-    if (bad(tb, ts)) slow.push(`${JSON.stringify(u)}: ${Math.round(tb)} ms at 1.5 MB, ${Math.round(ts)} ms at 375 KB`);
+    if (bad(tb, ts)) slow.push(`${typeof u === "function" ? "cd deep, then words" : JSON.stringify(u.slice(0, 40))}: ${Math.round(tb)} ms at 1.5 MB, ${Math.round(ts)} ms at 375 KB`);
   }
   assert.deepEqual(slow, []);
+});
+
+test("0.1.7: words of any length, pushd and env -C, stdin and pipes into node, pm2 and forever", () => {
+  const long = `lib/${"x".repeat(240)}.dat`;
+  const tree = ["package.json", "server.dat", "tools/boot.dat", "data.dat", "out.log", "README.md", "render.js", "app.py", "run.sh", "setup", long];
+  const why = (cmd) => Object.fromEntries([...runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: cmd } }) }], tree)].filter(([p]) => tree.includes(p))); // the older reading also lists paths that may not exist
+  const R = "package.json", N = "package.json names";
+  for (const [cmd, want] of [
+    [`node ${long}`, { [long]: R }],
+    ["pushd tools && node boot.dat", { "tools/boot.dat": R }], ["X=1 cd tools && node boot.dat", { "tools/boot.dat": R }], ["pushd tools && popd && node server.dat", { "server.dat": R }],
+    ["env -C tools node boot.dat", { "tools/boot.dat": R }], ["env --chdir=tools node boot.dat", { "tools/boot.dat": R }], ["env -u X -Ctools node boot.dat", { "tools/boot.dat": R }],
+    ["node<server.dat", { "server.dat": R }], ["node < server.dat", { "server.dat": R }], ["node - < server.dat", { "server.dat": R }], ["bash < setup", { setup: "package.json sh" }],
+    ["node render.js < data.dat > out.log", { "render.js": R, "data.dat": N }], ["node render.js 2>out.log", { "render.js": R }], ["node <<EOF", {}],
+    ["cat server.dat | node", { "server.dat": R }], ["cat server.dat |& node -", { "server.dat": R }], ["cat README.md | node render.js", { "render.js": R }],
+    ["cat server.dat || node", { "server.dat": N }], ["cat server.dat | tr a b | node", { "server.dat": N }],
+    ["pm2 start ./server.dat", { "server.dat": R }], ["pm2 logs server.dat", { "server.dat": N }], ["pm2 start app.py", { "app.py": N }], ["pm2 start run.sh", { "run.sh": "package.json sh" }],
+    ["forever start server.dat", { "server.dat": R }],
+  ]) assert.deepEqual(why(cmd), want, cmd);
+  // A file one script runs is read as code even if another script only names it first.
+  assert.equal(new Map(runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: "cat server.dat", b: "node server.dat" } }) }], tree)).get("server.dat"), R);
+  assert.equal(new Map(runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: 'concurrently "cat server.dat" "node server.dat"' } }) }], tree)).get("server.dat"), R);
 });

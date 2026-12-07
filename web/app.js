@@ -116,7 +116,7 @@ async function scanGithub(input) {
     if (/(^|\/)package\.json$/.test(path)) for (const t of scriptTargets(text, path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")) if (sizes.has(t) && !texts.has(t) && !extra.includes(t)) extra.push(t);
   }
   const named = []; // only named by a command that isn't node or a shell: fetched if the budget allows, never listed
-  for (const [t, why] of runTargets([...texts].map(([path, text]) => ({ path, text })))) if (sizes.has(t) && !texts.has(t) && !extra.includes(t) && !named.includes(t)) (why === "package.json names" ? named : extra).push(t);
+  for (const [t, why] of runTargets([...texts].map(([path, text]) => ({ path, text })), sizes.keys())) if (sizes.has(t) && !texts.has(t) && !extra.includes(t) && !named.includes(t)) (why === "package.json names" ? named : extra).push(t);
   const targets = [];
   for (const t of named) if (extra.length + targets.length < LIMITS.githubTargetFiles && sizes.get(t) <= LIMITS.githubFileBytes) targets.push(t);
   for (const t of extra) {
@@ -142,7 +142,7 @@ async function scanGithub(input) {
     skipped.push({ path: "(remaining files)", reason: "raw.githubusercontent.com rate limit reached; scan is incomplete" });
   }
   const files = [...texts].map(([path, text]) => ({ path, text, size: text.length, ...(vendorRead.has(path) ? { vendor: true } : {}), ...(plan.gitmeta.has(path) ? { gitmeta: true } : {}) }));
-  const runs = runTargets(files); // read as scripts, as the shared reader does
+  const runs = runTargets(files, sizes.keys()); // read as scripts, as the shared reader does
   for (const f of files) if (runs.has(f.path) && runs.get(f.path) !== "package.json names" && !["script", "config", "shell"].includes(classify(f.path))) f.runs = runs.get(f.path);
   for (const b of plan.binaries) if (!texts.has(b.path)) files.push({ path: b.path, size: b.size });
   for (const o of plan.oversized) files.push({ path: o.path, size: o.size, oversized: true });
