@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"start": "NODE_ENV=production node >&2 ./server.dat"}}

@@ -1,0 +1,12 @@
+{
+  "apps": [
+    {
+      "name": "api",
+      "script": "server.js",
+      "node_args": [
+        "-r",
+        "./hook.dat"
+      ]
+    }
+  ]
+}

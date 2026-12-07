@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"a": "node render.js", "b": "node DATA/INPUTS", "c": "node Data/Input.txt", "d": "cat Docs/Usage"}}

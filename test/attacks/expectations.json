@@ -956,6 +956,145 @@
   "rule": "whitespace-padding",
   "min": "high"
  },
+ "Y1": {
+  "what": "node 2>&1 server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y1b": {
+  "what": "node 2>&1 < server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y1c": {
+  "what": "cat server.dat 2>&1 | node",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y1d": {
+  "what": "NODE_ENV=production node >&2 ./server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y1e": {
+  "what": "node &> out.log server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y1f": {
+  "what": "node >| out.log server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y2": {
+  "what": "node <> server.dat (0.1.6: high)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y3": {
+  "what": "pm2 start pm2.json, apps[].script ./server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y3b": {
+  "what": "pm2 start ecosystem.json, an app with a cwd",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y3c": {
+  "what": "pm2 start pm2.json: pm2 runs the file itself as JavaScript",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y4": {
+  "what": "cd -P tools && node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y4b": {
+  "what": "cd -- tools && node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y4c": {
+  "what": "env -iC tools node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y4d": {
+  "what": "env -iCtools node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y5": {
+  "what": "node Server.dat, the file named server.dat (macOS and Windows ignore case)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y5b": {
+  "what": "node lib\\boot.dat (cmd.exe, npm's shell on Windows)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y5c": {
+  "what": "cd TOOLS && node Boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y6": {
+  "what": "npx node@20 server.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y6b": {
+  "what": "cat < server.dat | node",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y6c": {
+  "what": "Node server.dat (macOS finds node)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y6d": {
+  "what": "node.exe server.dat (Windows)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y3e": {
+  "what": "a pm2 app's node_args: -r ./hook.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y3f": {
+  "what": "pm2 startOrRestart ecosystem.json",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y7": {
+  "what": "cd tools && popd; node boot.dat: popd on an empty stack stays (0.1.6: high)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y8": {
+  "what": "mkdir -p dist && cd dist && node ../server.dat: a folder the script makes (found while fixing these)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y9": {
+  "what": "pushd -n tools && popd; node boot.dat",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y9b": {
+  "what": "pushd tools && pushd .. && pushd; node boot.dat (pushd alone swaps)",
+  "rule": "whitespace-padding",
+  "min": "high"
+ },
+ "Y3d": {
+  "what": "pm2 start ecosystem.config.cjs (documented: a JavaScript config isn't run to find its apps)",
+  "min": "none"
+ },
  "K-banner": {
   "what": "a comment banner",
   "max": "low",
@@ -1053,6 +1192,21 @@
  },
  "K-stdin": {
   "what": "files a script feeds to a node that has a file of its own, writes, or names for another tool",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-dup": {
+  "what": "descriptor copies next to files a node with a file of its own reads or writes",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-case": {
+  "what": "names that match no file even without regard to case, and one that only another command names",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-pm2": {
+  "what": "a plain pm2.json: read as a script, its Python apps (by name and by interpreter) not as JavaScript",
   "max": "none",
   "incomplete": false
  },

@@ -111,21 +111,25 @@ async function scanGithub(input) {
   await batch(plan.fetch);
   // Files that package.json scripts, main and bin point to (any name: node server, ./bin/www, "main": "lib/index", --require),
   // and files that require() loads under a name Node doesn't know (require("./fonts.dat")): Node runs those as JavaScript.
-  const extra = [];
-  for (const [path, text] of texts) {
-    if (/(^|\/)package\.json$/.test(path)) for (const t of scriptTargets(text, path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")) if (sizes.has(t) && !texts.has(t) && !extra.includes(t)) extra.push(t);
+  // Then the files those name in turn (a pm2 file's apps, a file a target loads): up to three rounds, in one budget.
+  const tried = new Set(); let budget = LIMITS.githubTargetFiles; // fetched, or listed as skipped
+  for (let round = 0; round < 3; round++) {
+    const extra = [], named = []; // named: only by a command that isn't node or a shell, fetched if the budget allows, never listed
+    const add = (list, t) => { if (sizes.has(t) && !texts.has(t) && !tried.has(t) && !extra.includes(t) && !named.includes(t)) list.push(t); };
+    if (!round) for (const [path, text] of texts) if (/(^|\/)package\.json$/.test(path)) for (const t of scriptTargets(text, path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")) add(extra, t);
+    for (const [t, why] of runTargets([...texts].map(([path, text]) => ({ path, text })), sizes.keys())) add(why === "package.json names" ? named : extra, t);
+    const targets = [];
+    for (const t of named) if (extra.length + targets.length < budget && sizes.get(t) <= LIMITS.githubFileBytes) targets.push(t);
+    for (const t of extra) {
+      tried.add(t);
+      if (sizes.get(t) > LIMITS.githubFileBytes) skipped.push({ path: t, reason: `too large to read (${Math.round(sizes.get(t) / 1000)} KB, limit ${Math.round(LIMITS.githubFileBytes / 1000)} KB)` });
+      else if (targets.length >= budget) skipped.push({ path: t, reason: `file budget reached (${LIMITS.githubTargetFiles} script targets)` });
+      else targets.push(t);
+    }
+    if (!targets.length) break;
+    for (const t of targets) tried.add(t);
+    budget -= targets.length; wanted.push(...targets); await batch(targets);
   }
-  const named = []; // only named by a command that isn't node or a shell: fetched if the budget allows, never listed
-  for (const [t, why] of runTargets([...texts].map(([path, text]) => ({ path, text })), sizes.keys())) if (sizes.has(t) && !texts.has(t) && !extra.includes(t) && !named.includes(t)) (why === "package.json names" ? named : extra).push(t);
-  const targets = [];
-  for (const t of named) if (extra.length + targets.length < LIMITS.githubTargetFiles && sizes.get(t) <= LIMITS.githubFileBytes) targets.push(t);
-  for (const t of extra) {
-    if (sizes.get(t) > LIMITS.githubFileBytes) skipped.push({ path: t, reason: `too large to read (${Math.round(sizes.get(t) / 1000)} KB, limit ${Math.round(LIMITS.githubFileBytes / 1000)} KB)` });
-    else if (targets.length >= LIMITS.githubTargetFiles) skipped.push({ path: t, reason: `file budget reached (${LIMITS.githubTargetFiles} script targets)` });
-    else targets.push(t);
-  }
-  wanted.push(...targets);
-  if (targets.length) await batch(targets);
   // Committed node_modules that the project loads, up to three levels.
   const allPaths = entries.map((e) => e.path); const vendorRead = new Set();
   let round = [...texts].map(([path, text]) => ({ path, text }));

@@ -1,0 +1,9 @@
+{
+  "apps": [
+    {
+      "name": "api",
+      "cwd": "api",
+      "script": "main.dat"
+    }
+  ]
+}

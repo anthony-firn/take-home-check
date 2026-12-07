@@ -1,0 +1,20 @@
+{
+  "apps": [
+    {
+      "name": "api",
+      "script": "server.js",
+      "env": {
+        "PORT": 3000
+      }
+    },
+    {
+      "name": "jobs",
+      "script": "jobs/run.py"
+    },
+    {
+      "name": "task",
+      "script": "jobs/task",
+      "interpreter": "python3"
+    }
+  ]
+}

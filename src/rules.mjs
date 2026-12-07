@@ -1197,22 +1197,39 @@ export function scriptTargets(pkgText, dir = "", any = false) {
 
 // The commands of a package.json script: yields [words, op] for each, words with quotes removed, op the operator that
 // ends it ("|", "||", "&&", ";", "&", "(", ")" or ""). Splits on whitespace outside quotes and on those operators; < and
-// > end a word too (a file descriptor number right before them, as in 2>, is dropped), and the word after < or > is
-// marked by a STDIN or STDOUT entry before it. Linear, and yields one command at a time, so a long script never holds all
-// its words at once.
+// > end a word too (a file descriptor number right before them, as in 2>, is dropped), and the word after a redirect is
+// marked by a STDIN entry before it when it is read (<, <>) or a STDOUT entry when it isn't (>, >>, >|, &>, <<). >&2, <&0,
+// >&- and 2>&1 copy or close a descriptor and name no file. Outside single quotes a backslash escapes a character the
+// shell treats specially and is kept before any other (lib\boot.dat), as cmd.exe, which npm uses on Windows, reads it as
+// a folder separator; find tries both. Linear, and yields one command at a time, so a long script never holds all its
+// words at once.
 const STDIN = Symbol("<"), STDOUT = Symbol(">");
-const PLAIN = /[^ \t\n\r'"\\<>&|;()]+/y, IN_DOUBLE = /[^"\\]+/y, IN_SINGLE = /[^']+/y;
+const PLAIN = /[^ \t\n\r'"\\<>&|;()]+/y, IN_DOUBLE = /[^"\\]+/y, IN_SINGLE = /[^']+/y, FD = /[ \t]*(?:\d+-?|-)(?=[\s'"\\<>&|;()]|$)/y;
+const ESCAPED = /[\s'"\\<>&|;()$`*?[\]{}~#!=]/, ESCAPED_IN_DOUBLE = /[$`"\\]/;
 function* shellCommands(cmd) {
   let words = [], w = null, q = "";
   const end = () => { if (w !== null) words.push(w); w = null; };
   const run = (re, i) => { re.lastIndex = i; const m = re.exec(cmd); return m ? m[0] : ""; }; // a stretch of plain characters, taken at once
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
-    if (q) { const r = run(q === '"' ? IN_DOUBLE : IN_SINGLE, i); if (r) { w += r; i += r.length - 1; } else if (c === q) q = ""; else if (c === "\\" && i + 1 < cmd.length) w += cmd[++i]; else w += c; }
+    if (q) {
+      const r = run(q === '"' ? IN_DOUBLE : IN_SINGLE, i);
+      if (r) { w += r; i += r.length - 1; } else if (c === q) q = "";
+      else if (c === "\\" && i + 1 < cmd.length) { const d = cmd[++i]; if (d !== "\n") w += ESCAPED_IN_DOUBLE.test(d) ? d : "\\" + d; } else w += c;
+    }
     else if (c === "'" || c === '"') { q = c; w ??= ""; }
-    else if (c === "\\" && i + 1 < cmd.length) w = (w ?? "") + cmd[++i];
+    else if (c === "\\" && i + 1 < cmd.length) { const d = cmd[++i]; if (d !== "\n") w = (w ?? "") + (ESCAPED.test(d) ? d : "\\" + d); } // \ and a line break: the line goes on
     else if (c === " " || c === "\t" || c === "\n" || c === "\r") end();
-    else if (c === "<" || c === ">") { if (w !== null && /^\d+$/.test(w)) w = null; end(); if (cmd[i - 1] !== c) words.push(c === ">" ? STDOUT : cmd[i + 1] === "<" ? STDOUT : STDIN); } // << heredoc: its word isn't a file
+    else if (c === "<" || c === ">") {
+      if (w !== null && /^\d+$/.test(w)) w = null;
+      end(); if (cmd[i - 1] === c) continue; // >> and <<: the first one marked the word
+      let mark = c === ">" || cmd[i + 1] === "<" ? STDOUT : STDIN; // << heredoc: its word isn't a file
+      if (c === "<" && cmd[i + 1] === ">") i++; // <> opens the word as stdin, for reading and writing
+      else if (c === ">" && cmd[i + 1] === "|") i++;
+      else if (cmd[i + 1] === "&") { i++; const d = run(FD, i + 1); if (d) { i += d.length; continue; } mark = STDOUT; } // >&file writes to it
+      words.push(mark);
+    }
+    else if (c === "&" && cmd[i + 1] === ">") end(); // &> and &>> write to the word, as > does
     else if ("&|;()".includes(c)) {
       end(); let op = c;
       if ((c === "|" || c === "&") && cmd[i + 1] === c) op += cmd[++i]; else if (c === "|" && cmd[i + 1] === "&") { op = "|"; i++; } // |& pipes too
@@ -1224,47 +1241,134 @@ function* shellCommands(cmd) {
 }
 const NODE_RUNNERS = new Set(["node", "nodejs", "nodemon", "ts-node", "ts-node-dev", "tsx", "bun", "deno", "node-dev", "babel-node", "esno", "vite-node"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
-// Process managers that run a file with Node unless its name says otherwise (pm2 needs "start").
-const MANAGERS = new Set(["pm2", "pm2-runtime", "pm2-dev", "forever"]);
+// Process managers that run a file with Node unless its name says otherwise (pm2 needs "start" or the like).
+const MANAGERS = new Set(["pm2", "pm2-runtime", "pm2-dev", "forever"]), PM2_START = new Set(["start", "restart", "reload", "startOrRestart", "startOrReload", "startOrGracefulReload"]);
 const OTHER_INTERPRETER = /\.(?:py|rb|php|pl|coffee|ls|sh|bash)$/; // pm2 and forever run these with python, ruby, bash and so on
-// dir + rel with . and .. resolved: "" for dir itself, null if it leaves the repo.
+// A command's name as the shell finds it: node@20 (npx), Node (macOS and Windows ignore case), node.exe.
+const commandName = (w) => w.slice(Math.max(w.lastIndexOf("/"), w.lastIndexOf("\\")) + 1).toLowerCase().replace(/\.(?:exe|cmd)$/, "").replace(/@[^@]*$/, "");
+const runner = (w) => { const b = commandName(w); return NODE_RUNNERS.has(b) ? "run" : SHELLS.has(b) ? "sh" : ""; };
+const foldCase = (s) => s.normalize("NFC").toLowerCase(); // as macOS compares names, near enough (Windows ignores case too)
 // The repo's paths as a tree, so a script word is looked up one part at a time from the folder the script is in: linear
-// in the script, however deep that folder is, and only files that exist come out. walk returns the node for rel from
-// node (null if it isn't there or leaves the repo).
+// in the script, however deep that folder is, and only files that exist come out. A second tree holds the same paths in
+// lower case and NFC form (fold), each node with the files whose path it is without regard to case. walk returns the node for rel
+// from node (null if it isn't there or leaves the repo).
 function pathTree(paths) {
-  const root = { kids: new Map(), parent: null, path: "" };
+  const fold = { kids: new Map(), parent: null, files: [], dir: false }, root = { kids: new Map(), parent: null, path: "", fold };
+  fold.fold = fold;
   for (const p of paths) {
     let n = root;
-    for (const part of String(p).split("/")) { let c = n.kids.get(part); if (!c) n.kids.set(part, (c = { kids: new Map(), parent: n, path: n.path ? `${n.path}/${part}` : part })); n = c; }
-    n.file = true;
+    for (const part of String(p).split("/")) {
+      n.fold.dir = true; let c = n.kids.get(part);
+      if (!c) {
+        const low = foldCase(part); let g = n.fold.kids.get(low);
+        if (!g) { n.fold.kids.set(low, (g = { kids: new Map(), parent: n.fold, files: [], dir: false })); g.fold = g; }
+        n.kids.set(part, (c = { kids: new Map(), parent: n, path: n.path ? `${n.path}/${part}` : part, fold: g }));
+      }
+      n = c;
+    }
+    if (!n.file) { n.file = true; n.fold.files.push(n.path); }
   }
   return root;
 }
 const walk = (node, rel) => { for (const s of rel.split("/")) { if (!node) return null; if (s && s !== ".") node = s === ".." ? node.parent : node.kids.get(s); } return node ?? null; };
+// How a word can name a path: as written, with each backslash as a folder separator (cmd.exe) and as an escape (sh).
+// A spelling that starts at / or ~ is outside the repo.
+const spellings = (w) => { const s = w.includes("\\") ? [w, w.replace(/\\/g, "/"), w.replace(/\\(.)/gs, "$1")] : [w]; return s.filter((x, k) => x && !/^[/~]/.test(x) && s.indexOf(x) === k); };
+// The files word w names from folder node n: their paths, or, when no file has exactly that name, the fold node of the
+// files whose name differs only in case (macOS and Windows open those). n is a fold node itself after a cd that only
+// matched without regard to case.
+function find(n, w) {
+  const ways = spellings(w), out = [];
+  if (!n.files) for (const x of ways) { const m = walk(n, x); if (m && m.file && !out.includes(m.path)) out.push(m.path); }
+  if (!out.length) for (const x of ways) { const m = walk(n.fold, foldCase(x)); if (m && m.files.length && !out.includes(m)) out.push(m); }
+  return out;
+}
+// The folder cd d moves to from n, the same way. A folder that isn't in the repo (one the script makes first: mkdir -p dist
+// && cd dist) is an empty one, so ../x still finds x. null if d leaves the repo or names a file.
+function chdir(n, d) {
+  if (typeof d !== "string" || !d || !n) return null;
+  const ways = spellings(d);
+  if (!n.files) for (const x of ways) { const m = walk(n, x); if (m && !m.file) return m; }
+  for (const x of ways) { const m = walk(n.fold, foldCase(x)); if (m && m.dir) return m; }
+  if (!ways.length) return null;
+  for (const s of ways[0].split("/")) {
+    if (!n) return null;
+    if (!s || s === ".") continue;
+    if (s === "..") { n = n.parent; continue; } // null past the repo's root
+    const k = n.kids.get(n.files ? foldCase(s) : s);
+    if (k && (k.file || (k.files && k.files.length && !k.dir))) return null; // a file
+    n = k ?? (n.files ? empty(n) : { kids: new Map(), parent: n, path: n.path, fold: empty(n.fold) });
+  }
+  return n;
+}
+const empty = (parent) => { const f = { kids: new Map(), parent, files: [], dir: true }; f.fold = f; return f; };
 // Every word of a package.json script that could name a file in the repo, whatever the flags before it or the characters
 // in it, and how it is used: "run" after node and the like (Node runs it), "sh" after sh or bash, "pm" after pm2 start or
 // forever (Node runs it unless its name says otherwise), "names" after any other command. A runner after another command
 // (cross-env X=1 node a, npx tsx a, dotenv -- node a) takes over from it. A file fed to node, sh or bash on stdin
-// (node < a, cat a | node) is run too when the runner has no file of its own. Paths are relative to dir, or to the folder
-// an earlier `cd X` or `pushd X` in the same script moved to (`popd` moves back), or that `env -C X` gives one command. A
-// quoted word with spaces (concurrently "node a.dat") is also read as a command.
-function scriptWords(cmds, dir, out = [], depth = 0) { // dir: a pathTree node
+// (node < a, cat a | node, cat < a | node) is run too when the runner has no file of its own. Paths are relative to dir,
+// or to the folder an earlier `cd X` or `pushd X` in the same script moved to (`popd` moves back), or that `env -C X`
+// gives one command. A quoted word with spaces (concurrently "node a.dat") is also read as a command. pm2 runs a file
+// whose name holds .json as JavaScript (in parentheses) to get its apps, so that file is run, and so is each app's script
+// (from its cwd), when read(path), its text, parses as JSON; a .js, .cjs, .mjs or YAML config isn't followed.
+function scriptWords(cmds, dir, read, ctx = { out: [], folds: new Map(), configs: new Map(), apps: new Map() }, depth = 0) { // dir: a pathTree node
+  const { out, folds, configs } = ctx;
   const kind = (t, how) => how !== "pm" ? how : OTHER_INTERPRETER.test(t) ? (/\.(?:sh|bash)$/.test(t) ? "sh" : "names") : "run";
-  const emit = (t, how) => { how = kind(t, how); if (!(base(t).includes(".") && LOADS_AS_DATA.has(ext(t)) && (how !== "run" || !JS_EXT.has(ext(t))))) out.push([t, how]); }; // data, or a .js file a tool reads
-  const chdir = (from, d) => { const n = typeof d === "string" && d && !/^[-/~]/.test(d) && from ? walk(from, d) : null; return n && !n.file ? n : null; };
+  const emit = (t, how) => { // t: a path, or a fold node whose files are added at the end, once
+    if (typeof t !== "string") { let s = folds.get(t); if (!s) folds.set(t, (s = new Set())); s.add(how); return; }
+    how = kind(t, how); if (!(base(t).includes(".") && LOADS_AS_DATA.has(ext(t)) && (how !== "run" || !JS_EXT.has(ext(t))))) out.push([t, how]); // data, or a .js file a tool reads
+  };
+  const pm2Apps = (p) => { // read and parsed once; the file itself is run
+    let apps = ctx.apps.get(p);
+    if (!apps) {
+      out.push([p, "run"]);
+      const v = read(p), j = v === undefined ? null : parseJson(v), a = j && typeof j === "object" ? j.apps || j.pm2 || j : null;
+      ctx.apps.set(p, (apps = (Array.isArray(a) ? a : [a]).filter((x) => x && typeof x === "object")));
+    }
+    return apps;
+  };
+  const pm2File = (here, w) => { // pm2 start pm2.json: the file, then each app's script
+    for (const t of find(here, w)) {
+      let from = configs.get(t); if (!from) configs.set(t, (from = new Set()));
+      if (from.has(here) || from.size >= 8) continue; // the same file started from many folders: the first 8
+      from.add(here);
+      for (const p of typeof t === "string" ? [t] : t.files) for (const app of pm2Apps(p)) {
+        const at = typeof app.cwd === "string" ? chdir(here, app.cwd) : here, it = app.exec_interpreter ?? app.interpreter;
+        if (!at) continue;
+        const how = typeof it !== "string" ? "pm" : runner(it) || "names"; // interpreter: "python", "bash", "none"
+        if (typeof app.script === "string") for (const s of find(at, app.script)) emit(s, how);
+        const node = (typeof app.script === "string" ? kind(app.script, how) : how) === "run" ? "run" : "names"; // node_args: -r ./hook.dat
+        for (const k of ["node_args", "interpreter_args"]) { const v = app[k]; for (const x of typeof v === "string" ? v.split(/\s+/) : Array.isArray(v) ? v : []) if (typeof x === "string") for (const s of find(at, x.replace(/^--?[\w-]+=/, ""))) emit(s, node); }
+      }
+    }
+  };
   for (const cmd of cmds) {
     if (typeof cmd !== "string") continue;
     let cwd = dir, piped = null; const stack = [];
     for (const [words, op] of shellCommands(cmd)) {
       let i = 0; while (i < words.length - 1 && typeof words[i] === "string" && /^[A-Za-z_]\w*=/.test(words[i])) i++; // NODE_ENV=x node a
       const c0 = words[i], fed = piped; piped = null;
-      if (c0 === "cd" || c0 === "pushd") { if (c0 === "pushd") stack.push(cwd); cwd = chdir(cwd, words[i + 1]); continue; }
-      if (c0 === "popd") { cwd = stack.length ? stack.pop() : null; continue; }
+      if (c0 === "cd" || c0 === "pushd" || c0 === "popd") { // cd -P, -L, -e, -@ and pushd/popd -n come before the folder; -- ends them
+        let k = i + 1, n = false;
+        for (; typeof words[k] === "string" && (c0 === "cd" ? /^-[LPe@]+$/ : /^-n$/).test(words[k]); k++) n = true;
+        const dash = words[k] === "--"; if (dash) k++;
+        const d = typeof words[k] === "string" ? words[k] : undefined, to = d !== undefined && d[0] === "-" && !dash ? null : chdir(cwd, d); // cd -: unknown
+        if (c0 === "popd") { const top = stack.length ? stack.pop() : cwd; if (!n) cwd = top; } // popd on an empty stack fails and stays
+        else if (c0 === "cd") cwd = to;
+        else if (d === undefined) { if (stack.length) [cwd, stack[stack.length - 1]] = [stack[stack.length - 1], cwd]; } // pushd alone swaps
+        else if (n) stack.push(to); // pushd -n X: popd moves to X later
+        else { stack.push(cwd); cwd = to; }
+        continue;
+      }
       let here = cwd; const skip = new Set();
-      if (typeof c0 === "string" && base(c0) === "env") for (let j = i + 1; j < words.length; j++) { // env -C X, --chdir X, --chdir=X
-        const w = words[j]; if (typeof w !== "string") break;
-        if (w === "-C" || w === "--chdir") { here = chdir(here, words[++j]); skip.add(j); } else if (w.startsWith("--chdir=")) here = chdir(here, w.slice(8)); else if (/^-C./.test(w)) here = chdir(here, w.slice(2));
-        else if (w === "-u" || w === "--unset") skip.add(++j); else if (!w.startsWith("-") && !/^[A-Za-z_]\w*=/.test(w)) break;
+      if (typeof c0 === "string" && commandName(c0) === "env") for (let j = i + 1; j < words.length; j++) { // env -C X, -iC X, -iCX, --chdir X, --chdir=X
+        const w = words[j]; if (typeof w !== "string" || w === "--") break;
+        let o = "", v; const m = /^--(chdir|unset|argv0|split-string)(=?)/.exec(w);
+        if (m) { o = m[1] === "chdir" ? "C" : m[1] === "split-string" ? "S" : "u"; if (m[2]) v = w.slice(m[0].length); }
+        else if (/^-[^-]/.test(w)) { const k = w.slice(1).search(/[uCSaP]/); if (k >= 0) { o = w[k + 1]; v = w.slice(k + 2) || undefined; } } // -u, -C, -S, -a and -P take a value
+        else if (!w.startsWith("-") && !/^[A-Za-z_]\w*=/.test(w)) break;
+        if (o && v === undefined && o !== "S") { skip.add(++j); v = words[j]; } // -S "node a": the string is read as a command below
+        if (o === "C") here = chdir(here, v);
       }
       if (here === null) continue;
       let how = "names", pm2 = false, script = false, redirect = null; const own = [], inn = [];
@@ -1272,26 +1376,29 @@ function scriptWords(cmds, dir, out = [], depth = 0) { // dir: a pathTree node
         const w = words[j];
         if (w === STDIN || w === STDOUT) { redirect = w; continue; }
         if (typeof w !== "string" || skip.has(j)) continue;
-        if (redirect) { const r = redirect; redirect = null; const n = r === STDIN && !/^[-/~]/.test(w) && walk(here, w); if (n && n.file) inn.push(n.path); continue; } // node < a.dat; > out.log is written, not read
-        const b = base(w), runs = NODE_RUNNERS.has(b) ? "run" : SHELLS.has(b) ? "sh" : b === "pm2" ? "" : MANAGERS.has(b) ? "pm" : "";
-        if (how === "names" && b === "pm2") { pm2 = true; continue; }
-        if (how === "names" && pm2 && w === "start") { how = "pm"; continue; }
+        if (redirect) { const r = redirect; redirect = null; if (r === STDIN && !w.startsWith("-")) inn.push(...find(here, w)); continue; } // node < a.dat; > out.log is written, not read
+        const b = commandName(w), runs = runner(w) || (b !== "pm2" && MANAGERS.has(b) ? "pm" : "");
+        if (how === "names" && (b === "pm2" || b === "pm2-runtime" || b === "pm2-dev")) pm2 = true; // these read config files
+        if (how === "names" && b === "pm2") continue;
+        if (how === "names" && pm2 && PM2_START.has(w)) { how = "pm"; continue; }
         if (how === "names" && runs) { how = runs; continue; }
-        if (how === "pm" && !script && (w === "start" || w === "restart")) continue; // forever start a.dat
-        if (j === i && !w.includes("/")) continue; // the command itself, unless it is a path (./bin/www)
-        if (depth < 2 && /\s/.test(w)) scriptWords([w], here, out, depth + 1); // and also as a path: node "./my server.dat"
+        if (how === "pm" && !script && PM2_START.has(w)) continue; // forever start a.dat, pm2-runtime start a.json
+        if (j === i && !/[/\\]/.test(w)) continue; // the command itself, unless it is a path (./bin/www)
+        if (depth < 2 && /\s/.test(w)) scriptWords([w], here, read, ctx, depth + 1); // and also as a path: node "./my server.dat"
         if (!w || /^[-/~]/.test(w) || /[$`*?{}]|^\w+:\/\//.test(w)) continue;
         if (how !== "names") script = true; // node has a file of its own, so stdin is data
-        const n = walk(here, w); if (n && n.file) own.push([n.path, how]);
+        if (how === "pm" && pm2 && w.includes(".json")) { pm2File(here, w); continue; } // as pm2 tells a config file
+        for (const t of find(here, w)) own.push([t, how]);
       }
       const takes = (how === "run" || how === "sh") && !script ? how : "names"; // node with no file runs what stdin gives it
-      for (const t of inn) emit(t, takes);
       if (fed) for (const t of fed) emit(t, takes);
-      if (op === "|" && how === "names") piped = own.map(([t]) => t); // cat a.dat | node
-      else for (const [t, h] of own) emit(t, h);
+      if (op === "|" && how === "names") { piped = [...own.map(([t]) => t), ...inn]; continue; } // cat a.dat | node, cat < a.dat | node
+      for (const t of inn) emit(t, takes);
+      for (const [t, h] of own) emit(t, h);
     }
     if (piped) for (const t of piped) emit(t, "names");
   }
+  if (!depth) for (const [f, hows] of folds) for (const p of f.files) for (const h of hows) emit(p, h);
   return out;
 }
 
@@ -1320,7 +1427,8 @@ function joinRel(dir, rel) {
 // "require <path of the file that loads it>").
 const weight = (why) => why === "package.json names" ? 0 : why === "package.json sh" ? 1 : 2;
 export function runTargets(files, paths) {
-  const out = new Map(); let tree;
+  const out = new Map(); let tree, texts;
+  const read = (p) => (texts ??= new Map(files.filter((f) => f.text !== undefined).map((f) => [f.path, f.text]))).get(p); // a pm2 file's text
   const code = (p) => JS_EXT.has(ext(p)) && ["script", "config"].includes(classify(p));
   for (const f of files) {
     if (f.text === undefined || f.vendor) continue;
@@ -1330,7 +1438,7 @@ export function runTargets(files, paths) {
       for (const t of scriptTargets(f.text, dir, true)) if (!out.has(t)) out.set(t, "package.json");
       const pkg = parseJson(f.text);
       tree ??= pathTree(paths ?? files.map((x) => x.path));
-      for (const [t, how] of scriptWords(Object.values((pkg && pkg.scripts) || {}), walk(tree, dir))) {
+      for (const [t, how] of scriptWords(Object.values((pkg && pkg.scripts) || {}), walk(tree, dir), read)) {
         const why = how === "run" ? "package.json" : `package.json ${how}`, had = out.get(t);
         if (had === undefined || weight(had) < weight(why)) out.set(t, why); // node a.dat in one script beats cat a.dat in another
       }

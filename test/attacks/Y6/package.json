@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"start": "npx node@20 server.dat"}}

@@ -1,0 +1,1 @@
+{"name": "app", "private": true, "scripts": {"start": "mkdir -p dist && cd dist && node ../server.dat"}}

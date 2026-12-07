@@ -843,3 +843,34 @@ test("0.1.7: words of any length, pushd and env -C, stdin and pipes into node, p
   assert.equal(new Map(runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: "cat server.dat", b: "node server.dat" } }) }], tree)).get("server.dat"), R);
   assert.equal(new Map(runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: 'concurrently "cat server.dat" "node server.dat"' } }) }], tree)).get("server.dat"), R);
 });
+
+test("0.1.8: descriptor copies, <>, cd and env options, case, backslashes, node@20, pm2 JSON files", () => {
+  const tree = ["package.json", "server.dat", "tools/boot.dat", "lib/boot.dat", "libboot.dat", "data.dat", "out.log", "render.js", "app.py", "pm2.json", "conf/apps.json", "apps/api/main.dat", "apps/api/hook.dat", "apps/api/hook2.dat", "apps/api/job.py", "Notes.txt", "notes.TXT", "cafe\u0301.dat"];
+  const pm2 = { "pm2.json": JSON.stringify({ apps: [{ script: "./server.dat" }, { cwd: "apps/api", script: "main.dat", node_args: ["-r", "./hook.dat"] }, { cwd: "apps/api", script: "job.py", node_args: "--require=./hook2.dat" }, { cwd: "/srv", script: "main.dat" }] }),
+    "conf/apps.json": JSON.stringify([{ script: "data.dat", interpreter: "python3" }, { script: "server.dat", exec_interpreter: "node" }]) };
+  const why = (cmd) => Object.fromEntries([...runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: cmd } }) }, ...Object.entries(pm2).map(([path, text]) => ({ path, text }))], tree)].filter(([p]) => tree.includes(p)));
+  const R = "package.json", N = "package.json names";
+  for (const [cmd, want] of [
+    ["node 2>&1 server.dat", { "server.dat": R }], ["node 2>&1 < server.dat", { "server.dat": R }], ["cat server.dat 2>&1 | node", { "server.dat": R }],
+    ["NODE_ENV=production node >&2 ./server.dat", { "server.dat": R }], ["node 2>&- server.dat", { "server.dat": R }], ["node 3<data.dat <&3 server.dat", { "server.dat": R, "data.dat": N }],
+    ["node <> server.dat", { "server.dat": R }], ["node render.js <> data.dat", { "render.js": R, "data.dat": N }],
+    ["node render.js 2>&1 > out.log", { "render.js": R }], ["node render.js >& out.log", { "render.js": R }], ["node &> out.log server.dat", { "server.dat": R }], ["node >| out.log server.dat", { "server.dat": R }],
+    ["node render.js & cat data.dat", { "render.js": R, "data.dat": N }],
+    ["cd tools && popd; node boot.dat", { "tools/boot.dat": R }], ["cd tools && popd -n; node boot.dat", { "tools/boot.dat": R }], ["pushd -n tools && popd; node boot.dat", { "tools/boot.dat": R }],
+    ["pushd tools && pushd .. && pushd; node boot.dat", { "tools/boot.dat": R }], ["cd -; node boot.dat", {}],
+    ["mkdir -p dist && cd dist && node ../server.dat", { "server.dat": R }], ["cd dist/a && cd ../../tools && node boot.dat", { "tools/boot.dat": R }], ["cd dist/../../x && node ../server.dat", {}], ["cd server.dat && node ../tools/boot.dat", {}],
+    ["cd -P tools && node boot.dat", { "tools/boot.dat": R }], ["cd -L tools && node boot.dat", { "tools/boot.dat": R }], ["cd -Pe tools && node boot.dat", { "tools/boot.dat": R }], ["cd -- tools && node boot.dat", { "tools/boot.dat": R }],
+    ["env -iC tools node boot.dat", { "tools/boot.dat": R }], ["env -iCtools node boot.dat", { "tools/boot.dat": R }], ["env -u X -iC tools node boot.dat", { "tools/boot.dat": R }], ["env -iu C node boot.dat", {}],
+    ["node Server.dat", { "server.dat": R }], ["cd TOOLS && node BOOT.dat", { "tools/boot.dat": R }], ["node NOTES.txt", { "Notes.txt": R, "notes.TXT": R }], ["node notes.TXT", { "notes.TXT": R }],
+    ["node Nothere.dat", {}], ["node ../Server.dat", {}], ["node CAF\u00c9.dat", { "cafe\u0301.dat": R }],
+    ["node lib\\boot.dat", { "lib/boot.dat": R, "libboot.dat": R }], ["node .\\lib\\boot.dat", { "lib/boot.dat": R }], ["cd .\\tools && node boot.dat", { "tools/boot.dat": R }], ["node \\server.dat", { "server.dat": R }],
+    ["npx node@20 server.dat", { "server.dat": R }], ["npx tsx@4.7.0 server.dat", { "server.dat": R }], ["Node server.dat", { "server.dat": R }], ["node.exe server.dat", { "server.dat": R }],
+    ["cat < server.dat | node", { "server.dat": R }], ["cat < data.dat | node render.js", { "render.js": R, "data.dat": N }],
+    ["pm2 start pm2.json", { "pm2.json": R, "server.dat": R, "apps/api/main.dat": R, "apps/api/hook.dat": R, "apps/api/hook2.dat": N, "apps/api/job.py": N }],
+    ["cd conf && pm2 startOrRestart apps.json", { "conf/apps.json": R }], ["pm2 start conf/apps.json", { "conf/apps.json": R, "server.dat": R, "data.dat": N }],
+    ["pm2-runtime start pm2.json", { "pm2.json": R, "server.dat": R, "apps/api/main.dat": R, "apps/api/hook.dat": R, "apps/api/hook2.dat": N, "apps/api/job.py": N }],
+    ["forever start pm2.json", {}], ["pm2 logs pm2.json", {}],
+  ]) assert.deepEqual(why(cmd), want, cmd);
+  // A pm2 file that isn't JSON is still run (pm2 runs it as JavaScript); its apps aren't known.
+  assert.deepEqual(Object.fromEntries(runTargets([{ path: "package.json", text: JSON.stringify({ scripts: { a: "pm2 start pm2.json" } }) }, { path: "pm2.json", text: "({ apps: [{ script: './server' + '.dat' }] })" }], tree)), { "pm2.json": R });
+});
