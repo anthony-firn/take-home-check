@@ -38,12 +38,17 @@ What `package-manager-hook`, `agent-tool-command`, `config-import` and `download
 | A `.pnpmfile.cjs` that rewrites dependencies | medium |
 | `.mcp.json` with a remote (`url`) server; VS Code settings without MCP servers | nothing (K-mcp) |
 | `.mcp.json` with a server started by `npx` | medium (K-mcp-npx) |
-| `.claude/settings.json` with only permissions and a model | nothing |
-| `.claude/settings.json` or `.cursor/hooks.json` with any hook, even a formatter | high, on purpose: it runs without asking once the folder is trusted |
+| `.claude/settings.json` with ordinary permissions (`Bash(npm test)`), an `env` and a model | nothing (K-claude-settings) |
+| `.claude/settings.json` or `.cursor/hooks.json` with a hook that only runs a formatter (`npx prettier --write "$CLAUDE_FILE_PATHS"`, `pnpm exec eslint --fix`, `uvx ruff format`) | medium, "formatters here are common: read the command" (K-fmt) |
+| Any other hook, including a formatter that also runs a repo file or a package only named like one | high, on purpose: it runs without asking once the folder is trusted (M71, M72) |
+| Allowing every shell command (`Bash(*)`); an `HTTPS_PROXY` without a certificate; enabled plugins without an added marketplace | medium |
+| A remote MCP server whose headers take a token from your environment (`Bearer ${GITHUB_TOKEN}`) | medium (K-mcp-remote): check where the token goes |
 | A `Makefile` that only builds and tests (`curl -o` included) | nothing (K-make) |
 | A `Makefile` target that pipes an installer into `sh` | high, as in a `package.json` script |
 | `next.config.js` importing the env schema (create-t3-app); a Vite config importing aliases; a Tailwind config requiring its colors | nothing (K-t3, and the `config-import` fixture) |
-| A server that downloads JSON, caches it and requires the JSON; a script that downloads a zip and unzips it | nothing (K-dl, and a unit test) |
+| A server that downloads JSON, caches it and requires the JSON; a script that downloads a zip and unzips it; a script that downloads JSON, formats it with execa and adds it with shelljs | nothing (K-dl, K-dl2, and a unit test) |
+| A jest config with `<rootDir>/` setup files; a Vite config that reads `package.json` through `createRequire` | nothing (K-jest) |
+| JetBrains run configurations for `npm run dev` and `npm test`; Yarn settings after a byte order mark, indented, or as a flow mapping | nothing (K-run), low for Yarn's own plugin (K-yarn-forms) |
 | A script that downloads a program and runs it (a tool binary, an installer) | high: read where it comes from |
 
 Reading a result:

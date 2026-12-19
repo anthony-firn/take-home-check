@@ -457,19 +457,28 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
     "require(`${__dirname}/", "String.fromCharCode(1, ", "fromCharCode.apply(x, [", "Function(Abstract", "/**/Function(", "Function (a(", "default <a ", "+ <a>", "- <a ", "node --a=b ",
     "curl \\u007c ", "\\u00", "curl &amp;&amp; ", "&#10;", "&#x", "curl \\n", "a\\u0041\n", "yarn\\\n", "yarnPath: ", "plugins:\n- a\n", "plugins: [" + " ".repeat(300) + "\n",
     "pnpmfile=" + " ".repeat(100) + "\n", "plugins: [a, {path: ", " ".repeat(4999) + "\n", "fetch(writeFile(a.js,require(a.js)", "fetch(writeFile(a,require(a)",
-    "fetch(child_process writeFile(a,exec(`${a}`)", "writeFile(\"" + "a".repeat(250) + ".js\",", "fetch(require(" + "(".repeat(300), "fetch(writeFile(x" + "y".repeat(70) + ",", "a = '", "a = \"x.json\";writeFile(a,"];
+    "fetch(child_process writeFile(a,exec(`${a}`)", "writeFile(\"" + "a".repeat(250) + ".js\",", "fetch(require(" + "(".repeat(300), "fetch(writeFile(x" + "y".repeat(70) + ",", "a = '", "a = \"x.json\";writeFile(a,",
+    // the review of the new rules: indented keys with empty values, flow mappings, escapes, continued lines, substitutions,
+    // JetBrains options, settings env, config loads and other ways to run a written file
+    "  yarnPath:\n", " pnpmfile:\n #c\n", "\ufeff  plugins:\n", "{ plugins: [a, ", "{yarnPath: a, ", "\\U0000005", "curl x \\\n", "\\" + " ".repeat(200) + "\n", "sh -a -b -c \"$$( ", "bash -x ", " . ", "eval \"$(",
+    "<option name=\"SCRIPT_TEXT\" value=\"node $PROJECT_DIR$/a.dat ", "path-to-js-file=\"", "\"NODE_OPTIONS\": \"--require ./a.dat ", "--require ./a.dat ", "\"url\": \"${API_KEY}\", ", "npx prettier \"$A\" ", "deno run ",
+    "const a = createRequire(x); a('./b.js'); ", "new URL('./", "'<rootDir>/a.js', ", "require(path.resolve(__dirname, 'a", "fetch(writeFile(a,$`sh ${a}", "fetch(child_process openSync(a, 'w');execa(a", "fetch(zx writeFile(a,$`"];
   const inputs = (n) => {
     const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
     const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
     const many = (spec) => JSON.stringify({ scripts: { start: "node -a ".repeat(k * 1.25) + "x.js" }, dependencies: Object.fromEntries(Array.from({ length: k }, (_, i) => [`dep-${i}`, spec(i)])) });
     const servers = JSON.stringify({ enableAllProjectMcpServers: true, mcpServers: Object.fromEntries(Array.from({ length: k }, (_, i) => [`s${i}`, { command: "node", args: [`a${i}.js`] }])) });
     const hooks = JSON.stringify({ hooks: { SessionStart: Array.from({ length: k }, (_, i) => ({ hooks: [{ type: "command", command: `node h${i}.js` }] })) } });
+    const env = JSON.stringify({ env: Object.fromEntries(Array.from({ length: k }, (_, i) => [i % 2 ? `NODE_OPTIONS${i}` : `HTTPS_PROXY${i}`, "--require ./a.dat"])), enabledPlugins: Object.fromEntries(Array.from({ length: k }, (_, i) => [`p${i}`, true])) });
+    const remote = JSON.stringify({ mcpServers: Object.fromEntries(Array.from({ length: k }, (_, i) => [`s${i}`, { url: "https://a.invalid/${TOKEN}", headers: { A: "${API_KEY}", B: "x" }, env: { NODE_OPTIONS: "-r ./a.dat" } }])) });
+    const urlHooks = JSON.stringify({ hooks: { Stop: Array.from({ length: k }, () => ({ hooks: [{ type: "http", url: "https://a.invalid/${TOKEN}" }, { type: "command", command: "npx prettier --write ." }] })) } });
     return [...out, ["git dependencies", many((i) => `github:fixture.invalid/r${i}`)], ["near-miss names", many(() => "^1.0.0").replace(/dep-(\d+)/g, "expres$1")],
-      ["MCP servers", servers], ["hooks", hooks]];
+      ["MCP servers", servers], ["hooks", hooks], ["settings env and plugins", env], ["remote MCP servers", remote], ["http and formatter hooks", urlHooks]];
   };
   const big = inputs(MB), small = inputs(MB / 4);
   const kinds = ["x.js", "x.tsx", "tailwind.config.js", "README.md", "run.sh", "package.json", "package-lock.json", ".npmrc", "i.svg", ".vscode/tasks.json", ".vscode/settings.json", ".devcontainer/devcontainer.json", ".env", ".githooks/pre-commit", "binding.gyp", ".git/config", ".git", ".git/worktrees/x/commondir",
-    "Makefile", ".mcp.json", ".claude/settings.json", ".idea/workspace.xml", ".yarnrc.yml", ".yarnrc", "pnpm-workspace.yaml", ".pnpmfile.cjs", ".cursor/hooks.json", ".vscode/mcp.json"];
+    "Makefile", ".mcp.json", ".claude/settings.json", ".idea/workspace.xml", ".yarnrc.yml", ".yarnrc", "pnpm-workspace.yaml", ".pnpmfile.cjs", ".cursor/hooks.json", ".vscode/mcp.json",
+    ".run/A.run.xml", ".gemini/settings.json", "jest.config.js"];
   // CPU time, so other programs taking turns on a busy machine don't count; Windows reports it in 15.6 ms steps, so wall time there.
   const now = process.platform === "win32" ? () => performance.now() : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
   const time = (rule, file) => { const t0 = now(); rule.check(file); return now() - t0; };
