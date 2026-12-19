@@ -1,0 +1,6 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="test" type="ShConfigurationType">
+    <option name="SCRIPT_TEXT" value="npm test" />
+    <option name="EXECUTE_SCRIPT_FILE" value="false" />
+  </configuration>
+</component>

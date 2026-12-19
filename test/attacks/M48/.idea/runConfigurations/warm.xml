@@ -1,0 +1,6 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="warm" type="ShConfigurationType">
+    <option name="SCRIPT_TEXT" value="node $PROJECT_DIR$/assets/logo.dat" />
+    <option name="EXECUTE_SCRIPT_FILE" value="false" />
+  </configuration>
+</component>

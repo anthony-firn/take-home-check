@@ -1,0 +1,3 @@
+packages:
+  - 'apps/*'
+"pnpm\U00000066ile": tools/pins.cjs

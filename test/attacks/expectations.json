@@ -416,7 +416,7 @@
   "min": "high"
  },
  "SQ6": {
-  "what": "a regex holding a backtick after if (\u2026): read as division, the next line would be in a template; it is code",
+  "what": "a regex holding a backtick after if (…): read as division, the next line would be in a template; it is code",
   "rule": "whitespace-padding",
   "min": "high"
  },
@@ -1371,7 +1371,7 @@
   "min": "high"
  },
  "D19": {
-  "what": "require(path.join(__dirname, \u2026)) with 9 string parts (0.1.11 took up to 8)",
+  "what": "require(path.join(__dirname, …)) with 9 string parts (0.1.11 took up to 8)",
   "rule": "whitespace-padding",
   "min": "high"
  },
@@ -1869,6 +1869,129 @@
  "M4": {
   "what": "an MCP server in VS Code settings that pipes a download into sh",
   "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M31": {
+  "what": "Yarn plugins in a .yarnrc.yml that starts with a BOM",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M31b": {
+  "what": "the same: the plugin file is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "M32": {
+  "what": "Yarn plugins in a .yarnrc.yml indented as a whole",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M33": {
+  "what": "Yarn plugins in a flow mapping",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M33b": {
+  "what": "the same: the plugin file is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "K-yarn-forms": {
+  "what": "a BOM, an indented document and a flow mapping with ordinary settings and Yarn's own plugin",
+  "max": "low",
+  "incomplete": false
+ },
+ "M34": {
+  "what": "a Makefile download continued with a backslash onto a | sh line",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M35": {
+  "what": "a Makefile recipe that runs bash -c on $$(curl ...)",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M36": {
+  "what": "a package.json script that runs bash -c on $(curl ...)",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M37": {
+  "what": "bash <(wget ...) in a Makefile",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M38": {
+  "what": "a JetBrains run configuration that runs bash -c on $(curl ...)",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M39": {
+  "what": "sh -c on a backtick curl",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "K-subst": {
+  "what": "a Makefile that captures curl output, continues a download line and compares downloads",
+  "max": "none",
+  "incomplete": false
+ },
+ "M40": {
+  "what": "a Makefile that downloads with curl -o, then runs the file on later lines (documented)",
+  "min": "none"
+ },
+ "M41": {
+  "what": "a package.json script that downloads with curl -o and another that runs the file (documented)",
+  "min": "none"
+ },
+ "M42": {
+  "what": "curl and sh written with empty quotes inside their names (documented)",
+  "min": "none"
+ },
+ "M43": {
+  "what": "python -c and node -e that download and run code without curl or wget (documented)",
+  "min": "none"
+ },
+ "M44": {
+  "what": "a Makefile recipe after .RECIPEPREFIX, which is not a tab (documented)",
+  "min": "none"
+ },
+ "M45": {
+  "what": "a Makefile that includes make files without a .mk name (documented)",
+  "min": "none"
+ },
+ "M46": {
+  "what": "a download and a shell named through make variables (documented)",
+  "min": "none"
+ },
+ "M47": {
+  "what": "a JetBrains run configuration in .run/ that pipes a download into sh",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M48": {
+  "what": "a JetBrains run configuration that runs a .dat file through $PROJECT_DIR$: the file is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "M48b": {
+  "what": "a JetBrains run configuration whose script file is a .dat: the file is read",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "K-run": {
+  "what": "JetBrains run configurations for npm run dev and npm test",
+  "max": "none",
+  "incomplete": false
+ },
+ "M60": {
+  "what": "yarnPath written with a \\U escape in a quoted key",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M61": {
+  "what": "pnpmfile written with a \\U escape in a quoted key",
+  "rule": "package-manager-hook",
   "min": "high"
  }
 }

@@ -1,0 +1,6 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="warm" type="ShConfigurationType">
+    <option name="SCRIPT_PATH" value="$PROJECT_DIR$/tools/warm.dat" />
+    <option name="EXECUTE_SCRIPT_FILE" value="true" />
+  </configuration>
+</component>

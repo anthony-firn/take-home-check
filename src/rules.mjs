@@ -171,6 +171,7 @@ export const isArchivePath = (p) => ARCHIVE_EXT.has(ext(p));
 
 // Settings files whose commands an AI coding tool runs (hooks, a status line, MCP servers): Claude Code, Cursor and Gemini
 // CLI. VS Code's .vscode/mcp.json is read with the rest of .vscode.
+const JETBRAINS_RUN = /(?:^|\/)\.run\/[^/]+\.run\.xml$/; // run configurations shared outside .idea
 const AGENT_FILES = /(?:^|\/)(?:\.mcp\.json|\.claude\/settings(?:\.local)?\.json|\.cursor\/(?:mcp|hooks)\.json|\.gemini\/settings\.json)$/;
 export function classify(path) {
   const p = path.toLowerCase(), b = base(p), e = ext(p);
@@ -182,7 +183,7 @@ export function classify(path) {
   if (inDir(p, ".githooks") || inDir(p, ".husky") || inDir(p, ".git-hooks")) return "shell"; // hook scripts, often without an extension
   if (e === "gyp" || e === "gypi") return "gyp"; // node-gyp build files: npm builds a root binding.gyp on install
   // Files a tool runs commands from: AI coding tool settings, and JetBrains IDE run configurations (.idea/*.xml).
-  if (AGENT_FILES.test(p) || (inDir(p, ".idea") && e === "xml")) return "tool";
+  if (AGENT_FILES.test(p) || (inDir(p, ".idea") && e === "xml") || JETBRAINS_RUN.test(p)) return "tool";
   if (b === "makefile" || b === "gnumakefile" || e === "mk") return "shell"; // make runs each recipe line with sh
   if (/\.config\.[cm]?[jt]s$/.test(b) || /^\.?(eslint|babel|postcss|prettier|stylelint|mocha|lintstaged|commitlint)rc(\.[cm]?js)?$/.test(b)) return "config";
   if (inDir(p, ".vscode") || e === "code-workspace") return "vscode";
@@ -395,8 +396,8 @@ const UTF16 = new TextDecoder("utf-16le");
 const isHex = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
 const XML_NAMED = [["&amp;", 38], ["&lt;", 60], ["&gt;", 62], ["&quot;", 34], ["&apos;", 39]];
 let decodeBuf = new Uint16Array(4096);
-const MAY_ESCAPE = { json: /\\[\\nr\/ux]/, xml: /&(?:amp|lt|gt|quot|apos|#)/, text: /\\[u\/]/ };
-// mode "json" (also YAML's \xHH) and "xml": commands, with a line break written as "; ". mode "text": only \uXXXX and \/,
+const MAY_ESCAPE = { json: /\\[\\nr\/uxU]/, xml: /&(?:amp|lt|gt|quot|apos|#)/, text: /\\[u\/]/ };
+// mode "json" (also YAML's \xHH and \UXXXXXXXX) and "xml": commands, with a line break written as "; ". mode "text": only \uXXXX and \/,
 // a decoded line break kept (decodeEscapes).
 function decodeLine(l, mode) {
   if (!MAY_ESCAPE[mode].test(l)) return l; // nothing to decode: no buffer
@@ -408,6 +409,7 @@ function decodeLine(l, mode) {
     if (!xml && c === 92) { // \n \r \/ \uXXXX \xHH, and \\ (a backslash, so the next character is not an escape)
       const d = l.charCodeAt(i + 1);
       if (d === 117 && isHex(l.charCodeAt(i + 2)) && isHex(l.charCodeAt(i + 3)) && isHex(l.charCodeAt(i + 4)) && isHex(l.charCodeAt(i + 5))) { put(parseInt(l.slice(i + 2, i + 6), 16)); i += 5; continue; }
+      if (d === 85 && !text && /^[0-9a-fA-F]{8}$/.test(l.slice(i + 2, i + 10))) { const v = parseInt(l.slice(i + 2, i + 10), 16); if (v <= 0x10ffff) { put(v); i += 9; continue; } } // YAML's \UXXXXXXXX
       if (d === 47) { put(47); i++; continue; }
       if (!text) {
         if (d === 92) { out[o++] = 92; i++; continue; }
@@ -440,15 +442,33 @@ function decodedCommands(file) {
 const FETCHER = /\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b/gi;
 const RUNNER = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da)?sh|node|python3?|perl|ruby|iex|Invoke-Expression)\b|(?:&&|;)\s*(?:(?:(?:ba|z)?sh|node|python3?|chmod|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32|msiexec|start|nohup)\b|\.\/)|\|\s*cmd\b/gi;
 const ENCODED_PS = /-(?:enc|EncodedCommand)\s+[A-Za-z0-9+\/=]{20,}|\biex\s*\(\s*(?:iwr|irm|\(?New-Object)/i;
+// A download whose output is the program: sh -c, eval, node -e, python -c and the like on "$(curl ...)", $$(curl ...) in
+// a Makefile or `curl ...`, and a shell or interpreter reading <(curl ...) or <(wget ...). Every part is bounded.
+const SUBST_RUN = /(?:\b(?:ba|z|da|k)?sh\s+(?:-[a-zA-Z]{1,10}\s+){0,6}-[a-zA-Z]{0,10}c\s*|\beval\s+|\b(?:node|deno|bun)\s+(?:-e|--eval|-p|--print)\s*|\bpython[\d.]{0,4}\s+-c\s*|\b(?:perl|ruby)\s+-e\s*)\\?["']?(?:\$\$?\(|`)\s*(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b|(?:\b(?:(?:ba|z|da|k)?sh|source|node|python[\d.]{0,4}|perl|ruby)|(?:^\s*|[;&|(]\s*)\.)\s+(?:-[^\s<]{1,20}\s+){0,6}<\(\s*(?:curl|wget)\b/i;
 function downloadThenRun(line) {
-  FETCHER.lastIndex = 0; let r = null, f;
+  FETCHER.lastIndex = 0; let r = null, f, saw = false;
   while ((f = FETCHER.exec(line))) {
+    saw = true;
     const end = f.index + f[0].length;
     if (!r || r.index < end) { RUNNER.lastIndex = end; if (!(r = RUNNER.exec(line))) break; }
     if (r.index - end <= 400) return f;
     FETCHER.lastIndex = Math.max(FETCHER.lastIndex, r.index - 420); // no downloader before this can reach the next runner
   }
-  return ENCODED_PS.exec(line);
+  return (saw && SUBST_RUN.exec(line)) || ENCODED_PS.exec(line);
+}
+// Lines continued with a backslash (as sh and make read them) joined onto the first one, which carries the finding; the
+// lines joined in are left empty so line numbers stay. At most 50 lines or 8,000 characters in one join. null: none.
+const CONTINUED = /\\[ \t]*$/;
+function joinContinued(lines) {
+  let out = null;
+  for (let i = 0; i < lines.length; i++) {
+    if (!CONTINUED.test(lines[i]) || i + 1 >= lines.length) continue;
+    out ??= lines.slice();
+    let joined = lines[i].replace(CONTINUED, ""), j = i;
+    while (CONTINUED.test(lines[j]) && j + 1 < lines.length && j - i < 50 && joined.length < 8000) { j++; joined += " " + lines[j].trimStart().replace(CONTINUED, ""); out[j] = ""; }
+    out[i] = joined; i = j;
+  }
+  return out;
 }
 const FETCH_CMD = /\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|certutil|bitsadmin)\b/i;
 const SHELL_CALL = /\b(child_process|execSync|spawnSync|exec\(|spawn\(|eval\(|new Function|atob\(|base64|\|\s*(ba|z)?sh\b|\bnode\s+-e|\bpython3?\s+-c)/i;
@@ -543,51 +563,81 @@ function decodeUrl(s) {
 
 // ---- Package manager settings that run a file from the repo (package-manager-hook, and runTargets follows the file).
 // .yarnrc.yml: yarnPath and plugins; .yarnrc: yarn-path; .npmrc: pnpmfile and global-pnpmfile; pnpm-workspace.yaml:
-// pnpmfile and globalPnpmfile. Read line by line with \uXXXX and \xXX escapes decoded and # comments dropped; a setting
-// written another way (a flow mapping, a key split by an escaped line break) is still found by its name, with no value.
+// pnpmfile and globalPnpmfile. Read line by line with \uXXXX, \UXXXXXXXX and \xXX escapes decoded, a leading BOM and #
+// comments dropped, and the document's smallest indentation taken as its top level. A setting in a one-line flow mapping
+// ({ plugins: [a.cjs] }) is read from that line; one written any other way (a key split by an escaped line break) is
+// still found by its name, with no value.
 const PM_FILES = /(?:^|\/)(?:\.yarnrc(?:\.ya?ml)?|\.npmrc|pnpm-workspace\.ya?ml)$/;
 const PM_RUNS = /^\.pnpmfile\.[cm]js$/; // pnpm runs these on every install, by name
-const PM_NAME = /yarn-?path|(?<!ignore-?)pnpmfile|^["']?plugins["']?\s*:/i; // ignorePnpmfile switches it off
+const PM_NAME = /yarn-?path|(?<!ignore-?)pnpmfile|["']?plugins["']?\s*:(?!\s*(?:\[\s*\]|\{\s*\})\s*(?:[,}#]|$))/i; // ignorePnpmfile switches it off; plugins: [] adds none
+const PM_FLOW = /(?:^|[{,]\s*)["']?(yarnPath|plugins|pnpmfile|globalPnpmfile)["']?\s*:\s*(\[[^\]]{0,4000}\]|[^,{}[\]]{1,500})/g;
 const YARN_RELEASE = /^(?:\.\/)?\.yarn\/releases\/yarn-[\w.+-]{1,64}\.c?js$/, YARN_PLUGIN = /^(?:\.\/)?\.yarn\/plugins\/[\w@.\/+-]{1,200}\.c?js$/;
 const unquote = (v) => { v = v.trim(); const q = /^(["'])(.*)\1$/.exec(v); return q ? q[2] : v; };
 // ${NAME:-fallback} is the fallback (Yarn and pnpm read the environment first); ${NAME} alone can't be read here: "".
 const noComment = (v) => { const k = v.search(/\s#/); return k < 0 ? v : v.slice(0, k); }; // not /\s+#.*$/: that retries every space of a long run
 const pmValue = (v) => { v = unquote(noComment(v)); const e = /^\$\{\w{1,100}(?::-([^}]{0,500}))?\}$/.exec(v); return e ? unquote(e[1] ?? "") : v; };
+const indentOf = (t) => t.length - t.trimStart().length;
+const flowItems = (v) => { const end = v.lastIndexOf("]"); return v.slice(1, end > 0 ? end : undefined).split(",").slice(0, 40).map((item) => pmValue(item.replace(/^\s*\{?\s*(?:path\s*:)?|\}\s*$/g, ""))).filter((p) => p && !/^spec\s*:/.test(p)); };
 export function pmSettings(file) {
   const ini = !/\.ya?ml$/.test(file.lpath), out = [], seen = new Set(); // seen: lines the reading below has taken
-  const lines = file.lines.map((l) => decodeLine(l.length > 4000 ? l.slice(0, 4000) : l, "json")); // a key is near the start of its line
+  const lines = file.lines.map((l, i) => decodeLine((i ? l : l.replace(/^\uFEFF/, "")).slice(0, 4000), "json")); // a key is near the start of its line
   const add = (i, key, value) => { seen.add(i); if (out.length < 40) out.push({ line: i + 1, key: key.toLowerCase().replace(/-/g, ""), value }); };
+  let top = Infinity; // the document's top level: its smallest indentation (a document may be indented as a whole)
+  if (!ini) for (const l of lines) if (l.trim() && !/^\s*#/.test(l)) top = Math.min(top, indentOf(l));
   for (let i = 0; i < lines.length && out.length < 40; i++) {
     const l = lines[i];
     if (/^\s*[#;]/.test(l)) continue;
     const m = ini ? /^\s*["']?(yarn-path|pnpmfile|global-pnpmfile)["']?\s*(?:=|\s)\s*(.*)$/i.exec(l)
       : /^(\s*)["']?(yarnPath|plugins|pnpmfile|globalPnpmfile)["']?\s*:(.*)$/.exec(l);
-    if (!m) continue;
-    if (ini) { add(i, m[1], pmValue(m[2])); continue; }
-    const [, indent, key, rest] = m, v = noComment(rest).trim();
-    if (key === "plugins" && indent) continue; // plugins is a top-level key
-    seen.add(i);
-    if (v.startsWith("[")) { // a flow sequence: [a.cjs, {path: b.cjs}]
-      const end = v.lastIndexOf("]");
-      for (const item of v.slice(1, end > 0 ? end : undefined).split(",").slice(0, 40)) { const p = pmValue(item.replace(/^\s*\{?\s*(?:path\s*:)?|\}\s*$/g, "")); if (p && !/^spec\s*:/.test(p)) add(i, key, p); }
+    if (!m) {
+      if (!ini && /^\s*\{/.test(l)) for (const f of l.matchAll(PM_FLOW)) { // a one-line flow mapping: { nodeLinker: x, plugins: [a.cjs] }
+        seen.add(i);
+        if (f[2].startsWith("[")) for (const p of flowItems(f[2])) add(i, f[1], p); else add(i, f[1], pmValue(f[2]));
+      }
       continue;
     }
+    if (ini) { add(i, m[1], pmValue(m[2])); continue; }
+    const [, indent, key, rest] = m, v = noComment(rest).trim();
+    if (key === "plugins" && indent.length > top) { seen.add(i); continue; } // plugins is a top-level key: a nested one is not Yarn's
+    seen.add(i);
+    if (v.startsWith("[")) { for (const p of flowItems(v)) add(i, key, p); continue; } // a flow sequence: [a.cjs, {path: b.cjs}]
     if (v && !/^[|>&*!]/.test(v)) { add(i, key, pmValue(v)); continue; } // anything but a block scalar, an anchor, an alias or a tag
     if (v) { add(i, key, ""); continue; }
-    for (let j = i + 1; j < lines.length && out.length < 40; j++) { // a block sequence: "- a.cjs" or "- path: a.cjs" (spec: lines aside)
+    // A block sequence: "- a.cjs" or "- path: a.cjs" (spec: lines aside), more indented than the key or at its indentation.
+    // It ends at the next line that isn't, and the reading goes on from there, so each line is read at most twice.
+    let j = i + 1;
+    for (; j < lines.length && out.length < 40; j++) {
       const t = lines[j];
       if (!t.trim() || /^\s*#/.test(t)) continue;
-      if (!/^\s/.test(t) && !t.startsWith("-")) break;
+      const ti = indentOf(t);
+      if (ti < indent.length || (ti === indent.length && !t.trimStart().startsWith("-"))) break;
       const item = /^\s*(?:-\s*)?(?:path\s*:\s*)?(.*)$/.exec(t)[1];
       seen.add(j);
       if (/^\s*(?:-\s*)?(?:spec|checksum)\s*:/.test(t) || /^[\w-]+\s*:/.test(item)) continue;
       if (/^\s*-|^\s+path\s*:/.test(t)) add(j, key, pmValue(item));
     }
+    i = j - 1;
   }
   // The backstop: the name anywhere else, even split by an escaped line break in a quoted key ("yarn\<newline>Path").
   const joined = (i) => (/\\\s*$/.test(lines[i]) && i + 1 < lines.length ? lines[i].replace(/\\\s*$/, "") + lines[i + 1].trimStart() : lines[i]);
   for (let i = 0; i < lines.length && out.length < 40; i++) if (!seen.has(i) && !/^\s*[#;]/.test(lines[i]) && PM_NAME.test(noComment(joined(i)))) add(i, "unread", "");
   return out;
+}
+
+// ---- JetBrains run configurations (.idea/runConfigurations, .idea/workspace.xml, .run/*.run.xml): the commands of a
+// shell configuration (SCRIPT_TEXT) and the files it or a Node configuration runs (SCRIPT_PATH, path-to-js-file), with
+// $PROJECT_DIR$ read as the project folder. Attribute values are read from the raw line and then decoded.
+const JB_OPTION = /<option\s+name="(SCRIPT_TEXT|SCRIPT_PATH)"\s+value="([^"]{0,4000})"/g, JB_NODE = /\bpath-to-js-file="([^"]{1,500})"/g;
+const jbValue = (v) => decodeLine(v, "xml").replace(/\$PROJECT_DIR\$\/?/g, "./").replace(/\\/g, "/");
+export function jetbrainsRuns(text) {
+  const cmds = [], files = [];
+  for (const l of text.split(/\r\n|\r|\n/)) {
+    if (cmds.length + files.length >= 400) break;
+    if (!l.includes("SCRIPT_") && !l.includes("path-to-js-file")) continue;
+    for (const m of l.matchAll(JB_OPTION)) (m[1] === "SCRIPT_TEXT" ? cmds : files).push(jbValue(m[2]));
+    for (const m of l.matchAll(JB_NODE)) files.push(jbValue(m[1]));
+  }
+  return { cmds, files: files.map((x) => x.trim().replace(/^\.\/+/, "")).filter((x) => x && !x.startsWith("/") && !/^[a-z]:/i.test(x)) };
 }
 
 // ---- AI coding tool settings that run commands (agent-tool-command, and runTargets follows the files they run).
@@ -854,8 +904,10 @@ export const RULES = [
     docs: [cite("ms", "Microsoft advisory"), cite("sekoia", "Sekoia: ClickFake Interview")],
     check(file) {
       if (file.kind === "lock" || file.kind === "other") return [];
-      const hits = lineScan(file, downloadThenRun, () => (file.kind === "doc" ? { severity: "medium", detail: "in documentation: do not paste it" } : {}));
-      const dec = hits.length ? null : decodedCommands(file);
+      const joined = joinContinued(file.lines), raw = joined ? { ...file, lines: joined } : file; // a backslash at a line's end continues it
+      const hits = lineScan(raw, downloadThenRun, () => (file.kind === "doc" ? { severity: "medium", detail: "in documentation: do not paste it" } : {}));
+      let dec = hits.length ? null : decodedCommands(file);
+      if (dec) dec = joinContinued(dec) || dec;
       return dec ? lineScan({ ...file, lines: dec }, downloadThenRun, () => ({ detail: "once the file's escapes are decoded, as the tool that runs it reads it" })) : hits;
     },
   },
@@ -1982,6 +2034,13 @@ export function runTargets(files, paths) {
       continue;
     }
     const k = classify(f.path);
+    if (k === "tool" && /\.xml$/i.test(f.path)) { // a JetBrains run configuration: its script text, script file or Node file
+      const root = f.path.replace(/(?:^|\/)\.(?:idea|run)\/.*$/i, "");
+      const { cmds, files: named } = jetbrainsRuns(f.text);
+      for (const t of commandTargets(cmds, root)) if (!out.has(t)) out.set(t, `run ${f.path}`);
+      for (const n of named) { const t = joinRel(root, n); if (t && !out.has(t)) out.set(t, `run ${f.path}`); }
+      continue;
+    }
     if (k === "tool" || (k === "vscode" && AGENT_VSCODE.test(f.path.toLowerCase())) || (k === "shell" && MAKEFILE.test(base(f.path.toLowerCase())))) {
       // AI tool hooks and MCP servers run from the project folder (the one holding .claude, .cursor, .gemini or .vscode);
       // a Makefile's recipe lines (a tab first) from the Makefile's folder.

