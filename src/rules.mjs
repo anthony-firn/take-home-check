@@ -197,7 +197,7 @@ const isCodeKind = (k) => k === "script" || k === "config" || k === "shell";
 export const isTextPath = (p) => TEXT_EXT.has(ext(p)) || classify(p) !== "other";
 // Files that npm, VS Code, git or a dev container act on by themselves. They are read first and regardless of the file cap.
 const SETUP_KINDS = new Set(["pkg", "vscode", "devcontainer", "rc", "config", "gyp", "gitmeta", "tool"]);
-export const isSetupPath = (p) => SETUP_KINDS.has(classify(p)) || /(^|\/)\.(githooks|husky|git-hooks)\/|(^|\/)\.git(attributes|modules)$|(^|\/)(\.pnpmfile\.[cm]js|pnpm-workspace\.ya?ml)$/.test(p.toLowerCase());
+export const isSetupPath = (p) => SETUP_KINDS.has(classify(p)) || /(^|\/)\.(githooks|husky|git-hooks)\/|(^|\/)\.git(attributes|modules)$|(^|\/)(\.pnpmfile\.[cm]js|pnpm-workspace\.ya?ml|makefile|gnumakefile|[^/]*\.mk)$/.test(p.toLowerCase());
 
 // True when the first bytes of a file named like an image or font are plain text rather than that format.
 export function disguisedAsset(path, head) {
