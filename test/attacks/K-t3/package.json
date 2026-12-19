@@ -1,0 +1,6 @@
+{
+  "name": "fixture-t3",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "next dev", "build": "next build" }
+}

@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { performance } from "node:perf_hooks";
-import { runTargets, vendorCandidates } from "../src/rules.mjs";
+import { configImports, runTargets, scanFiles, vendorCandidates } from "../src/rules.mjs";
 
 const runs = []; // [name, ms, input bytes] of every run below, for the bound per byte at the end
 const timed = (name, files, tree) => { const t = performance.now(), r = runTargets(files, tree), ms = performance.now() - t; runs.push([name, ms, files.reduce((n, f) => n + f.text.length, 0)]); return [r, ms]; };
@@ -153,6 +153,29 @@ test("Makefile recipes and AI tool commands are read in linear time", () => {
       if (path === "Makefile") assert.ok(r.has("x.js"), `${path}: the recipe's file is followed`);
     }
     assert.ok(ms[2] < 16 * ms[1] + 250, `${path}: ${ms.map(Math.round).join(" / ")} ms`);
+  }
+});
+
+// What config files import, and the files that imports reach, read in a whole scan: 64 KB to 1.4 MB of imports (each
+// file in the scan, or none) and of a config-imported file that downloads, writes and loads on every line.
+test("config imports and download-write-run are read in linear time", () => {
+  const shapes = {
+    "imports found": (n) => [{ path: "vite.config.js", text: Array.from({ length: Math.ceil(n / 24) }, (_, i) => `import a${i} from "./m${i % 50}";\n`).join("") },
+      ...Array.from({ length: 50 }, (_, i) => ({ path: `m${i}.js`, text: "export default 1;\n" }))],
+    "imports missing": (n) => [{ path: "vite.config.js", text: 'import a from "./' + "a/".repeat(Math.ceil(n / 2)) + '";\n' }],
+    "imported file": (n) => [{ path: "vite.config.js", text: 'import "./x.js";\n' }, { path: "x.js", text: 'fetch("https://example.invalid");\n' + 'fs.writeFileSync(out, b); require(out);\n'.repeat(Math.ceil(n / 40)) }],
+  };
+  for (const [name, make] of Object.entries(shapes)) {
+    const ms = [];
+    for (const size of [64_000, 256_000, 1_400_000]) {
+      const files = make(size).map((f) => ({ ...f, size: f.text.length })), t = performance.now();
+      configImports(files); const found = scanFiles(files), took = performance.now() - t;
+      runs.push([`${name} at ${size}`, took, files.reduce((k, f) => k + f.text.length, 0)]);
+      ms.push(took);
+      assert.ok(took < 3000, `${name} at ${size}: ${Math.round(took)} ms`);
+      if (name === "imported file") assert.ok(found.some((f) => f.ruleId === "config-import") && found.some((f) => f.ruleId === "download-write-run"), name);
+    }
+    assert.ok(ms[2] < 16 * ms[1] + 250, `${name}: ${ms.map(Math.round).join(" / ")} ms`);
   }
 });
 

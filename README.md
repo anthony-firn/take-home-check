@@ -90,6 +90,8 @@ The output is brief by default; `--explain` adds each rule's reasons and links. 
 | `vscode-folder-open` | high | VS Code task that runs when you open the folder |
 | `download-and-run` | high | Downloads something and runs it |
 | `network-in-config` | high | Network calls in a config file |
+| `config-import` | high | Config file loads a local file that downloads or starts programs |
+| `download-write-run` | high | Downloads, saves a file and runs it |
 | `obfuscated-js` | high | Obfuscated JavaScript |
 | `whitespace-padding` | high | Code pushed off-screen |
 | `hidden-unicode` | high | Hidden or direction-changing characters |

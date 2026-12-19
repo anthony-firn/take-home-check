@@ -1809,5 +1809,45 @@
   "what": "an MCP server started with npx from the npm registry: medium, not high",
   "max": "medium",
   "incomplete": false
+ },
+ "M21": {
+  "what": "tailwind.config.js requires a local plugin that starts a program",
+  "rule": "config-import",
+  "min": "high"
+ },
+ "M22": {
+  "what": "next.config.mjs imports a local file for its side effect, and that file downloads",
+  "rule": "config-import",
+  "min": "high"
+ },
+ "M23": {
+  "what": "eslint.config.js imports a folder whose index.js runs text as code",
+  "rule": "config-import",
+  "min": "high"
+ },
+ "M24": {
+  "what": "a start script that downloads, writes lib/cache.js and requires it",
+  "rule": "download-write-run",
+  "min": "high"
+ },
+ "M25": {
+  "what": "a test setup file that downloads, writes a temporary file and runs it with node",
+  "rule": "download-write-run",
+  "min": "high"
+ },
+ "M26": {
+  "what": "a Bun dev script that downloads, writes a shell script and runs it with sh",
+  "rule": "download-write-run",
+  "min": "high"
+ },
+ "K-t3": {
+  "what": "next.config.js importing the env schema (create-t3-app)",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-dl": {
+  "what": "an Express server that caches downloaded JSON, requires the JSON and saves uploads",
+  "max": "none",
+  "incomplete": false
  }
 }

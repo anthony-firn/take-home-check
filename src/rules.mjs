@@ -452,6 +452,7 @@ function downloadThenRun(line) {
 }
 const FETCH_CMD = /\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|certutil|bitsadmin)\b/i;
 const SHELL_CALL = /\b(child_process|execSync|spawnSync|exec\(|spawn\(|eval\(|new Function|atob\(|base64|\|\s*(ba|z)?sh\b|\bnode\s+-e|\bpython3?\s+-c)/i;
+const CONFIG_IMPORT_RUNS_SRC = String.raw`\b(?:require\s*\(\s*['"](?:node:)?child_process['"]\s*\)|from\s+['"](?:node:)?child_process['"]|(?:execSync|spawnSync|execFileSync)\s*\()|(?<![\w.$])eval\s*\(|new\s+Function\b`;
 const NETWORK = /\b(fetch\s*\(|axios|XMLHttpRequest|https?\.(get|request)\s*\(|require\(\s*['"](node:)?https?['"]\s*\)|from\s+['"](node:)?https?['"]|got\s*\(|node-fetch|WebSocket\s*\()/;
 // .exec( counts unless its receiver is plainly a regular expression (/x/g.exec, re.exec, urlRegex.exec, NAME_RE.exec):
 // RegExp's exec runs nothing, and child_process's exec needs child_process named somewhere, which counts by itself.
@@ -461,6 +462,7 @@ const RUNS_STRINGS = /(?<![\w.$])eval\s*(?:\?\.\s*)?\(|\(\s*0\s*,\s*eval\s*\)|gl
 const EXEC_ALIAS = /(?<![\w$.])(?:re|rx|regex|regexp|pattern|[\w$]*[a-z\d_$](?:Re|RE|Rx|Regex|RegExp|Regexp|REGEX|Pattern|PATTERN))\s*=(?![=>])(?!\s*(?:\/|(?:new\s+)?RegExp\b))/;
 // See base64-decode: eight or more numbers in one fromCharCode/fromCodePoint call. Linear: every part is bounded.
 const CHAR_CODES = /\bfromC(?:harCode|odePoint)\s*(?:['"`]\s*\]\s*)?(?:\(\s*(?:\.\.\.\s*)?\[?|\.\s*(?:apply|call)\s*\([^,()]{0,40},\s*\[?)\s*(?:0[xX][\da-fA-F]{1,6}|\d{1,7})(?:\s*,\s*(?:0[xX][\da-fA-F]{1,6}|\d{1,7})){7}/g;
+const CONFIG_IMPORT_RUNS = new RegExp(`${NETWORK.source}|${CONFIG_IMPORT_RUNS_SRC}`);
 const runsStrings = (t) => RUNS_STRINGS.test(t) || (/\.exec\s*\(/.test(t) && EXEC_ALIAS.test(t));
 const SUSPECT_HOSTS = /(?:https?:\/\/|['"`])([a-z0-9.-]{0,100}(?:vercel\.app|workers\.dev|pages\.dev|netlify\.app|ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com|bit\.ly|tinyurl\.com|t\.ly|is\.gd|cutt\.ly|rb\.gy|shorturl\.at|jsonkeeper\.com|npoint\.io|jsonsilo\.com|jsonbin\.io|pastebin\.com|paste\.ee|rentry\.co|discord(?:app)?\.com\/api\/webhooks|api\.telegram\.org\/bot|api\.trongrid\.io|fullnode\.mainnet\.aptoslabs\.com|bsc-dataseed[0-9.a-z-]*\.(?:binance|bnbchain)\.org|bsc-testnet[a-z0-9.-]*|binplorer\.com|blockchair\.com|blockcypher\.com|ethplorer\.io|eth-mainnet\.[a-z.]*|cloudflare-eth\.com|rpc\.ankr\.com)[^\s'"`)]{0,200})/i;
 // Paths and extension IDs a credential stealer reads: the wallet extensions in Unit 42's BeaverTail table and the browser,
@@ -629,6 +631,88 @@ export function agentCommands(file) {
     }
   }
   return out.sort((a, b) => a.line - b.line);
+}
+
+// ---- Files a config file imports from the repository, one level (config-import). Build, test and lint tools run the
+// config, and the config runs what it imports. Returns Map(imported path -> config path); only files of the scan count.
+const CONFIG_IMPORT = /\b(?:from|import|require)\s*(?:\(\s*)?['"`](\.{1,2}\/[^'"`\n]{1,300})['"`]/g;
+const IMPORT_EXT = ["", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", "/index.js", "/index.mjs", "/index.cjs", "/index.ts"];
+export function configImports(files) {
+  const have = new Set(files.filter((f) => f.text !== undefined).map((f) => f.path)), out = new Map();
+  for (const f of files) {
+    if (f.text === undefined || f.vendor || classify(f.path) !== "config") continue;
+    const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
+    let n = 0;
+    for (const m of f.text.matchAll(CONFIG_IMPORT)) {
+      if (++n > 200) break;
+      const p = joinRel(dir, m[1].replace(/[?#].*$/, ""));
+      const t = p && IMPORT_EXT.map((e) => p + e).find((c) => have.has(c) && JS_EXT.has(ext(c)));
+      if (t && t !== f.path && classify(t) !== "config" && !out.has(t)) out.set(t, f.path); // a config it imports is read as one
+    }
+  }
+  return out;
+}
+
+// ---- Code that downloads, saves a file and then loads or runs that file (download-write-run). The file is named by the
+// first argument of the write: a plain name (file, this.out) or the file names in its strings (path.join(dir, "a.js")).
+// require, import(), fork, a Worker, eval, Function and vm run what they are given; spawn and exec only when the file is
+// the program, or follows node, sh, python and the like.
+const WRITE_CALL = /(?<![\w$])(?:writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|Bun\.write|outputFileSync|outputFile)\s*\(/g;
+const LOAD_CALL = /(?<![\w$])(?:require|import|fork|Worker|eval|Function|runInThisContext|runInNewContext|Script|execFileSync|execFile|execSync|exec|spawnSync|spawn)\s*\(/g;
+const DATA_FILE = /\.(?:json|txt|md|csv|log|html?|css|svg|png|jpe?g|gif|webp|ico|pdf|zip|gz|tgz|tar|xml|ya?ml|map|lock)$/i;
+const INTERPRETER = /(?:^|[\s"'`[(,])(?:node|nodejs|bun|deno|sh|bash|zsh|dash|python[\d.]{0,4}|pwsh|powershell(?:\.exe)?|cmd(?:\.exe)?|process\.execPath)(?=[\s"'`,\])]|$)/;
+const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+// A call's arguments: the text from just after "(" to its ")", following strings and nesting, at most 300 characters.
+function callArgs(t, i, comma) {
+  let depth = 0, q = "";
+  for (let j = i; j < t.length && j < i + 300; j++) {
+    const c = t.charCodeAt(j);
+    if (q) { if (c === 92) j++; else if (c === q) q = 0; continue; }
+    if (c === 39 || c === 34 || c === 96) q = c;
+    else if (c === 40 || c === 91 || c === 123) depth++;
+    else if (c === 41 || c === 93 || c === 125) { if (!depth) return t.slice(i, j); depth--; }
+    else if (comma && c === 44 && !depth) return t.slice(i, j);
+  }
+  return t.slice(i, Math.min(t.length, i + 300));
+}
+// A name set to a data file's path before the write (const cacheFile = path.join(dir, "rates.json")): not code.
+function dataName(text, name, before) {
+  const last = name.split(".").pop(), re = new RegExp(`(?<![\\w$])${escRe(last)}\\s*[:=](?!=)([^;\\n]{0,300})`, "g");
+  let def = null; re.lastIndex = Math.max(0, before - 20_000);
+  for (let m; (m = re.exec(text)) && m.index < before;) def = m[1];
+  const strs = def ? [...def.matchAll(/['"`]([^'"`\n]{1,200})['"`]/g)].map((x) => x[1].split(/[\\/]/).pop()) : [];
+  return strs.length > 0 && strs.some((b) => DATA_FILE.test(b)) && !strs.some((b) => /\.(?:[cm]?[jt]sx?|sh|py|ps1|bat|cmd)$/i.test(b));
+}
+export function downloadWriteRun(text) {
+  if (!NETWORK.test(text) && !(FETCH_CMD.test(text) && /child_process/.test(text))) return [];
+  const names = []; // [{ at, src: regex source, what }]
+  for (const m of text.matchAll(WRITE_CALL)) {
+    if (names.length >= 20) break;
+    const arg = callArgs(text, m.index + m[0].length, true).trim();
+    if (/^[A-Za-z_$][\w$]{0,60}(?:\.[A-Za-z_$][\w$]{0,60}){0,3}$/.test(arg) && !dataName(text, arg, m.index)) names.push({ at: m.index, what: arg, src: `(?<![\\w$.])${escRe(arg)}(?![\\w$])` });
+    for (const x of arg.matchAll(/['"`]([^'"`\n]{1,200})['"`]/g)) {
+      const b = x[1].split(/[\\/]/).pop();
+      if (/^[\w.-]{1,100}\.\w{1,8}$/.test(b) && !DATA_FILE.test(b) && names.length < 20) names.push({ at: m.index, what: b, src: `(?<![\\w.-])${escRe(b)}(?![\\w-])` });
+    }
+  }
+  if (!names.length) return [];
+  const out = [], child = /child_process/.test(text); let k = 0, re = null;
+  for (const m of text.matchAll(LOAD_CALL)) {
+    if (out.length >= LIMITS.maxPerRuleFile) break;
+    if (k < names.length && names[k].at < m.index) { while (k < names.length && names[k].at < m.index) k++; re = new RegExp(names.slice(0, k).map((w) => w.src).join("|")); }
+    if (!re) continue;
+    const how = m[0].replace(/\s*\($/, ""), args = callArgs(text, m.index + m[0].length, false), hit = re.exec(args);
+    if (!hit || /^\s*['"`][^'"`]*\.(?:json|txt|css|html?)['"`]\s*$/.test(args)) continue; // require("./data.json") loads data
+    if (/^(?:exec|spawn)/.test(how)) { // the program itself, or a file given to node, sh, python...
+      const before = text.slice(Math.max(0, m.index - 40), m.index);
+      if (!(child || /\bBun\.$/.test(before)) || /(?:[/)\]]|(?<![\w$])(?:re|rx|regex|regexp|pattern)|(?:Re|RE|Rx|Regex|RegExp|Pattern))\.$/.test(before)) continue; // regex.exec()
+      const first = callArgs(args, 0, true).trim(), name = escRe(hit[0]);
+      const program = !/^['"`]/.test(first) ? new RegExp(`^${name}$`).test(first) : new RegExp(`^['"\`]\\s*(?:\\$\\{\\s*)?(?:[\\w.\\/-]*\\/)?${name}|(?:&&|;|\\|)\\s*(?:\\$\\{\\s*)?(?:[\\w.\\/-]*\\/)?${name}`).test(first);
+      if (!program && !INTERPRETER.test(args)) continue;
+    }
+    out.push({ index: m.index, what: hit[0], how });
+  }
+  return out;
 }
 
 export const RULES = [
@@ -820,6 +904,31 @@ export const RULES = [
     why: "Build and lint config files should describe your project, not contact servers. A fetch or HTTP request in a file like tailwind.config.js is how a payload gets pulled down when you run the dev server.",
     docs: [cite("trend", "Trend research"), cite("socket", "Socket research")],
     check(file) { return file.kind === "config" ? lineScan(file, NETWORK) : []; },
+  },
+  {
+    id: "config-import", severity: "high", title: "Config file loads a local file that downloads or starts programs",
+    why: "Tools run their config file every time you start the dev server, build, test or lint, and the config runs the local files it imports. Trend reports malware appended to config files; moving it into a second file the config imports keeps the config itself clean. A file a config imports (one level, from the repository) is held to the config's standard: a network call, a child process or running text as code there is high.",
+    docs: [cite("trend", "Trend research"), { title: "Vite: configuring Vite", url: "https://vite.dev/config/" }],
+    check(file) {
+      if (!file.configImport || !isCodeKind(file.kind) || file.kind === "shell") return [];
+      const detail = `${file.configImport} imports this file, so it runs with the config`;
+      return lineScan(file, CONFIG_IMPORT_RUNS, () => ({ detail }));
+    },
+  },
+  {
+    id: "download-write-run", severity: "high", title: "Downloads, saves a file and runs it",
+    why: "A file that fetches something, writes it to disk and then loads or runs the file it wrote runs code nobody can read in the repository: the code arrives when you start the project. Unit 42 reports BeaverTail downloading the first stage of InvisibleFerret, and Python to run it. It is rare in ordinary project code (installers in node_modules are not read). The file is matched by name: written with writeFile, createWriteStream or Bun.write and then passed to require, import(), fork, a Worker, eval, spawn or exec.",
+    docs: [cite("unit42-2024", "Unit 42 (2024)"), { title: "Node.js require", url: "https://nodejs.org/api/modules.html#requireid" }],
+    check(file) {
+      if (!isCodeKind(file.kind) || file.kind === "shell") return [];
+      const hits = [], text = file.text;
+      let line = 1, at = 0;
+      for (const h of downloadWriteRun(text)) {
+        for (; at < h.index; at++) { const c = text.charCodeAt(at); if (c === 10 || (c === 13 && text.charCodeAt(at + 1) !== 10)) line++; }
+        if (!hits.some((x) => x.line === line)) hits.push({ line, snippet: snippetOf(file.lines[line - 1] || "", 0), detail: `downloads, writes ${clean(h.what).slice(0, 80)} and then runs it with ${h.how}` });
+      }
+      return hits;
+    },
   },
   {
     id: "suspicious-host", severity: "medium", title: "Code talks to a throwaway or hidden-storage host",
@@ -1232,9 +1341,11 @@ export function makeFile(path, text, size, head, extra = {}) {
 export function scanFiles(files, rules = RULES) {
   const findings = [], failed = [];
   Object.defineProperty(findings, "failed", { value: failed });
+  let imports;
+  try { imports = configImports(files); } catch (e) { imports = new Map(); failed.push({ path: "(config imports)", rule: "config-import", reason: `rule config-import failed (${clean(String((e && e.message) || e)).slice(0, 120)}), so what config files import is unknown` }); }
   for (const f of files) {
     if (isVendor(f.path) && !f.vendor && !f.vendorDir && f.unsafe === undefined) continue;
-    const extra = {};
+    const extra = imports.has(f.path) ? { configImport: imports.get(f.path) } : {};
     for (const k of ["vendor", "vendorDir", "disguised", "oversized", "hardlink", "gitmeta", "runs"]) if (f[k]) extra[k] = f[k];
     for (const k of ["symlink", "unsafe"]) if (f[k] !== undefined) extra[k] = f[k];
     const file = makeFile(f.path, f.text, f.size, f.head, extra);

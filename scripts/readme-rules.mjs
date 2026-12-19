@@ -11,6 +11,8 @@ export const EXAMPLES = {
   "lifecycle-script": ["A `postinstall` script fetched code from a remote server and ran it with eval", "Socket", SRC.socket],
   "package-manager-hook": ["General hardening: `yarnPath` in `.yarnrc.yml` makes every yarn command run a file the repo chose, and pnpm runs `.pnpmfile.cjs` on install", "Yarn docs", "https://yarnpkg.com/configuration/yarnrc#yarnPath"],
   "agent-tool-command": ["A repository's `.claude/settings.json` ran a hook with no warning of its own, approved its own `.mcp.json` servers and sent the API key elsewhere (since fixed: the trust prompt now warns)", "Check Point", SRC.checkpoint],
+  "config-import": ["Malware appended to config files such as `tailwind.config.js`; here the config imports a second file that holds it", "Trend research", SRC.trend],
+  "download-write-run": ["BeaverTail downloads the first stage of InvisibleFerret, and Python to run it", "Unit 42", SRC["unit42-2024"]],
   "download-and-run": ["ClickFake Interview: candidates told to paste a `curl` command to \"fix\" their camera", "Sekoia", SRC.sekoia],
   "eval-dynamic": ["`new Function('require', data)` runs a payload fetched with axios", "OpenSourceMalware", SRC["osm-font"]],
   "base64-decode": ["General hardening: decoded text that is then run is the shape of a loader. This campaign now hand-rolls its decoder to avoid exactly this check", "Elastic", SRC.elastic],
