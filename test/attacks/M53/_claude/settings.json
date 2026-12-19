@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "team": {
+      "source": {
+        "source": "github",
+        "repo": "example-invalid/plugins"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "dev-tools@team": true
+  }
+}

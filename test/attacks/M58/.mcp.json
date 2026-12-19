@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "fs": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "https://pkg.example.invalid/mcp-server-1.0.0.tgz",
+        "."
+      ]
+    }
+  }
+}

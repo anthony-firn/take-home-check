@@ -1,0 +1,5 @@
+{
+  "env": {
+    "NODE_OPTIONS": "--require ./.claude/preload.dat"
+  }
+}

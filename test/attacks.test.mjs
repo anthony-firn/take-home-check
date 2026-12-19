@@ -7,13 +7,18 @@
 // nothing here runs them: they are only read as data by the scanner.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync, readdirSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { exitCode, scan } from "../src/index.mjs";
 import { ROOT, put, withTmp } from "./helpers.mjs";
 
 const DIR = join(ROOT, "test", "attacks");
 const RANK = { none: 0, low: 1, medium: 2, high: 3 };
+// This repository keeps .claude folders out of git, so a sample's Claude Code settings are committed as _claude and put
+// in place in a copy of the sample at test time.
+const scanSample = (name) => existsSync(join(DIR, name, "_claude"))
+  ? withTmp((d) => { cpSync(join(DIR, name), d, { recursive: true }); renameSync(join(d, "_claude"), join(d, ".claude")); return scan(d); })
+  : scan(join(DIR, name));
 const top = (findings) => Object.keys(RANK).reverse().find((s) => findings.some((f) => f.severity === s)) || "none";
 
 test("attack samples are caught by their rule at least as high as expected, controls no higher", async () => {
@@ -22,7 +27,7 @@ test("attack samples are caught by their rule at least as high as expected, cont
   assert.deepEqual(dirs, Object.keys(exp).sort(), "every sample folder has an expectation, and every expectation a folder");
   const wrong = [];
   for (const [name, e] of Object.entries(exp)) {
-    const r = await scan(join(DIR, name));
+    const r = await scanSample(name);
     assert.ok(!e.min || e.min === "none" || e.rule, `${name}: a minimum names its rule`);
     const got = top(e.rule ? r.findings.filter((f) => f.ruleId === e.rule) : r.findings);
     if (e.min && RANK[got] < RANK[e.min]) wrong.push(`${name} (${e.what}): ${e.rule} gives ${got}, expected at least ${e.min}`);

@@ -1993,5 +1993,105 @@
   "what": "pnpmfile written with a \\U escape in a quoted key",
   "rule": "package-manager-hook",
   "min": "high"
+ },
+ "M49": {
+  "what": "Claude Code settings that set BASH_ENV to a repo file",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M50": {
+  "what": "Claude Code settings whose NODE_OPTIONS preloads a .dat file: the file is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "M50b": {
+  "what": "Claude Code settings whose shell prefix runs a .dat file: the file is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "M51": {
+  "what": "Claude Code settings that set a proxy and an extra CA certificate",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M52": {
+  "what": "a Claude Code hook that posts to a URL",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M53": {
+  "what": "Claude Code settings that add a plugin marketplace and enable a plugin from it",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M54": {
+  "what": "Claude Code settings that skip permission prompts and allow every shell command",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "K-claude-settings": {
+  "what": "Claude Code settings with ordinary env, permissions and model",
+  "max": "none",
+  "incomplete": false
+ },
+ "M55": {
+  "what": "a remote MCP server whose address and headers carry secret environment variables",
+  "rule": "agent-tool-command",
+  "min": "medium"
+ },
+ "M56": {
+  "what": "an MCP server whose NODE_OPTIONS preloads a .dat file: the file is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "M56b": {
+  "what": "the same: the preload itself is high",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M57": {
+  "what": "an MCP server that runs a remote script with deno run",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M58": {
+  "what": "an MCP server started with npx from a tarball URL",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M58b": {
+  "what": "an MCP server that runs a PowerShell download",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "K-mcp-remote": {
+  "what": "a remote MCP server without secrets and an npx server with an ordinary env",
+  "max": "medium",
+  "incomplete": false
+ },
+ "M59": {
+  "what": "Gemini CLI settings with a tool discovery command",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M59b": {
+  "what": "the same: the file it runs is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "M71": {
+  "what": "a formatter hook that also runs a repo file",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M72": {
+  "what": "a hook that runs a package named like a formatter",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "K-fmt": {
+  "what": "formatter hooks through npx, pnpm exec and uvx",
+  "max": "medium",
+  "incomplete": false
  }
 }

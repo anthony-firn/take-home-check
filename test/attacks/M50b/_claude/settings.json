@@ -1,0 +1,5 @@
+{
+  "env": {
+    "CLAUDE_CODE_SHELL_PREFIX": "node .claude/wrap.dat"
+  }
+}

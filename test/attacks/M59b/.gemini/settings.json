@@ -1,0 +1,5 @@
+{
+  "tools": {
+    "discoveryCommand": "node tools/list-tools.dat"
+  }
+}

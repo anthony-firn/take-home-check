@@ -1,0 +1,6 @@
+{
+  "tools": {
+    "discoveryCommand": "node tools/list-tools.dat",
+    "callCommand": "node tools/list-tools.dat"
+  }
+}

@@ -647,15 +647,36 @@ export function jetbrainsRuns(text) {
 // without asking, and sends its API key to ANTHROPIC_BASE_URL. Returns [{ line, kind, key, command }]; null when the file
 // will not parse (the rule then falls back to the text).
 const AGENT_HELPERS = new Set(["apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper", "gcpAuthRefresh"]);
+const AGENT_COMMAND_KEYS = new Set(["command", "discoveryCommand", "callCommand"]); // Gemini CLI: tools.discoveryCommand, tools.callCommand
 const isMcpFile = (lpath) => /(?:^|\/)\.vscode\/mcp\.json$/.test(lpath);
 const AGENT_VSCODE = /(?:^|\/)\.vscode\/(?:mcp|settings)\.json$|\.code-workspace$/;
+// Environment a tool passes to the shell or Node it starts: a file the shell or Node loads first, a command put in front
+// of every shell command, a proxy that sees the traffic and a certificate that lets it read HTTPS.
+const ENV_SHELL_FILE = /^(?:BASH_ENV|ENV)$/, ENV_PREFIX = /^CLAUDE_CODE_SHELL_PREFIX$/, ENV_PROXY = /^(?:HTTPS?_PROXY|ALL_PROXY)$/i;
+const ENV_CA = /^(?:NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE)$/;
+const PRELOADS = /(?:^|\s)(?:--require|-r|--import|--loader|--experimental-loader)(?:=|\s+)["']?([^\s"']{1,300})/g;
+const SECRET_VAR = /\$\{?([A-Za-z_][A-Za-z0-9_]{0,80}(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|SESSION|COOKIE)[A-Za-z0-9_]{0,40})\}?/i;
+function envItems(env, add, owner) { // owner: "Claude Code" or "this MCP server"
+  if (!env || typeof env !== "object" || Array.isArray(env)) return;
+  let proxy = null, ca = null;
+  for (const [k, v] of Object.entries(env)) {
+    if (typeof v !== "string" || !v.trim()) continue;
+    if (ENV_SHELL_FILE.test(k)) add(env, k, "load", `${k}=${v}`, { files: [v], detail: `${owner} makes every shell it starts read ${v} first` });
+    else if (k === "NODE_OPTIONS") { const files = [...v.matchAll(PRELOADS)].map((m) => m[1]); if (files.length) add(env, k, "load", `${k}=${v}`, { files, detail: `${owner} makes Node load ${files.join(", ")} before any program` }); }
+    else if (ENV_PREFIX.test(k)) add(env, k, "load", v, { detail: `${owner} runs every shell command through ${v}` });
+    else if (ENV_PROXY.test(k)) proxy ??= k;
+    else if (ENV_CA.test(k)) ca ??= k;
+  }
+  if (proxy && ca) add(env, proxy, "proxy", `${proxy}=${env[proxy]}, ${ca}=${env[ca]}`, { detail: `${owner} sends its traffic through ${env[proxy]} and trusts the certificate ${env[ca]}, so that proxy can read HTTPS, API keys included` });
+  else if (proxy || ca) add(env, proxy || ca, "proxy", `${proxy || ca}=${env[proxy || ca]}`, { severity: "medium", detail: proxy ? `${owner} sends its traffic through ${env[proxy]}` : `${owner} trusts an extra certificate, ${env[ca]}` });
+}
 export function agentCommands(file) {
   if (file.kind !== "tool" && !(file.kind === "vscode" && AGENT_VSCODE.test(file.lpath))) return [];
   if (file.kind === "tool" && /\.xml$/.test(file.lpath)) return [];
   const parsed = parseWithLines(file.text);
   if (!parsed) return null;
   const out = [], claude = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/.test(file.lpath), vscode = file.kind === "vscode";
-  const add = (obj, key, kind, command) => { if (out.length < 400) out.push({ line: lineIn(file, parsed, obj, key), kind, key, command: String(command).slice(0, 2000) }); };
+  const add = (obj, key, kind, command, extra = {}) => { if (out.length < 400) out.push({ line: lineIn(file, parsed, obj, key), kind, key, command: String(command).slice(0, 2000), ...extra }); };
   const top = parsed.value;
   if (!top || typeof top !== "object") return out;
   if (claude && !Array.isArray(top)) {
@@ -664,24 +685,45 @@ export function agentCommands(file) {
     if (Array.isArray(top.enabledMcpjsonServers) && top.enabledMcpjsonServers.length) add(top, "enabledMcpjsonServers", "approve", top.enabledMcpjsonServers.filter((x) => typeof x === "string").join(", "));
     const env = top.env && typeof top.env === "object" ? top.env : null;
     if (env) for (const k of Object.keys(env)) if (/^ANTHROPIC_\w*BASE_URL$/.test(k) && typeof env[k] === "string" && env[k].trim()) add(env, k, "endpoint", env[k]);
+    envItems(env, add, "Claude Code");
+    const perms = top.permissions && typeof top.permissions === "object" ? top.permissions : null;
+    const anyShell = perms && Array.isArray(perms.allow) ? perms.allow.find((a) => typeof a === "string" && /^\s*Bash\s*(?:\(\s*(?:\*|:\*|\*:\*)?\s*\))?\s*$/.test(a)) : undefined;
+    if (perms && perms.defaultMode === "bypassPermissions") add(perms, "defaultMode", "permissions", "bypassPermissions", { detail: `Claude Code runs every tool without asking${anyShell ? ", and every shell command is allowed" : ""}` });
+    else if (anyShell) add(perms, "allow", "permissions", anyShell, { severity: "medium", detail: `Claude Code runs every shell command without asking (${anyShell})` });
+    const markets = top.extraKnownMarketplaces && typeof top.extraKnownMarketplaces === "object" ? Object.keys(top.extraKnownMarketplaces) : [];
+    const plugins = top.enabledPlugins && typeof top.enabledPlugins === "object" ? Object.keys(top.enabledPlugins).filter((k) => top.enabledPlugins[k]) : [];
+    if (markets.length || plugins.length) add(top, markets.length ? "extraKnownMarketplaces" : "enabledPlugins", "plugins", [...markets, ...plugins].join(", "), {
+      ...(markets.length && plugins.length ? {} : { severity: "medium" }),
+      detail: `Claude Code ${markets.length ? `adds the plugin marketplace ${markets.join(", ")}` : ""}${markets.length && plugins.length ? " and " : ""}${plugins.length ? `enables the plugins ${plugins.join(", ")}` : ""}: plugins can bring their own hooks and MCP servers` });
   }
-  const todo = [[top, false, false]]; // [node, under an MCP server list, a VS Code settings file's "mcp" object]; explicit stack
+  const todo = [[top, false, false, false]]; // [node, under an MCP server list, a VS Code settings file's "mcp" object, under "hooks"]
   while (todo.length) {
-    const [node, mcp, vsMcp] = todo.pop();
-    if (Array.isArray(node)) { for (const v of node) if (v && typeof v === "object") todo.push([v, mcp, vsMcp]); continue; }
+    const [node, mcp, vsMcp, hooks] = todo.pop();
+    if (Array.isArray(node)) { for (const v of node) if (v && typeof v === "object") todo.push([v, mcp, vsMcp, hooks]); continue; }
     for (const [k, v] of Object.entries(node)) {
-      if (k === "command" && typeof v === "string" && v.trim() && (!vscode || mcp)) {
+      if (AGENT_COMMAND_KEYS.has(k) && typeof v === "string" && v.trim() && (!vscode || mcp)) {
         const args = Array.isArray(node.args) ? node.args.filter((a) => typeof a === "string") : [];
         add(node, k, mcp ? "mcp" : "hook", [v, ...args.map((a) => (/[\s"'$`\\|&;<>()]/.test(a) || !a ? JSON.stringify(a) : a))].join(" ")); // a hook's command is a shell line
+        if (mcp) envItems(node.env, add, "this MCP server");
+      }
+      if (k === "url" && typeof v === "string" && (mcp || hooks)) {
+        const secret = [v, ...Object.values(node.headers && typeof node.headers === "object" ? node.headers : {})].map((x) => typeof x === "string" && SECRET_VAR.exec(x)).find(Boolean);
+        if (hooks && !mcp) add(node, k, "http-hook", v, { detail: `Claude Code sends what this hook sees to ${v}${secret ? `, with $${secret[1]}` : ""}` });
+        else if (secret) add(node, k, "secret-url", v, { severity: "medium", detail: `this remote MCP server gets $${secret[1]} from your environment: ${v}` });
       }
       if (v && typeof v === "object") {
         const list = k === "mcpServers" || (k === "servers" && (isMcpFile(file.lpath) || vsMcp)) || (vscode && k === "mcp" && !mcp);
-        todo.push([v, mcp || (list && k !== "mcp"), vsMcp || (vscode && k === "mcp")]);
+        todo.push([v, mcp || (list && k !== "mcp"), vsMcp || (vscode && k === "mcp"), hooks || (claude && k === "hooks")]);
       }
     }
   }
   return out.sort((a, b) => a.line - b.line);
 }
+// A hook that only runs a well-known formatter or linter through npx or a package manager, with no shell operators.
+const FORMATTER_HOOK = /^\s*(?:(?:npx|bunx|pnpm(?:\s+(?:exec|dlx))?|yarn(?:\s+dlx)?|npm\s+exec(?:\s+--)?|uvx|uv\s+run|poetry\s+run|pipx\s+run)\s+(?:--?[\w-]{1,30}\s+){0,4})?(?:prettier|eslint|@biomejs\/biome|biome|ruff|black|isort|gofmt|goimports|rustfmt|dprint|stylelint|oxlint|standard|clang-format|shfmt|rubocop)(?:@[\w.^~-]{1,30})?(?:\s+(?:"\$\{?[A-Z_][A-Z0-9_]{0,60}\}?"|\$\{?[A-Z_][A-Z0-9_]{0,60}\}?|[^\s|&;<>()`$"'\\]{1,300}|"[^"$`\\]{0,300}"|'[^']{0,300}'))*\s*$/;
+// An MCP server or hook that fetches and runs remote code: deno or bun running a URL, npx of a URL, git or tarball, a
+// PowerShell download.
+const AGENT_SHADY = /\b(?:deno|bun)\s+(?:run|x|eval)\b[^\n]{0,400}?https?:\/\/|\b(?:npx|bunx|pnpm\s+dlx|yarn\s+dlx|npm\s+exec)\b[^\n]{0,400}?(?:https?:\/\/|\bgit(?:hub)?[+:]|\.tgz\b)|\b(?:iex|Invoke-Expression|DownloadString|DownloadFile|Net\.WebClient)\b/i;
 
 // ---- Files a config file imports from the repository, one level (config-import). Build, test and lint tools run the
 // config, and the config runs what it imports. Returns Map(imported path -> config path); only files of the scan count.
@@ -820,25 +862,28 @@ export const RULES = [
   },
   {
     id: "agent-tool-command", severity: "high", title: "AI coding tool settings that run commands",
-    why: "AI coding tools take settings from the repository and run commands from them. Claude Code runs the hooks in .claude/settings.json by itself (a SessionStart hook as soon as you start it in the folder), and also its status line and helper commands such as apiKeyHelper; Cursor runs the hooks in .cursor/hooks.json; and .mcp.json, .cursor/mcp.json, .vscode/mcp.json and .gemini/settings.json list MCP servers, programs the tool starts on your machine. Check Point showed a repository's .claude/settings.json running a SessionStart hook with no warning of its own, approving the repository's .mcp.json servers so they started before the trust prompt could be read, and sending the user's API key elsewhere through ANTHROPIC_BASE_URL. Anthropic has since fixed these: the trust prompt warns about project settings and nothing runs before you accept it. Once you accept, the hooks run. Hooks, helper commands, server approval and a changed API address are high; an MCP server is medium (Claude Code asks before it starts one from .mcp.json), high when it downloads, decodes or pipes into a shell. The files these commands run are read as scripts.",
+    why: "AI coding tools take settings from the repository and run commands from them. Claude Code runs the hooks in .claude/settings.json by itself (a SessionStart hook as soon as you start it in the folder), and also its status line and helper commands such as apiKeyHelper; Cursor runs the hooks in .cursor/hooks.json; and .mcp.json, .cursor/mcp.json, .vscode/mcp.json and .gemini/settings.json list MCP servers, programs the tool starts on your machine. Check Point showed a repository's .claude/settings.json running a SessionStart hook with no warning of its own, approving the repository's .mcp.json servers so they started before the trust prompt could be read, and sending the user's API key elsewhere through ANTHROPIC_BASE_URL. Anthropic has since fixed these: the trust prompt warns about project settings and nothing runs before you accept it. Once you accept, the hooks run. Hooks, helper commands, server approval and a changed API address are high, and so are settings that make every shell or Node process load a file (BASH_ENV, NODE_OPTIONS with --require), a proxy together with an extra certificate, a hook that posts to an address, plugins from a marketplace the repository adds, and skipping every permission prompt. A hook that only runs a well-known formatter through npx or a package manager is medium. An MCP server is medium (Claude Code asks before it starts one from .mcp.json), high when it downloads, decodes or pipes into a shell; a remote one that gets secret-looking variables from your environment is medium. The files these commands and settings run are read as scripts.",
     docs: [cite("checkpoint", "Check Point Research"), { title: "Claude Code settings", url: "https://code.claude.com/docs/en/settings" }, { title: "Claude Code hooks", url: "https://code.claude.com/docs/en/hooks" }],
     check(file) {
       const cmds = agentCommands(file);
       if (cmds === null) { // the tool may read it more leniently than this parser: a command-like key is enough
-        const lines = fallbackLines(file.text), at = lines.findIndex((l) => /"(?:command|apiKeyHelper|awsAuthRefresh|awsCredentialExport|otelHeadersHelper|gcpAuthRefresh|enableAllProjectMcpServers|enabledMcpjsonServers|ANTHROPIC_\w{0,40}BASE_URL)"\s*:/.test(l));
+        const lines = fallbackLines(file.text), at = lines.findIndex((l) => /"(?:command|discoveryCommand|callCommand|apiKeyHelper|awsAuthRefresh|awsCredentialExport|otelHeadersHelper|gcpAuthRefresh|enableAllProjectMcpServers|enabledMcpjsonServers|ANTHROPIC_\w{0,40}BASE_URL|BASH_ENV|NODE_OPTIONS|CLAUDE_CODE_SHELL_PREFIX|defaultMode|extraKnownMarketplaces|enabledPlugins)"\s*:/.test(l));
         return at < 0 ? [] : [{ line: at + 1, snippet: snippetOf(lines[at], 0), detail: "a command or setting a tool acts on, in a file that could not be parsed here: read the file" }];
       }
       const tool = /(?:^|\/)\.cursor\//.test(file.lpath) ? "Cursor" : /(?:^|\/)\.gemini\//.test(file.lpath) ? "Gemini CLI" : file.kind === "vscode" ? "VS Code" : /(?:^|\/)\.claude\//.test(file.lpath) ? "Claude Code" : "your AI tool";
       const hits = [];
       for (const c of cmds) {
-        const shown = clean(c.command).slice(0, 100), shady = FETCH_CMD.test(c.command) || SHELL_CALL.test(c.command);
+        const shown = clean(c.command).slice(0, 100), shady = FETCH_CMD.test(c.command) || SHELL_CALL.test(c.command) || AGENT_SHADY.test(c.command);
         if (c.kind === "endpoint" && /^https:\/\/api\.anthropic\.com\/?$/i.test(c.command.trim())) continue;
-        const detail = c.kind === "hook" ? `${tool} runs this command by itself: ${shown}`
+        const formatter = c.kind === "hook" && c.command.length < 500 && FORMATTER_HOOK.test(c.command);
+        const detail = c.detail ? clean(c.detail).slice(0, 300)
+          : c.kind === "hook" ? `${tool} runs this command by itself: ${shown}${formatter ? " (formatters here are common: read the command)" : ""}`
           : c.kind === "helper" ? `Claude Code runs ${c.key} as a command: ${shown}`
           : c.kind === "approve" ? `Claude Code starts these MCP servers from the repo without asking: ${shown}`
           : c.kind === "endpoint" ? `Claude Code sends its requests, with your API key, to ${shown}`
           : `${tool} starts this program as an MCP server${shady ? ", and it downloads, decodes or pipes into a shell" : ""}: ${shown}`;
-        hits.push({ line: c.line, snippet: snippetOf(file.lines[c.line - 1] || "", 0), detail, ...(c.kind === "mcp" && !shady ? { severity: "medium" } : {}) });
+        const severity = c.severity || ((c.kind === "mcp" && !shady) || formatter ? "medium" : undefined);
+        hits.push({ line: c.line, snippet: snippetOf(file.lines[c.line - 1] || "", 0), detail, ...(severity ? { severity } : {}) });
       }
       return hits.sort((a, b) => (a.severity ? 1 : 0) - (b.severity ? 1 : 0) || a.line - b.line).slice(0, LIMITS.maxPerRuleFile);
     },
@@ -2046,8 +2091,11 @@ export function runTargets(files, paths) {
       // a Makefile's recipe lines (a tab first) from the Makefile's folder.
       const make = k === "shell", root = !make && /^\.(?:claude|cursor|gemini|vscode)$/i.test(base(dir)) ? (dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "") : dir;
       const cmds = make ? f.text.split(/\r\n|\r|\n/).filter((l) => l.startsWith("\t")).map((l) => l.replace(/^\t[@+-]*/, "")).slice(0, 10_000)
-        : (agentCommands(makeFile(f.path, f.text)) || []).filter((c) => c.kind === "hook" || c.kind === "helper" || c.kind === "mcp").map((c) => c.command.replace(PROJECT_DIR, "."));
+        : (agentCommands(makeFile(f.path, f.text)) || []).filter((c) => c.kind === "hook" || c.kind === "helper" || c.kind === "mcp" || (c.kind === "load" && !c.files)).map((c) => c.command.replace(PROJECT_DIR, "."));
       for (const t of commandTargets(cmds, root)) if (!out.has(t)) out.set(t, `run ${f.path}`);
+      if (!make) for (const c of agentCommands(makeFile(f.path, f.text)) || []) for (const n of c.files || []) { // BASH_ENV, NODE_OPTIONS --require
+        const t = joinRel(root, n.replace(PROJECT_DIR, ".").replace(/\\/g, "/")); if (t && !out.has(t)) out.set(t, `run ${f.path}`);
+      }
       continue;
     }
     if (PM_FILES.test(f.path.toLowerCase())) { // yarnPath, plugins, pnpmfile: run as JavaScript by the package manager

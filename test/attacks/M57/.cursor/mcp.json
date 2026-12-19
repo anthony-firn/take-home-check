@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "search": {
+      "command": "deno",
+      "args": [
+        "run",
+        "-A",
+        "https://x.example.invalid/server.ts"
+      ]
+    }
+  }
+}
