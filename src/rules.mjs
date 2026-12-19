@@ -235,14 +235,21 @@ export function snippetOf(line, index = 0) {
   return clean(s.replace(/\t/g, " ").trim().replace(/\s{4,}/g, "    ")) + note;
 }
 
-// re is a RegExp, or a function line => { index } | null for checks a single regex would make slow.
+// re is a RegExp, or a function line => { index } | null for checks a single regex would make slow. Keeps up to
+// LIMITS.maxPerRuleFile hits of each severity make gives (none: the rule's own), so lower ones never use up the limit
+// before a more severe one; it reads on to the end unless that many are high, or there is no make to rate them.
+const PER_RULE = () => new Map(); // severity -> hits kept
+const keepHit = (per, sev) => { const n = per.get(sev) || 0; if (n >= LIMITS.maxPerRuleFile) return false; per.set(sev, n + 1); return true; };
 function lineScan(file, re, make, skip) {
-  const hits = []; const g = typeof re === "function" ? { exec: re } : new RegExp(re.source, re.flags.replace("g", ""));
+  const hits = [], per = PER_RULE(); const g = typeof re === "function" ? { exec: re } : new RegExp(re.source, re.flags.replace("g", ""));
   const lines = file.lines;
-  for (let i = 0; i < lines.length && hits.length < LIMITS.maxPerRuleFile; i++) {
+  for (let i = 0; i < lines.length; i++) {
     if (skip && skip.test(lines[i])) continue;
     const m = g.exec(lines[i]);
-    if (m) hits.push({ line: i + 1, snippet: snippetOf(lines[i], m.index), ...(make ? make(m, lines[i]) : {}) });
+    if (!m) continue;
+    const x = make ? make(m, lines[i]) : {};
+    if (!keepHit(per, x.severity)) { if (!make || x.severity === "high") break; continue; }
+    hits.push({ line: i + 1, snippet: snippetOf(lines[i], m.index), ...x });
   }
   return hits;
 }
@@ -253,15 +260,16 @@ function longRun(l, n) { for (const m of l.matchAll(/[A-Za-z0-9+\/]+/g)) if (m[0
 // "/" in a // comment, "r" or "[" in a regex literal. A backslash skips the next character, except in comments. A / starts
 // a regex only after ( , = : [ ! & | ? { or ;, where JavaScript allows nothing else; elsewhere (after ), an identifier, a
 // line start) it is taken as division, so a quote in such a regex can still mislead it, unless w.rx is set: then every
-// such / starts a regex (the other way to read it). Callers only use it to rate a line lower when it agrees.
-// Forward-only: linear on any input.
+// such / starts a regex (the other way to read it). Callers only use it to rate a line lower when it agrees. Past 32
+// nested ${ } it returns "?" from there on, which no caller takes for a comment, a string or a template: nothing is
+// rated lower. Forward-only: linear on any input.
 function lexTo(l, w, to) {
   let { i, s, p = "", rx = false } = w; // p: the last character of code before i, outside comments
   const t = (w.t ||= []); // brace depth inside each open ${ } of a template, innermost last: code there, template after
-  for (; i < to && s !== "/"; i++) {
+  for (; i < to && s !== "/" && s !== "?"; i++) {
     const ch = l[i];
     if (s === "*") { if (ch === "*" && l[i + 1] === "/") { s = ""; i++; } }
-    else if (s === "`" && ch === "$" && l[i + 1] === "{") { if (t.length < 32) t.push(0); s = ""; p = "{"; i++; } // capped: state is copied per line
+    else if (s === "`" && ch === "$" && l[i + 1] === "{") { if (t.length >= 32) { s = "?"; break; } t.push(0); s = ""; p = "{"; i++; } // capped: state is copied per line
     else if (!s && t.length && (ch === "{" || ch === "}")) { if (ch === "{") { t[t.length - 1]++; p = "{"; } else if (t[t.length - 1]-- === 0) { t.pop(); s = "`"; } else p = "}"; }
     else if (ch === "\\") { i++; if (!s) p = "x"; }
     else if (s === "r" || s === "[") { if (ch === "[" || ch === "]") s = ch === "[" ? "[" : "r"; else if (s === "r" && ch === "/") { s = ""; p = "x"; } }
@@ -482,7 +490,7 @@ function joinContinued(lines) {
     if (!CONTINUED.test(lines[i]) || i + 1 >= lines.length) continue;
     out ??= lines.slice();
     let joined = lines[i].replace(CONTINUED, ""), j = i;
-    while (CONTINUED.test(lines[j]) && j + 1 < lines.length && j - i < 50 && joined.length < 8000) { j++; joined += " " + lines[j].trimStart().replace(CONTINUED, ""); out[j] = ""; }
+    while (CONTINUED.test(lines[j]) && j + 1 < lines.length) { j++; joined += " " + lines[j].trimStart().replace(CONTINUED, ""); out[j] = ""; }
     out[i] = joined; i = j;
   }
   return out;
@@ -527,8 +535,9 @@ function topKeys(file, key, make, under) {
   if (parsed && isObj(parsed.value)) {
     const obj = under ? parsed.value[under] : parsed.value;
     if (!isObj(obj)) return [];
-    return Object.keys(obj).filter((k) => key.test(k)).slice(0, LIMITS.maxPerRuleFile)
-      .map((k) => { const line = lineIn(file, parsed, obj, k); return { line, snippet: snippetOf(file.lines[line - 1] || "", 0), ...(make ? make(k) : {}) }; });
+    const per = PER_RULE();
+    return Object.keys(obj).filter((k) => key.test(k)).map((k) => [k, make ? make(k) : {}]).filter(([, x]) => keepHit(per, x.severity))
+      .map(([k, x]) => { const line = lineIn(file, parsed, obj, k); return { line, snippet: snippetOf(file.lines[line - 1] || "", 0), ...x }; });
   }
   const dec = { ...file, lines: fallbackLines(file.text) };
   return lineScan(dec, new RegExp('"(' + key.source.replace(/^\^|\$$/g, "") + ')"\\s*:'), make ? (m) => make(m[1]) : undefined);
@@ -540,8 +549,8 @@ const GIT_RUNS = /^(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|g
 // Keys people often set in their own clones (husky writes core.hooksPath).
 const GIT_OWN = /^(credential\.helper|core\.(pager|editor|sshcommand|hookspath)|sequence\.editor|gpg\.(\w+\.)?program)$/;
 function gitConfigHits(file, note = "") {
-  const out = []; let section = "";
-  for (let i = 0; i < file.lines.length && out.length < LIMITS.maxPerRuleFile; i++) {
+  const out = [], per = PER_RULE(); let section = "";
+  for (let i = 0; i < file.lines.length && (per.get(undefined) || 0) < LIMITS.maxPerRuleFile; i++) {
     let l = file.lines[i];
     const h = /^\s*\[\s*([A-Za-z0-9.-]{1,100})(?:\s+"((?:[^"\\\n]|\\.){0,200})")?\s*\]/.exec(l);
     if (h) { section = h[1].toLowerCase() + (h[2] !== undefined ? "." + h[2].toLowerCase() : ""); l = l.slice(h[0].length); }
@@ -552,6 +561,7 @@ function gitConfigHits(file, note = "") {
     if (key === "core.fsmonitor" && /^(true|false|yes|no|on|off|1|0)$/i.test(value)) continue; // git's built-in daemon
     if (section === "filter.lfs" && /^git-lfs /.test(value)) continue; // written by git lfs install --local
     if (key.startsWith("alias.") && !value.startsWith("!")) continue; // runs a git command, not a program
+    if (!keepHit(per, key.startsWith("alias.") ? "medium" : undefined)) continue;
     out.push({ line: i + 1, snippet: snippetOf(file.lines[i], 0), detail: `git runs a program from ${key}${GIT_OWN.test(key) ? " (if you set this yourself, ignore it)" : ""}${note}`, ...(key.startsWith("alias.") ? { severity: "medium" } : {}) });
   }
   return out;
@@ -585,12 +595,16 @@ function decodeUrl(s) {
 // (also after a tag or an anchor), in a flow sequence over one line or several, in a block sequence, in a block scalar
 // (yarnPath: >-) or as a plain value on the next lines (yarnPath:\n  tools/y.cjs). A document that is a flow mapping
 // ({ nodeLinker: x, plugins: [a.cjs] }), on one line or several, is read as one text. A key with no value this can read
-// (an alias, a key split by an escaped line break) is still found, by its name, with no value.
+// (an alias, a key split by an escaped line break) is still found, by its name, with no value, and so is a value cut
+// short by a limit below (a list with no ] in reach, a block over 50 lines). Whole lines are read, however long. At most
+// PM_KEEP settings of each sort (Yarn's own release and plugins, and the rest) are kept: past that the list is marked
+// capped, package-manager-hook says so with a high finding and runTargets lists the file as not read in full, so filler
+// can't push a setting out of sight.
 const PM_FILES = /(?:^|\/)(?:\.yarnrc(?:\.ya?ml)?|\.npmrc|pnpm-workspace\.ya?ml)$/;
 const PM_RUNS = /^\.pnpmfile\.[cm]js$/; // pnpm runs these on every install, by name
 const PM_NAME = /yarn-?path|(?<!ignore-?)pnpmfile|["']?plugins["']?\s*:(?!\s*(?:\[\s*\]|\{\s*\})\s*(?:[,}#]|$))/i; // ignorePnpmfile switches it off; plugins: [] adds none
 // A key in a flow mapping and its value: a flow sequence (to its ], or 4,000 characters if none comes first, with nothing
-// to backtrack into) or a scalar.
+// to backtrack into: then it is cut, and taken as unread) or a scalar (500 characters at most, or unread).
 const PM_FLOW = /(?:^|[{,]\s*)["']?(yarnPath|plugins|pnpmfile|globalPnpmfile)["']?\s*:\s*(\[[^\]]{0,4000}\]?|[^,{}[\]]{1,500})/g;
 const YARN_RELEASE = /^(?:\.\/)?\.yarn\/releases\/yarn-[\w.+-]{1,64}\.c?js$/, YARN_PLUGIN = /^(?:\.\/)?\.yarn\/plugins\/[\w@.\/+-]{1,200}\.c?js$/;
 const unquote = (v) => { v = v.trim(); const q = /^(["'])(.*)\1$/.exec(v); return q ? q[2] : v; };
@@ -599,19 +613,29 @@ const noComment = (v) => { const k = v.search(/\s#/); return k < 0 ? v : v.slice
 const pmValue = (v) => { v = unquote(noComment(v)); const e = /^\$\{\w{1,100}(?::-([^}]{0,500}))?\}$/.exec(v); return e ? unquote(e[1] ?? "") : v; };
 const indentOf = (t) => t.length - t.trimStart().length;
 const flowInner = (v) => { const end = v.lastIndexOf("]"); return v.slice(1, end > 0 ? end : undefined); };
-const flowItems = (v) => flowInner(v).split(",").slice(0, 40).map((item) => pmValue(item.replace(/^\s*\{?\s*(?:path\s*:)?|\}\s*$/g, ""))).filter((p) => p && !/^spec\s*:/.test(p));
+const flowItems = (v) => flowInner(v).split(",").map((item) => pmValue(item.replace(/^\s*\{?\s*(?:path\s*:)?|\}\s*$/g, ""))).filter((p) => p && !/^spec\s*:/.test(p));
+const yarnOwn = (key, value) => (key === "yarnpath" && YARN_RELEASE.test(value)) || (key === "plugins" && YARN_PLUGIN.test(value));
+export const PM_KEEP = 400;
 export function pmSettings(file) {
   const ini = !/\.ya?ml$/.test(file.lpath), out = [], seen = new Set(); // seen: lines the reading below has taken
-  const lines = file.lines.map((l, i) => decodeLine((i ? l : l.replace(/^\uFEFF/, "")).slice(0, 4000), "json")); // a key is near the start of its line
-  const add = (i, key, value) => { seen.add(i); if (out.length < 40) out.push({ line: i + 1, key: key.toLowerCase().replace(/-/g, ""), value }); };
-  // A flow sequence's items; a sequence with something in it that names no file is a value this can't read.
-  const addFlow = (i, key, v) => { const items = flowItems(v); for (const p of items) add(i, key, p); if (!items.length && /[^\s,]/.test(flowInner(v))) add(i, "unread", ""); };
+  const lines = file.lines.map((l, i) => decodeLine(i ? l : l.replace(/^\uFEFF/, ""), "json"));
+  const kept = [0, 0]; let adds = 0; // settings kept of each sort (Yarn's own, the rest), and settings found
+  const add = (i, key, value) => {
+    seen.add(i); adds++; key = key.toLowerCase().replace(/-/g, "");
+    const k = yarnOwn(key, value) ? 0 : 1;
+    if (kept[k] < PM_KEEP) { kept[k]++; out.push({ line: i + 1, key, value }); }
+    else if (!out.capped) Object.defineProperty(out, "capped", { value: true });
+  };
+  // A flow sequence's items; a sequence with something in it that names no file, or cut short with no ], is a value this
+  // can't read in full.
+  const addFlow = (i, key, v, closed) => { const items = flowItems(v); for (const p of items) add(i, key, p); if (!closed || (!items.length && /[^\s,]/.test(flowInner(v)))) add(i, "unread", ""); };
+  const addFlowMatch = (i, f) => { if (f[2].startsWith("[")) addFlow(i, f[1], f[2], f[2].endsWith("]")); else if (f[2].length >= 500) add(i, "unread", ""); else add(i, f[1], pmValue(f[2])); };
   let first = -1; // the first line of the document's content, past a --- marker and % directives
   if (!ini) first = lines.findIndex((l) => l.trim() && !/^\s*(?:#|%|---\s*$)/.test(l));
   const flowAt = first < 0 ? null : /^\s*(?:---[ \t]+)?\{/.exec(lines[first]);
   if (flowAt) {
-    // The document is a flow mapping, on one line or several: read as one text, each line's # comment dropped, up to 64 KB
-    // (the backstop below reads the lines past that by name). Each key is reported on its own line.
+    // The document is a flow mapping, on one line or several: read as one text, each line's # comment dropped, the lines
+    // that start in its first 64 KB (the backstop below reads the lines past that by name). Each key is reported on its own line.
     const at = []; let text = "";
     for (let i = first; i < lines.length && text.length < 65_536; i++) { at.push(text.length); text += noComment(i === first ? lines[i].slice(flowAt[0].length - 1) : lines[i]) + " "; }
     let k = 0;
@@ -619,25 +643,24 @@ export function pmSettings(file) {
       const pos = f.index + f[0].indexOf(f[1]);
       while (k + 1 < at.length && at[k + 1] <= pos) k++;
       seen.add(first + k);
-      if (f[2].startsWith("[")) addFlow(first + k, f[1], f[2]); else add(first + k, f[1], pmValue(f[2]));
+      addFlowMatch(first + k, f);
     }
   }
-  let top = Infinity; // the document's top level: its smallest indentation (a document may be indented as a whole)
-  if (!ini && !flowAt) for (const l of lines) if (l.trim() && !/^\s*#/.test(l)) top = Math.min(top, indentOf(l));
-  for (let i = 0; !flowAt && i < lines.length && out.length < 40; i++) {
+  // The document's top level: its smallest indentation (a document may be indented as a whole), past comments, % directives
+  // and the --- and ... lines that start and end a document.
+  let top = Infinity;
+  if (!ini && !flowAt) for (const l of lines) if (l.trim() && !/^\s*(?:#|%|---(?:\s|$)|\.\.\.\s*$)/.test(l)) top = Math.min(top, indentOf(l));
+  for (let i = 0; !flowAt && i < lines.length; i++) {
     const l = lines[i];
     if (/^\s*[#;]/.test(l)) continue;
     const m = ini ? /^\s*["']?(yarn-path|pnpmfile|global-pnpmfile)["']?\s*(?:=|\s)\s*(.*)$/i.exec(l)
       : /^(\s*)["']?(yarnPath|plugins|pnpmfile|globalPnpmfile)["']?\s*:(.*)$/.exec(l);
     if (!m) {
-      if (!ini && /^\s*\{/.test(l)) for (const f of l.matchAll(PM_FLOW)) { // a one-line flow mapping inside the document
-        seen.add(i);
-        if (f[2].startsWith("[")) addFlow(i, f[1], f[2]); else add(i, f[1], pmValue(f[2]));
-      }
+      if (!ini && /^\s*\{/.test(l)) for (const f of l.matchAll(PM_FLOW)) { seen.add(i); addFlowMatch(i, f); } // a one-line flow mapping inside the document
       continue;
     }
     if (ini) { add(i, m[1], pmValue(m[2])); continue; }
-    const [, indent, key, rest] = m, before = out.length;
+    const [, indent, key, rest] = m, before = adds;
     if (key === "plugins" && indent.length > top) { seen.add(i); continue; } // plugins is a top-level key: a nested one is not Yarn's
     seen.add(i);
     const v = noComment(rest).trim().replace(/^(?:(?:![^\s]{0,100}|&[^\s]{1,100})(?:[ \t]+|$)){1,4}/, ""); // a tag (!!str) or an anchor (&a) dropped
@@ -645,19 +668,19 @@ export function pmSettings(file) {
     if (v.startsWith("[")) { // a flow sequence: [a.cjs, {path: b.cjs}], also over several lines
       let text = v, closed = v.includes("]");
       for (; !closed && j < lines.length && j - i <= 200 && text.length < 8000; j++) { const t = noComment(lines[j]).trim(); seen.add(j); text += " " + t; closed = t.includes("]"); }
-      addFlow(i, key, text);
+      addFlow(i, key, text, closed); // no ] within 200 lines or 8,000 characters: what follows is not read, so unread too
     } else if (/^[|>][1-9+-]{0,2}$/.test(v)) { // a block scalar: the lines more indented than the key
-      const parts = [];
-      for (; j < lines.length && parts.length < 50; j++) { const t = lines[j]; if (!t.trim()) continue; if (indentOf(t) <= indent.length) break; seen.add(j); parts.push(t.trim()); }
-      add(i, key, pmValue(parts.join(" ")));
+      const parts = []; let cut = false;
+      for (; j < lines.length; j++) { const t = lines[j]; if (!t.trim()) continue; if (indentOf(t) <= indent.length) break; if (parts.length === 50) { cut = true; break; } seen.add(j); parts.push(t.trim()); }
+      if (cut) add(i, "unread", ""); else add(i, key, pmValue(parts.join(" ")));
     } else if (v && !/^[*{]/.test(v)) add(i, key, pmValue(v));
     else if (v) add(i, "unread", ""); // an alias (*a), or a mapping where a file name goes
     else {
       // A block sequence ("- a.cjs" or "- path: a.cjs", spec: lines aside) more indented than the key or at its indentation,
       // or a plain value on the lines after it, more indented ("yarnPath:\n  tools/y.cjs"). It ends at the next line that is
       // neither. A key that gives no file at all is still found, as unread.
-      const plain = [];
-      for (; j < lines.length && out.length < 40; j++) {
+      const plain = []; let cut = false;
+      for (; j < lines.length; j++) {
         const t = lines[j];
         if (!t.trim() || /^\s*#/.test(t)) continue;
         const ti = indentOf(t);
@@ -666,32 +689,33 @@ export function pmSettings(file) {
         seen.add(j);
         if (/^\s*(?:-\s*)?(?:spec|checksum)\s*:/.test(t) || /^[\w-]+\s*:/.test(item)) continue;
         if (/^\s*-|^\s+path\s*:/.test(t)) add(j, key, pmValue(item));
-        else if (ti > indent.length && plain.length < 50) plain.push(t.trim());
+        else if (ti > indent.length) { if (plain.length < 50) plain.push(t.trim()); else cut = true; }
       }
-      if (out.length === before) add(i, plain.length ? key : "unread", plain.length ? pmValue(plain.join(" ")) : "");
+      if (adds === before) add(i, plain.length && !cut ? key : "unread", plain.length && !cut ? pmValue(plain.join(" ")) : "");
     }
     i = j - 1;
   }
   // The backstop: the name anywhere else, even split by an escaped line break in a quoted key ("yarn\<newline>Path").
   const joined = (i) => (/\\\s*$/.test(lines[i]) && i + 1 < lines.length ? lines[i].replace(/\\\s*$/, "") + lines[i + 1].trimStart() : lines[i]);
-  for (let i = 0; i < lines.length && out.length < 40; i++) if (!seen.has(i) && !/^\s*[#;]/.test(lines[i]) && PM_NAME.test(noComment(joined(i)))) add(i, "unread", "");
+  for (let i = 0; i < lines.length; i++) if (!seen.has(i) && !/^\s*[#;]/.test(lines[i]) && PM_NAME.test(noComment(joined(i)))) add(i, "unread", "");
   return out;
 }
 
 // ---- JetBrains run configurations (.idea/runConfigurations, .idea/workspace.xml, .run/*.run.xml): the commands of a
 // shell configuration (SCRIPT_TEXT) and the files it or a Node configuration runs (SCRIPT_PATH, path-to-js-file), with
 // $PROJECT_DIR$ read as the project folder. Attribute values are read from the raw line and then decoded.
-const JB_OPTION = /<option\s+name="(SCRIPT_TEXT|SCRIPT_PATH)"\s+value="([^"]{0,4000})"/g, JB_NODE = /\bpath-to-js-file="([^"]{1,500})"/g;
+const JB_OPTION = /<option\s+name="(SCRIPT_TEXT|SCRIPT_PATH)"\s+value="([^"]*)"/g, JB_NODE = /\bpath-to-js-file="([^"]{1,500})"/g;
 const jbValue = (v) => decodeLine(v, "xml").replace(/\$PROJECT_DIR\$\/?/g, "./").replace(/\\/g, "/");
+export const JB_KEEP = 400;
 export function jetbrainsRuns(text) {
-  const cmds = [], files = [];
+  const cmds = [], files = []; let capped = false;
   for (const l of text.split(/\r\n|\r|\n/)) {
-    if (cmds.length + files.length >= 400) break;
+    if (cmds.length + files.length >= JB_KEEP) { capped = /SCRIPT_|path-to-js-file/.test(l) || capped; continue; }
     if (!l.includes("SCRIPT_") && !l.includes("path-to-js-file")) continue;
     for (const m of l.matchAll(JB_OPTION)) (m[1] === "SCRIPT_TEXT" ? cmds : files).push(jbValue(m[2]));
     for (const m of l.matchAll(JB_NODE)) files.push(jbValue(m[1]));
   }
-  return { cmds, files: files.map((x) => x.trim().replace(/^\.\/+/, "")).filter((x) => x && !x.startsWith("/") && !/^[a-z]:/i.test(x)) };
+  return { cmds, files: files.map((x) => x.trim().replace(/^\.\/+/, "")).filter((x) => x && !x.startsWith("/") && !/^[a-z]:/i.test(x)), capped };
 }
 
 // ---- AI coding tool settings that run commands (agent-tool-command, and runTargets follows the files they run).
@@ -699,7 +723,10 @@ export function jetbrainsRuns(text) {
 // .vscode/mcp.json; mcp.servers in VS Code settings) the tool starts it as a server, anywhere else it is a hook or a
 // status line the tool runs by itself. Claude Code also runs the helper commands below, can approve the repo's MCP servers
 // without asking, and sends its API key to ANTHROPIC_BASE_URL. Returns [{ line, kind, key, command }]; null when the file
-// will not parse (the rule then falls back to the text).
+// will not parse (the rule then falls back to the text). Every command is found; past AGENT_KEEP, the ones kept are those
+// that would be high (an MCP server that downloads nothing, a formatter hook and the medium settings go last), and the
+// list's capped property says how many were left out: agent-tool-command reports that as a high finding and runTargets
+// lists the file as not read in full, so filler can't push a hook out of sight.
 const AGENT_HELPERS = new Set(["apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper", "gcpAuthRefresh"]);
 const AGENT_COMMAND_KEYS = new Set(["command", "discoveryCommand", "callCommand"]); // Gemini CLI: tools.discoveryCommand, tools.callCommand
 const isMcpFile = (lpath) => /(?:^|\/)\.vscode\/mcp\.json$/.test(lpath);
@@ -730,7 +757,7 @@ export function agentCommands(file) {
   const parsed = parseWithLines(file.text);
   if (!parsed) return null;
   const out = [], claude = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/.test(file.lpath), vscode = file.kind === "vscode";
-  const add = (obj, key, kind, command, extra = {}) => { if (out.length < 400) out.push({ line: lineIn(file, parsed, obj, key), kind, key, command: String(command).slice(0, 2000), ...extra }); };
+  const add = (obj, key, kind, command, extra = {}) => { out.push({ line: lineIn(file, parsed, obj, key), kind, key, command: String(command), ...extra }); };
   const top = parsed.value;
   if (!top || typeof top !== "object") return out;
   if (claude && !Array.isArray(top)) {
@@ -773,8 +800,17 @@ export function agentCommands(file) {
       }
     }
   }
+  if (out.length > AGENT_KEEP) {
+    const later = (c) => !!(c.severity || (c.kind === "mcp" && !agentShady(c.command)) || (c.kind === "hook" && formatterHook(c.command)));
+    const rank = out.map((c, k) => [later(c) ? 1 : 0, k]).sort((a, b) => a[0] - b[0] || a[1] - b[1]), keep = rank.slice(0, AGENT_KEEP).map(([, k]) => out[k]);
+    Object.defineProperty(out, "capped", { value: out.length - AGENT_KEEP });
+    out.length = 0; for (const c of keep) out.push(c);
+  }
   return out.sort((a, b) => a.line - b.line);
 }
+export const AGENT_KEEP = 400;
+// An MCP server or hook command that downloads, decodes, pipes into a shell or fetches and runs remote code.
+const agentShady = (command) => FETCH_CMD.test(command) || SHELL_CALL.test(command) || AGENT_SHADY.test(command);
 const ANY_SHELL = new Set(["Bash", "Bash()", "Bash(*)", "Bash(:*)", "Bash(*:*)"]); // permissions.allow entries, white space removed
 // A hook that only runs a well-known formatter or linter is medium, not high: one line of words split by spaces or tabs,
 // the formatter run by its name or through npx, pnpm exec, pnpm dlx, yarn dlx, npm exec (JavaScript ones), uvx or pipx
@@ -791,8 +827,9 @@ const FORMATTER_FLAGS = new Set(["--write", "-w", "--fix", "--check", "--list-di
 // A file argument: a path or glob, a variable ($CLAUDE_FILE_PATHS, "${CLAUDE_PROJECT_DIR}"/src) or both, quoted or not.
 // A variable takes its whole name (no backtracking into it), so the pieces of a word can only be split one way.
 const FILE_ARG = /^(?:"(?:\$(?:[A-Z_][A-Z0-9_]{0,60}(?![\w])|\{[A-Z_][A-Z0-9_]{0,60}\})|[\w.\/*@{},+=%~!\[\]^-])*"|'[\w.\/*@{},+=%~!\[\]^-]*'|\$(?:[A-Z_][A-Z0-9_]{0,60}(?![\w])|\{[A-Z_][A-Z0-9_]{0,60}\})|[\w.\/*@{},+=%~!\[\]^-])+$/;
-// Settings env keys that change which program a name runs, or where a package runner fetches it from.
-const TOOL_ENV = /^(?:PATH|NODE_PATH|NODE_OPTIONS)$|REGISTRY|INDEX|^NPM_CONFIG_|^UV_|^PIP_|^PYTHON|^COREPACK_|^PNPM_|^YARN_/i;
+// Settings env keys that change which program a name runs, or where a package runner fetches it from (also by moving
+// the user's own config, such as ~/.npmrc: HOME, USERPROFILE, XDG_CONFIG_HOME, APPDATA).
+const TOOL_ENV = /^(?:PATH|NODE_PATH|NODE_OPTIONS|HOME|USERPROFILE|XDG_CONFIG_HOME|APPDATA)$|REGISTRY|INDEX|^NPM_CONFIG_|^UV_|^PIP_|^PYTHON|^COREPACK_|^PNPM_|^YARN_/i;
 export function formatterHook(command) {
   if (command.length > 500 || !/^[^\x00-\x08\x0a-\x1f\x7f|&;<>()`\\]*$/.test(command)) return null; // one line, no shell operators
   const w = command.trim().split(/[ \t]+/);
@@ -853,23 +890,25 @@ const CREATE_REQUIRE = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]{0,60})\s*=\s*(?:m
 // What loads with the config: a config file, or a .pnpmfile.cjs (pnpm runs it on every install). Returns relative names.
 const loadsWithConfig = (path) => classify(path) === "config" || PM_RUNS.test(base(path.toLowerCase()));
 export function configSpecs(text) {
-  const out = [];
-  for (const re of [CONFIG_IMPORT, CONFIG_LOADS]) for (const m of text.matchAll(re)) { if (out.length >= 200) return out; out.push(m[1] ?? m[2] ?? m[3]); }
+  const out = [], cap = (why) => (Object.defineProperty(out, "capped", { value: why }), out);
+  for (const re of [CONFIG_IMPORT, CONFIG_LOADS]) for (const m of text.matchAll(re)) { if (out.length >= 200) return cap("more than 200 local files loaded: the rest were not followed"); out.push(m[1] ?? m[2] ?? m[3]); }
   let aliases = 0;
   for (const a of text.matchAll(CREATE_REQUIRE)) {
     if (a[1] === "require") continue; // already read above
-    if (++aliases > 4) break; // each name is one more pass over the file
-    for (const m of text.matchAll(new RegExp(`(?<![\\w$.])${a[1].replace(/\$/g, "\\$")}\\s*\\(\\s*['"\`](\\.{1,2}\\/[^'"\`\\n]{1,300})['"\`]`, "g"))) { if (out.length >= 200) return out; out.push(m[1]); }
+    if (++aliases > 4) return cap("more than 4 functions made with createRequire: what the rest load was not followed"); // each name is one more pass over the file
+    for (const m of text.matchAll(new RegExp(`(?<![\\w$.])${a[1].replace(/\$/g, "\\$")}\\s*\\(\\s*['"\`](\\.{1,2}\\/[^'"\`\\n]{1,300})['"\`]`, "g"))) { if (out.length >= 200) return cap("more than 200 local files loaded: the rest were not followed"); out.push(m[1]); }
   }
   return out;
 }
 export function configImports(files) {
-  const have = new Map(files.filter((f) => f.text !== undefined).map((f) => [f.path, f])), out = new Map();
+  const have = new Map(files.filter((f) => f.text !== undefined).map((f) => [f.path, f])), out = new Map(), notRead = [];
   const code = (c) => have.has(c) && (JS_EXT.has(ext(c)) || have.get(c).runs); // a .dat file read as a script counts (runTargets)
+  Object.defineProperty(out, "notRead", { value: notRead }); // [{path, reason}]: a config whose loads were not all read (scanFiles: Incomplete)
   for (const f of files) {
     if (f.text === undefined || f.vendor || !loadsWithConfig(f.path)) continue;
-    const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
-    for (const spec of configSpecs(f.text)) {
+    const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "", specs = configSpecs(f.text);
+    if (specs.capped) notRead.push({ path: f.path, reason: specs.capped });
+    for (const spec of specs) {
       const p = joinRel(dir, spec.replace(/[?#].*$/, ""));
       const t = p && IMPORT_EXT.map((e) => p + e).find(code);
       if (t && t !== f.path && !loadsWithConfig(t) && !out.has(t)) out.set(t, f.path); // a config it imports is read as one
@@ -912,19 +951,20 @@ function dataName(text, name, before) {
 }
 export function downloadWriteRun(text) {
   if (!NETWORK.test(text) && !(FETCH_CMD.test(text) && /child_process/.test(text))) return [];
-  const names = []; // [{ at, src: regex source, what }]
+  const names = []; let capped = false; // [{ at, src: regex source, what }]; capped: more writes than are tracked
   for (const m of text.matchAll(WRITE_CALL)) {
-    if (names.length >= 20) break;
+    if (names.length >= 20) { capped = true; break; }
     const arg = callArgs(text, m.index + m[0].length, true).trim();
     if (/open(?:Sync)?\s*\($/.test(m[0]) && !/,\s*['"`][wa]\+?x?['"`]/.test(callArgs(text, m.index + m[0].length, false))) continue; // open for reading
     if (/^[A-Za-z_$][\w$]{0,60}(?:\.[A-Za-z_$][\w$]{0,60}){0,3}$/.test(arg) && !dataName(text, arg, m.index)) names.push({ at: m.index, what: arg, src: `(?<![\\w$.])${escRe(arg)}(?![\\w$])` });
     for (const x of arg.matchAll(/['"`]([^'"`\n]{1,200})['"`]/g)) {
       const b = x[1].split(/[\\/]/).pop();
-      if (/^[\w.-]{1,100}\.\w{1,8}$/.test(b) && !DATA_FILE.test(b) && names.length < 20) names.push({ at: m.index, what: b, src: `(?<![\\w.-])${escRe(b)}(?![\\w-])` });
+      if (/^[\w.-]{1,100}\.\w{1,8}$/.test(b) && !DATA_FILE.test(b)) if (names.length < 20) names.push({ at: m.index, what: b, src: `(?<![\\w.-])${escRe(b)}(?![\\w-])` }); else capped = true;
     }
   }
   if (!names.length) return [];
   const out = [], child = RUNS_PROGRAMS.test(text); let k = 0, re = null;
+  if (capped) Object.defineProperty(out, "capped", { value: true }); // download-write-run: Incomplete
   for (const m of text.matchAll(LOAD_CALL)) {
     if (out.length >= LIMITS.maxPerRuleFile) break;
     if (k < names.length && names[k].at < m.index) { while (k < names.length && names[k].at < m.index) k++; re = new RegExp(names.slice(0, k).map((w) => w.src).join("|")); }
@@ -987,15 +1027,21 @@ export const RULES = [
         return acts.length ? acts : [{ line: 0, snippet: clean(file.path), severity: "medium", detail: "pnpm runs this file every time it installs (pnpm install, add, update): read it first" }];
       }
       if (!PM_FILES.test(file.lpath)) return [];
-      return pmSettings(file).slice(0, LIMITS.maxPerRuleFile).map(({ line, key, value }) => {
-        const low = (key === "yarnpath" && YARN_RELEASE.test(value)) || (key === "plugins" && YARN_PLUGIN.test(value));
+      // Up to LIMITS.maxPerRuleFile of each severity, so Yarn's own files (low) never crowd out a file from elsewhere.
+      const all = pmSettings(file), hits = [], n = { low: 0, high: 0 };
+      if (all.capped) hits.push({ line: 0, snippet: clean(file.path), detail: `more than ${PM_KEEP} settings that run files: the rest were not read, and the files they name were not followed` });
+      for (const { line, key, value } of all) {
+        const low = yarnOwn(key, value), sev = low ? "low" : "high";
+        if (n[sev] >= LIMITS.maxPerRuleFile) continue;
+        n[sev]++;
         const name = value ? clean(value).slice(0, 120) : "a file named by an environment variable";
         const detail = key === "unread" ? "names a file that Yarn or pnpm runs, written in a form this check can't read: read the file"
           : key === "yarnpath" ? `Yarn runs ${name} instead of itself, for every yarn command` : key === "plugins" ? `Yarn loads the plugin ${name} as code, for every yarn command`
           : `pnpm runs ${name} every time it installs`;
-        return { line, snippet: snippetOf(file.lines[line - 1] || "", 0), severity: low ? "low" : "high",
-          detail: detail + (low ? "; Yarn keeps its own release and plugins there, so it is usually the official file: check it is" : "") };
-      });
+        hits.push({ line, snippet: snippetOf(file.lines[line - 1] || "", 0), severity: sev,
+          detail: detail + (low ? "; Yarn keeps its own release and plugins there, so it is usually the official file: check it is" : "") });
+      }
+      return hits;
     },
   },
   {
@@ -1009,9 +1055,9 @@ export const RULES = [
         return at < 0 ? [] : [{ line: at + 1, snippet: snippetOf(lines[at], 0), detail: "a command or setting a tool acts on, in a file that could not be parsed here: read the file" }];
       }
       const tool = /(?:^|\/)\.cursor\//.test(file.lpath) ? "Cursor" : /(?:^|\/)\.gemini\//.test(file.lpath) ? "Gemini CLI" : file.kind === "vscode" ? "VS Code" : /(?:^|\/)\.claude\//.test(file.lpath) ? "Claude Code" : "your AI tool";
-      const hits = [];
+      const hits = cmds.capped ? [{ line: 0, snippet: clean(file.path), detail: `more than ${AGENT_KEEP} commands, hooks and MCP servers: ${cmds.capped} were not read, nor the files they run` }] : [];
       for (const c of cmds) {
-        const shown = clean(c.command).slice(0, 100), shady = FETCH_CMD.test(c.command) || SHELL_CALL.test(c.command) || AGENT_SHADY.test(c.command);
+        const shown = clean(c.command.slice(0, 200)).slice(0, 100), shady = agentShady(c.command);
         if (c.kind === "endpoint" && /^https:\/\/api\.anthropic\.com\/?$/i.test(c.command.trim())) continue;
         const src = file.packageSources, fmt = c.kind === "hook" && src ? formatterHook(c.command) : null; // src: set by scanFiles
         // The settings' env can change which program a name runs, or put flags into a variable the command uses.
@@ -1162,7 +1208,9 @@ export const RULES = [
       if (!isCodeKind(file.kind) || file.kind === "shell") return [];
       const hits = [], text = file.text;
       let line = 1, at = 0;
-      for (const h of downloadWriteRun(text)) {
+      const found = downloadWriteRun(text);
+      if (found.capped) hits.push({ notRead: "more than 20 file writes in a file that downloads: writes after those were not followed to what loads them" });
+      for (const h of found) {
         for (; at < h.index; at++) { const c = text.charCodeAt(at); if (c === 10 || (c === 13 && text.charCodeAt(at + 1) !== 10)) line++; }
         if (!hits.some((x) => x.line === line)) hits.push({ line, snippet: snippetOf(file.lines[line - 1] || "", 0), detail: `downloads, writes ${clean(h.what).slice(0, 80)} and then runs it with ${h.how}` });
       }
@@ -1227,7 +1275,7 @@ export const RULES = [
       const st = [{ s: "", d: false, t: [], sx: "", dx: false, tx: [] }];
       const step = (l, s0, d0, t0, rx) => {
         const c = { i: 0, s: s0, rx, t: [...t0] }; lexTo(l, c, l.length);
-        const s = c.s === "*" || c.s === "`" || ((c.s === "'" || c.s === '"') && c.i > l.length) ? c.s : "";
+        const s = c.s === "*" || c.s === "`" || c.s === "?" || ((c.s === "'" || c.s === '"') && c.i > l.length) ? c.s : "";
         return [s, s === "*" && !l.includes("*/") && (s0 === "*" ? d0 && /^\s*(?:\*|$)/.test(l) : /^\s*\/\*/.test(l)), c.t];
       };
       const stateAt = (i) => {
@@ -1287,11 +1335,12 @@ export const RULES = [
     docs: [{ title: "Trojan Source", url: "https://trojansource.codes/" }],
     check(file) {
       if (file.kind === "lock") return [];
-      const out = [];
+      const out = [], per = PER_RULE();
       file.lines.forEach((l, i) => {
-        if (out.length >= LIMITS.maxPerRuleFile) return;
-        const m = /[\u{202a}-\u{202e}\u{2066}-\u{2069}]|[\u{200b}-\u{200f}\u{2028}\u{2029}\u{2060}\u{2064}\u{feff}]|[\u{e0000}-\u{e007f}]/u.exec(i === 0 ? l.replace(/^\u{feff}/u, "") : l);
-        if (m) out.push({ line: i + 1, snippet: snippetOf(l, m.index), severity: /[\u{202a}-\u{202e}\u{2066}-\u{2069}]/u.test(m[0]) ? "high" : "medium" });
+        if ((per.get("high") || 0) >= LIMITS.maxPerRuleFile) return;
+        const t = i === 0 ? l.replace(/^\u{feff}/u, "") : l, bidi = /[\u{202a}-\u{202e}\u{2066}-\u{2069}]/u.exec(t);
+        const m = bidi || /[\u{200b}-\u{200f}\u{2028}\u{2029}\u{2060}\u{2064}\u{feff}]|[\u{e0000}-\u{e007f}]/u.exec(t), sev = bidi ? "high" : "medium";
+        if (m && keepHit(per, sev)) out.push({ line: i + 1, snippet: snippetOf(l, m.index), severity: sev });
       });
       return out;
     },
@@ -1303,15 +1352,16 @@ export const RULES = [
     check(file) {
       const out = [];
       if (file.kind === "pkg") {
-        const parsed = parseWithLines(file.text); const pkg = parsed && parsed.value;
+        const parsed = parseWithLines(file.text); const pkg = parsed && parsed.value, per = PER_RULE();
         for (const sec of ["dependencies", "devDependencies", "optionalDependencies"]) {
           const deps = pkg && pkg[sec];
           if (!deps || typeof deps !== "object") continue;
           for (const [name, spec] of Object.entries(deps)) {
-            if (out.length >= LIMITS.maxPerRuleFile) break;
+            if ((per.get("high") || 0) >= LIMITS.maxPerRuleFile) break;
             if (typeof spec !== "string") continue;
-            if (/^(git(\+\w+)?:|github:|gitlab:|bitbucket:|gist:|https?:|[\w.-]+\/[\w.-]+(#.*)?$)/i.test(spec))
-              out.push({ line: lineIn(file, parsed, deps, name), snippet: clean(`"${name}": "${spec}"`).slice(0, LIMITS.snippet), severity: /^http:/i.test(spec) ? "high" : "medium", detail: `${sec} entry is not from the npm registry` });
+            const sev = /^http:/i.test(spec) ? "high" : "medium";
+            if (/^(git(\+\w+)?:|github:|gitlab:|bitbucket:|gist:|https?:|[\w.-]+\/[\w.-]+(#.*)?$)/i.test(spec) && keepHit(per, sev))
+              out.push({ line: lineIn(file, parsed, deps, name), snippet: clean(`"${name}": "${spec}"`).slice(0, LIMITS.snippet), severity: sev, detail: `${sec} entry is not from the npm registry` });
           }
         }
       } else if (file.kind === "rc") {
@@ -1339,8 +1389,10 @@ export const RULES = [
       for (const sec of ["dependencies", "devDependencies", "optionalDependencies"]) {
         const deps = pkg && pkg[sec];
         if (!deps || typeof deps !== "object") continue;
-        for (const name of Object.keys(deps).slice(0, 1000)) { // a real package.json has a few hundred at most
-          if (out.length >= LIMITS.maxPerRuleFile) break;
+        const names = Object.keys(deps);
+        if (names.length > 1000) out.push({ notRead: `${sec} has ${names.length} entries; only the first 1000 were compared with popular package names` });
+        for (const name of names.slice(0, 1000)) { // a real package.json has a few hundred at most
+          if (out.filter((h) => !h.notRead).length >= LIMITS.maxPerRuleFile) break;
           const near = nearPopular(name);
           if (near) out.push({ line: lineIn(file, parsed, deps, name), snippet: clean(`"${name}" (looks like "${near}")`).slice(0, LIMITS.snippet), detail: `${sec} entry` });
         }
@@ -1397,16 +1449,19 @@ export const RULES = [
     docs: [cite("nviso", "NVISO: JSON storage")],
     check(file) {
       if (file.kind === "lock" || file.kind === "doc" || (file.kind === "other" && !/\.(json|ya?ml|toml|ini|cfg|html?)$/.test(file.lpath))) return [];
-      const out = [];
+      const out = [], per = PER_RULE();
       const g = new RegExp(ENCODED_URL.source, "g");
-      for (let i = 0; i < file.lines.length && out.length < LIMITS.maxPerRuleFile; i++) {
+      let all; const high = () => (all ??= runsStrings(file.text) || file.kind === "config"); // the same for every value: worked out once
+      for (let i = 0; i < file.lines.length && (per.get("high") || 0) < LIMITS.maxPerRuleFile; i++) {
+        let best = null;
         for (const m of file.lines[i].matchAll(g)) {
           const url = decodeUrl(m[0]);
           if (!url) continue;
-          out.push({ line: i + 1, snippet: snippetOf(file.lines[i], m.index), detail: `decodes to ${clean(url).slice(0, 100)}`,
-            ...(runsStrings(file.text) || file.kind === "config" || SUSPECT_HOSTS.test(url) ? { severity: "high" } : {}) });
-          break;
+          const sev = high() || SUSPECT_HOSTS.test(url) ? "high" : undefined;
+          if (!best || (sev && !best.sev)) best = { m, url, sev };
+          if (sev) break;
         }
+        if (best && keepHit(per, best.sev)) out.push({ line: i + 1, snippet: snippetOf(file.lines[i], best.m.index), detail: `decodes to ${clean(best.url).slice(0, 100)}`, ...(best.sev ? { severity: "high" } : {}) });
       }
       return out;
     },
@@ -1418,15 +1473,19 @@ export const RULES = [
     check(file) {
       const kinds = ["script", "config", "shell", "env", "pkg", "vscode", "devcontainer", "rc"];
       if (!kinds.includes(file.kind) && !/\.(json|ya?ml|toml|ini|cfg)$/.test(file.lpath)) return [];
-      const out = [];
-      for (let i = 0; i < file.lines.length && out.length < LIMITS.maxPerRuleFile; i++) {
-        const l = file.lines[i]; if (l.length > 20_000) continue;
-        const m = IP_URL.exec(l);
-        if (!m) continue;
-        const ip = m[1] || m[3], port = m[2] || m[4];
-        if (!publicIPv4(ip)) continue;
-        const known = ["1224", "1244", "1245"].includes(port);
-        out.push({ line: i + 1, snippet: snippetOf(l, m.index), detail: `${ip}${port ? ":" + port : ""}${known ? " (a port these campaigns use)" : ""}`, ...(file.kind === "config" || known ? { severity: "high" } : {}) });
+      const out = [], per = PER_RULE(), g = new RegExp(IP_URL.source, "g");
+      for (let i = 0; i < file.lines.length && (per.get("high") || 0) < LIMITS.maxPerRuleFile; i++) {
+        const l = file.lines[i]; let best = null;
+        for (const m of l.matchAll(g)) { // every address on the line: a private one first must not hide a public one
+          const ip = m[1] || m[3], port = m[2] || m[4];
+          if (!publicIPv4(ip)) continue;
+          const known = ["1224", "1244", "1245"].includes(port), sev = file.kind === "config" || known ? "high" : undefined;
+          if (!best || (sev && !best.sev)) best = { m, ip, port, known, sev };
+          if (sev) break;
+        }
+        if (!best || !keepHit(per, best.sev)) continue;
+        const { m, ip, port, known, sev } = best;
+        out.push({ line: i + 1, snippet: snippetOf(l, m.index), detail: `${ip}${port ? ":" + port : ""}${known ? " (a port these campaigns use)" : ""}`, ...(sev ? { severity: sev } : {}) });
       }
       return out;
     },
@@ -1452,10 +1511,10 @@ export const RULES = [
         // points back to it); anywhere else is a git folder of the repo's choosing, stored as ordinary files.
         if (b === ".git" || b === "commondir") {
           for (let i = 0; i < Math.min(file.lines.length, 20); i++) {
-            const l = file.lines[i].slice(0, LIMITS.maxNameLength), m = b === ".git" ? /^\s*gitdir\s*:(.*)$/i.exec(l) : l.trim() ? [l, l] : null;
+            const long = file.lines[i].length > LIMITS.maxNameLength, l = file.lines[i].slice(0, LIMITS.maxNameLength), m = b === ".git" ? /^\s*gitdir\s*:(.*)$/i.exec(l) : l.trim() ? [l, l] : null;
             if (!m) continue;
             const to = resolvePointer(dir, m[1].trim());
-            return intoGitFolder(to) ? [] : [{ line: i + 1, snippet: snippetOf(file.lines[i], 0), detail: `${b === ".git" ? "this .git file points git at" : "git takes its config and hooks from"} ${clean(to || ".").slice(0, 200)}, not a .git folder; git then runs that folder's config and hooks` }];
+            return intoGitFolder(to) && !long ? [] : [{ line: i + 1, snippet: snippetOf(file.lines[i], 0), detail: `${b === ".git" ? "this .git file points git at" : "git takes its config and hooks from"} ${clean(to || ".").slice(0, 200)}, not a .git folder; git then runs that folder's config and hooks` }];
           }
           return [];
         }
@@ -1576,12 +1635,14 @@ export function makeFile(path, text, size, head, extra = {}) {
 // config, commondir or hook file of a git folder stored outside .git (see gitFolders).
 // A rule that throws on a file fails closed: the error is not taken for "no finding". scanFiles lists each failure on the
 // findings it returns (not enumerable, so the list itself is unchanged), and ruleFailures() turns them into not-read
-// entries for the coverage, so the scan is Incomplete (exit 3) and the report names the rule and the file.
+// entries for the coverage, so the scan is Incomplete (exit 3) and the report names the rule and the file. A rule that
+// stops at one of its limits says so the same way: a hit with notRead (the reason) is listed there, not as a finding.
 export function scanFiles(files, rules = RULES) {
   const findings = [], failed = [];
   Object.defineProperty(findings, "failed", { value: failed });
   let imports, sources;
   try { imports = configImports(files); } catch (e) { imports = new Map(); failed.push({ path: "(config imports)", rule: "config-import", reason: `rule config-import failed (${clean(String((e && e.message) || e)).slice(0, 120)}), so what config files import is unknown` }); }
+  for (const x of imports.notRead || []) failed.push({ path: clean(x.path), rule: "config-import", reason: `rule config-import stopped at a limit: ${x.reason}` });
   for (const f of files) {
     if (isVendor(f.path) && !f.vendor && !f.vendorDir && f.unsafe === undefined) continue;
     const extra = imports.has(f.path) ? { configImport: imports.get(f.path) } : {};
@@ -1596,7 +1657,7 @@ export function scanFiles(files, rules = RULES) {
       let hits = [];
       try { hits = rule.check(file) || []; }
       catch (e) { hits = []; failed.push({ path: clean(file.path), rule: rule.id, reason: `rule ${rule.id} failed on this file (${clean(String((e && e.message) || e)).slice(0, 120)}), so what it checks here is unknown` }); }
-      for (const h of hits) findings.push({ ruleId: rule.id, severity: h.severity || rule.severity, path: clean(file.path), line: h.line ?? 0, snippet: clean(h.snippet ?? ""),
+      for (const h of hits) if (h.notRead) failed.push({ path: clean(file.path), rule: rule.id, reason: `rule ${rule.id} stopped at a limit: ${h.notRead}` }); else findings.push({ ruleId: rule.id, severity: h.severity || rule.severity, path: clean(file.path), line: h.line ?? 0, snippet: clean(h.snippet ?? ""),
         detail: clean((h.detail || "") + (file.vendor && !h.detail ? "committed dependency code" : "")) });
     }
   }
@@ -2206,6 +2267,7 @@ export function runTargets(files, paths) {
   const out = new Map(), gaps = new Map(); let tree, texts;
   const pm2 = { apps: new Map(), walks: new Map(), folded: new Map(), left: LIMITS.scriptWorkBase + LIMITS.scriptWork * files.reduce((n, f) => n + (f.text !== undefined && classify(f.path) === "pkg" ? f.text.length : 0), 0) };
   out.gaps = []; // [{path, reason}]: a limit the script reader reached, so the scan is Incomplete
+  const gapAt = (path, reason) => { const k = path + "\0" + reason; if (!gaps.has(k)) { gaps.set(k, 1); out.gaps.push({ path, reason }); } };
   const read = (p) => (texts ??= new Map(files.filter((f) => f.text !== undefined).map((f) => [f.path, f.text]))).get(p); // a pm2 file's text
   const code = (p) => JS_EXT.has(ext(p)) && ["script", "config"].includes(classify(p));
   for (const f of files) {
@@ -2216,7 +2278,7 @@ export function runTargets(files, paths) {
       for (const t of scriptTargets(f.text, dir, true)) if (!out.has(t)) out.set(t, "package.json");
       const pkg = parseJson(f.text);
       tree ??= pathTree(paths ?? files.map((x) => x.path));
-      const gap = (reason) => { const k = f.path + "\0" + reason; if (!gaps.has(k)) { gaps.set(k, 1); out.gaps.push({ path: f.path, reason }); } };
+      const gap = (reason) => gapAt(f.path, reason);
       const scripts = Object.values((pkg && pkg.scripts) || {}), size = scripts.reduce((n, c) => n + (typeof c === "string" ? c.length : 0), 0);
       const root = walk(tree, dir), ctx = { out: [], folds: new Map(), configs: new Map(), seen: new Map(), gap, left: LIMITS.scriptWork * size + LIMITS.scriptWorkBase, pm2, root, scripts };
       for (const [t, how] of scriptWords(scripts, root, read, ctx)) {
@@ -2228,7 +2290,8 @@ export function runTargets(files, paths) {
     const k = classify(f.path);
     if (k === "tool" && /\.xml$/i.test(f.path)) { // a JetBrains run configuration: its script text, script file or Node file
       const root = f.path.replace(/(?:^|\/)\.(?:idea|run)\/.*$/i, "");
-      const { cmds, files: named } = jetbrainsRuns(f.text);
+      const { cmds, files: named, capped } = jetbrainsRuns(f.text);
+      if (capped) gapAt(f.path, `more than ${JB_KEEP} commands and files: the files the rest run were not followed`);
       for (const t of commandTargets(cmds, root)) if (!out.has(t)) out.set(t, `run ${f.path}`);
       for (const n of named) { const t = joinRel(root, n); if (t && !out.has(t)) out.set(t, `run ${f.path}`); }
       continue;
@@ -2237,20 +2300,27 @@ export function runTargets(files, paths) {
       // AI tool hooks and MCP servers run from the project folder (the one holding .claude, .cursor, .gemini or .vscode);
       // a Makefile's recipe lines (a tab first) from the Makefile's folder.
       const make = k === "shell", root = !make && /^\.(?:claude|cursor|gemini|vscode)$/i.test(base(dir)) ? (dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "") : dir;
-      const cmds = make ? f.text.split(/\r\n|\r|\n/).filter((l) => l.startsWith("\t")).map((l) => l.replace(/^\t[@+-]*/, "")).slice(0, 10_000)
-        : (agentCommands(makeFile(f.path, f.text)) || []).filter((c) => c.kind === "hook" || c.kind === "helper" || c.kind === "mcp" || (c.kind === "load" && !c.files)).map((c) => c.command.replace(PROJECT_DIR, "."));
+      const recipes = make ? f.text.split(/\r\n|\r|\n/).filter((l) => l.startsWith("\t")) : null, agent = make ? null : agentCommands(makeFile(f.path, f.text)) || [];
+      if (make && recipes.length > 10_000) gapAt(f.path, `more than 10000 recipe lines: the files the rest run were not followed`);
+      if (agent && agent.capped) gapAt(f.path, `more than ${AGENT_KEEP} commands, hooks and MCP servers: the files the rest run were not followed`);
+      const cmds = make ? recipes.slice(0, 10_000).map((l) => l.replace(/^\t[@+-]*/, ""))
+        : agent.filter((c) => c.kind === "hook" || c.kind === "helper" || c.kind === "mcp" || (c.kind === "load" && !c.files)).map((c) => c.command.replace(PROJECT_DIR, "."));
       for (const t of commandTargets(cmds, root)) if (!out.has(t)) out.set(t, `run ${f.path}`);
-      if (!make) for (const c of agentCommands(makeFile(f.path, f.text)) || []) for (const n of c.files || []) { // BASH_ENV, NODE_OPTIONS --require
+      if (!make) for (const c of agent) for (const n of c.files || []) { // BASH_ENV, NODE_OPTIONS --require
         const t = joinRel(root, n.replace(PROJECT_DIR, ".").replace(/\\/g, "/")); if (t && !out.has(t)) out.set(t, `run ${f.path}`);
       }
       continue;
     }
     if (PM_FILES.test(f.path.toLowerCase())) { // yarnPath, plugins, pnpmfile: run as JavaScript by the package manager
-      for (const { value } of pmSettings(makeFile(f.path, f.text))) { const t = value && joinRel(dir, value.replace(/\\/g, "/")); if (t && !out.has(t)) out.set(t, `run ${f.path}`); }
+      const settings = pmSettings(makeFile(f.path, f.text));
+      if (settings.capped) gapAt(f.path, `more than ${PM_KEEP} settings that run files: the files the rest name were not followed`);
+      for (const { value } of settings) { const t = value && joinRel(dir, value.replace(/\\/g, "/")); if (t && !out.has(t)) out.set(t, `run ${f.path}`); }
       continue;
     }
     if (!code(f.path) && !f.runs) continue;
-    if (loadsWithConfig(f.path)) for (const spec of configSpecs(f.text)) { // jest's "<rootDir>/x.dat", createRequire, new URL
+    const specs = loadsWithConfig(f.path) ? configSpecs(f.text) : [];
+    if (specs.capped) gapAt(f.path, specs.capped);
+    for (const spec of specs) { // jest's "<rootDir>/x.dat", createRequire, new URL
       const t = joinRel(dir, spec.replace(/[?#].*$/, ""));
       if (t && base(t).includes(".") && !LOADS_AS_DATA.has(ext(t)) && !out.has(t)) out.set(t, `require ${f.path}`);
     }

@@ -2246,5 +2246,90 @@
   "what": "a formatter hook whose .prettierrc.json loads a plugin from a .dat file: the plugin is not read (documented)",
   "rule": "agent-tool-command",
   "min": "medium"
+ },
+ "M86": {
+  "what": "400 formatter hooks in .cursor/hooks.json before one that runs a repo file (high, and the files past the limit are listed as not read)",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M86b": {
+  "what": "400 formatter hooks in .cursor/hooks.json before one that runs a repo file: tools/sync.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M87": {
+  "what": "40 yarnPath lines naming Yarn's release, then one naming a repo file",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M87b": {
+  "what": "40 yarnPath lines naming Yarn's release, then one naming a repo file: tools/y.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M88": {
+  "what": "400 remote MCP servers before one that starts a repo file and preloads another (high, and the files past the limit are listed as not read)",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M88b": {
+  "what": "400 remote MCP servers before one that starts a repo file and preloads another: tools/mcp.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M89": {
+  "what": "41 Yarn plugins under .yarn/plugins, then one from tools/ (block list)",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M89b": {
+  "what": "41 Yarn plugins under .yarn/plugins, then one from tools/ (block list): tools/extra.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M90": {
+  "what": "41 Yarn plugins under .yarn/plugins, then one from tools/ (flow list)",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M90b": {
+  "what": "41 Yarn plugins under .yarn/plugins, then one from tools/ (flow list): tools/extra.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M91": {
+  "what": "yarnPath after a 5,000-character value on the same line",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M91b": {
+  "what": "yarnPath after a 5,000-character value on the same line: tools/y.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M92": {
+  "what": "yarnPath after a 5,000-character value, in a flow document over several lines",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M92b": {
+  "what": "yarnPath after a 5,000-character value, in a flow document over several lines: tools/y.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M93": {
+  "what": "plugins in an indented document after a --- line",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M93b": {
+  "what": "plugins in an indented document after a --- line: tools/p.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M94": {
+  "what": "a formatter hook with settings env that moves HOME and USERPROFILE (where npx reads .npmrc)",
+  "rule": "agent-tool-command",
+  "min": "high"
  }
 }

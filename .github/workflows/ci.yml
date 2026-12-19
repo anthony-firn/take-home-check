@@ -8,7 +8,7 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15 # the suite takes about a minute; a hung run should not hold a runner for six hours
+    timeout-minutes: 30 # the suite takes about four minutes on a 2023 laptop (most of it the hostile-input timing test), longer on macOS and Windows; a hung run should not hold a runner for six hours
     strategy:
       fail-fast: false
       matrix:

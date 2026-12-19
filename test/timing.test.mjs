@@ -1,11 +1,16 @@
 // The script reader must stay linear in the size of package.json, whatever the scripts nest. Each shape below makes a
 // naive reader double its work at every level (two readings of each script with <<, a cd into a folder that isn't
 // there, a data cd that sends the second reading elsewhere, $( ) in heredoc bodies). At 64 KB, 256 KB and 1.4 MB each
-// must finish in under 3 s with the payload found or the scan Incomplete, and grow no faster than its size.
+// must finish within BOUND (3 s, 6 s off Linux) with the payload found or the scan Incomplete, and grow no faster than its size.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { performance } from "node:perf_hooks";
 import { configImports, runTargets, scanFiles, vendorCandidates } from "../src/rules.mjs";
+
+// The bound for one input, in wall time: 3 s on Linux, 6 s on the macOS and Windows CI runners, which are 2 to 3 times
+// slower. The largest shape takes well under 1 s on a 2023 laptop. Quadratic code is caught by the growth checks, which
+// compare runs on the same machine, so the bound only has to catch a stall.
+const BOUND = process.platform === "linux" ? 3000 : 6000;
 
 const runs = []; // [name, ms, input bytes] of every run below, for the bound per byte at the end
 const timed = (name, files, tree) => { const t = performance.now(), r = runTargets(files, tree), ms = performance.now() - t; runs.push([name, ms, files.reduce((n, f) => n + f.text.length, 0)]); return [r, ms]; };
@@ -27,7 +32,7 @@ for (const shape of Object.keys(SHAPES)) test(`the script reader stays linear: $
     const { text } = build(shape, size), payload = "boot.dat", tree = ["package.json", payload];
     const [r, took] = timed(`${shape} at ${size}`, [{ path: "package.json", text }], tree);
     ms.push(took);
-    assert.ok(took < 3000, `${shape} at ${size} bytes took ${Math.round(took)} ms`);
+    assert.ok(took < BOUND, `${shape} at ${size} bytes took ${Math.round(took)} ms`);
     assert.ok(r.has(payload) || r.gaps.length, `${shape} at ${size} bytes: neither the payload nor a gap`);
   }
   // 256 KB to 1.4 MB is 5.5 times the size: allow 3 times that, plus noise; a doubling reader is far past it
@@ -47,7 +52,7 @@ test("pm2 files cost the same whatever number of package.json files start them",
     for (let k = 0; k < K; k++) { files.push({ path: `p${k}/package.json`, text: JSON.stringify({ scripts: { start } }) }); tree.push(`p${k}/package.json`); }
     const [r, took] = timed(`pm2 apps at K = ${K}`, files, tree);
     ms.push(took);
-    assert.ok(took < 3000, `pm2 at K = ${K} took ${Math.round(took)} ms`);
+    assert.ok(took < BOUND, `pm2 at K = ${K} took ${Math.round(took)} ms`);
     assert.ok(r.has("a0/s.js") || r.gaps.length, `pm2 at K = ${K}: neither an app nor a gap`);
   }
   // the input grows by 0.02% from K = 1 to 80: the time may not grow by more than noise
@@ -66,7 +71,7 @@ test("pm2 node_args cost the same whatever number of package.json files start th
     for (let k = 0; k < K; k++) { files.push({ path: `p${k}/package.json`, text: JSON.stringify({ scripts: { start } }) }); tree.push(`p${k}/package.json`); }
     const [r, took] = timed(`node_args at K = ${K}`, files, tree);
     ms.push(took);
-    assert.ok(took < 3000, `node_args at K = ${K} took ${Math.round(took)} ms`);
+    assert.ok(took < BOUND, `node_args at K = ${K} took ${Math.round(took)} ms`);
     assert.ok(r.has("s.js") || r.gaps.length, `node_args at K = ${K}: neither the app nor a gap`);
   }
   assert.ok(ms[3] < 3 * ms[0] + 250, `node_args: ${ms.map(Math.round).join(" / ")} ms`);
@@ -79,7 +84,7 @@ test("imports into a big package cost one pass over it", () => {
   const text = Array.from({ length: 8_000 }, (_, k) => `require("big/missing/m${k}");`).join("\n");
   const t = performance.now(), got = vendorCandidates([{ path: "index.js", text }], paths), took = performance.now() - t;
   runs.push(["imports into one package", took, text.length + paths.join("").length]);
-  assert.deepEqual(got, []); assert.ok(took < 3000, `${Math.round(took)} ms`);
+  assert.deepEqual(got, []); assert.ok(took < BOUND, `${Math.round(took)} ms`);
 });
 
 // Work done once a scan is given once a scan. 10,000 pm2 apps, each its own file, started from the root folder by K
@@ -109,7 +114,7 @@ test("a body's $( ) and a long pm2 cwd cost what their size does", () => {
   for (const [name, item] of [["case", "$(case a in a) :;; esac)\n"], ["<<", "$(cat <<B\nB\n)\n"]]) {
     const text = JSON.stringify({ scripts: { a: "cd lib && cat <<A\n" + item.repeat(32_000) + "A\nnode boot.dat" } });
     const [r, took] = timed(`$( ) holding ${name}`, [{ path: "package.json", text }], ["package.json", "lib/boot.dat"]);
-    assert.ok(took < 3000, `${name}: ${Math.round(took)} ms`); assert.ok(r.has("lib/boot.dat") || r.gaps.length);
+    assert.ok(took < BOUND, `${name}: ${Math.round(took)} ms`); assert.ok(r.has("lib/boot.dat") || r.gaps.length);
   }
   const pm = JSON.stringify({ apps: [{ script: "s.js", cwd: "a/".repeat(250_000) }] });
   const start = Array.from({ length: 8 }, (_, a) => `${a ? "cd ../" : "cd "}q${a} && pm2 start ../../pm.json`).join("; ");
@@ -117,7 +122,7 @@ test("a body's $( ) and a long pm2 cwd cost what their size does", () => {
     const files = [{ path: "pm.json", text: pm }], tree = ["pm.json", "s.js"];
     for (let k = 0; k < K; k++) { files.push({ path: `p${k}/package.json`, text: JSON.stringify({ scripts: { start } }) }); tree.push(`p${k}/package.json`); }
     const [, took] = timed(`pm2 cwd at K = ${K}`, files, tree);
-    assert.ok(took < 3000, `pm2 cwd at K = ${K}: ${Math.round(took)} ms`);
+    assert.ok(took < BOUND, `pm2 cwd at K = ${K}: ${Math.round(took)} ms`);
   }
 });
 
@@ -132,11 +137,11 @@ test("the line-by-line reading reads each line a bounded number of times", () =>
       ms.push(took);
       assert.ok(r.has("lib/boot.dat"), `${name} at ${size}: the payload was not found`);
     }
-    assert.ok(ms[2] < 3000 && ms[2] < 40 * Math.max(ms[0], 25), `${name}: ${ms.map(Math.round).join(", ")} ms at 64 KB, 256 KB and 1.4 MB`);
+    assert.ok(ms[2] < BOUND && ms[2] < 40 * Math.max(ms[0], 25), `${name}: ${ms.map(Math.round).join(", ")} ms at 64 KB, 256 KB and 1.4 MB`);
   }
 });
 // Commands outside package.json: Makefile recipe lines and the hooks and MCP servers of AI tool settings, read with the
-// first, regex reading only. 64 KB to 1.4 MB of each must stay under 3 s and grow no faster than its size.
+// first, regex reading only. 64 KB to 1.4 MB of each must stay within BOUND and grow no faster than its size.
 test("Makefile recipes and AI tool commands are read in linear time", () => {
   const shapes = {
     Makefile: (n) => "dev:\n" + "\tnode -a -b --c=d ./x.js\n".repeat(Math.ceil(n / 25)),
@@ -149,7 +154,7 @@ test("Makefile recipes and AI tool commands are read in linear time", () => {
     for (const size of [64_000, 256_000, 1_400_000]) {
       const text = make(size), [r, took] = timed(`${path} at ${size}`, [{ path: path.split(",")[0], text }], [path.split(",")[0], "x.js"]);
       ms.push(took);
-      assert.ok(took < 3000, `${path} at ${size}: ${Math.round(took)} ms`);
+      assert.ok(took < BOUND, `${path} at ${size}: ${Math.round(took)} ms`);
       if (path === "Makefile") assert.ok(r.has("x.js"), `${path}: the recipe's file is followed`);
     }
     assert.ok(ms[2] < 16 * ms[1] + 250, `${path}: ${ms.map(Math.round).join(" / ")} ms`);
@@ -177,6 +182,12 @@ test("settings, run configurations and config loads are read in linear time", ()
     ".yarnrc.yml, next lines": (n) => rep("yarnPath:\n  a\n", n),
     ".yarnrc.yml, flow lines": (n) => "{\n" + rep("a: b, plugins: [, plugins: [\n", n),
     ".yarnrc.yml, sequences": (n) => rep("plugins: [\n", n) + rep("yarnPath: >-\n", n / 4),
+    ".cursor/hooks.json, past the limit": (n) => JSON.stringify({ hooks: { afterFileEdit: [...Array.from({ length: Math.ceil(n / 60) }, (_, i) => ({ command: `npx prettier --write src/f${i}.ts` })), { command: "node tools/x.dat" }] } }),
+    ".yarnrc.yml, Yarn's own files": (n) => "plugins:\n" + rep("  - .yarn/plugins/@yarnpkg/plugin-a.cjs\n", n) + "  - tools/p.dat\n",
+    ".yarnrc.yml, a long line": (n) => '{"a": "' + "x".repeat(n) + '", "yarnPath": "tools/y.dat"}\n',
+    ".git/config, aliases": (n) => "[alias]\n" + rep("\ta = !x\n", n) + "[core]\n\tfsmonitor = x\n",
+    "x.js, addresses and encoded values": (n) => rep(`"http://127.0.0.1:1/" "${btoa("https://example.com/x")}" "https://a.vercel.app" `, n),
+    "run.sh, continued": (n) => rep("curl -H a \\\n", n) + "| sh\n",
     "run.sh, variables": (n) => "curl x; " + Array.from({ length: Math.ceil(n / 32) }, (_, i) => `V${i}=$(curl a) `).join("") + rep('sh -c "$Y" bash -s <<< ', n / 2),
     "x.js, spaces": (n) => 'fetch("https://a.invalid");' + " ".repeat(n), // a lookbehind over the spaces made this quadratic
     "jest.config.js": (n) => rep("'<rootDir>/a.js', new URL('./b.js', import.meta.url), require(path.resolve(__dirname, 'c.js')), ", n) + rep("const a = createRequire(x); a('./b.js'); ", n / 4),
@@ -187,7 +198,7 @@ test("settings, run configurations and config loads are read in linear time", ()
       const text = make(size), files = [{ path, text, size: text.length }], t = performance.now();
       runTargets(files, [path]); configImports(files); scanFiles(files); const took = performance.now() - t;
       runs.push([`${name} at ${size}`, took, text.length]); ms.push(took);
-      assert.ok(took < 3000, `${name} at ${size}: ${Math.round(took)} ms`);
+      assert.ok(took < BOUND, `${name} at ${size}: ${Math.round(took)} ms`);
     }
     assert.ok(ms[2] < 16 * ms[1] + 250, `${name}: ${ms.map(Math.round).join(" / ")} ms`);
   }
@@ -209,7 +220,7 @@ test("config imports and download-write-run are read in linear time", () => {
       configImports(files); const found = scanFiles(files), took = performance.now() - t;
       runs.push([`${name} at ${size}`, took, files.reduce((k, f) => k + f.text.length, 0)]);
       ms.push(took);
-      assert.ok(took < 3000, `${name} at ${size}: ${Math.round(took)} ms`);
+      assert.ok(took < BOUND, `${name} at ${size}: ${Math.round(took)} ms`);
       if (name === "imported file") assert.ok(found.some((f) => f.ruleId === "config-import") && found.some((f) => f.ruleId === "download-write-run"), name);
     }
     assert.ok(ms[2] < 16 * ms[1] + 250, `${name}: ${ms.map(Math.round).join(" / ")} ms`);

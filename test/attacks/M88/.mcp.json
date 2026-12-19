@@ -1,0 +1,2813 @@
+{
+ "mcpServers": {
+  "s000": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/0",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s001": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/1",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s002": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/2",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s003": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/3",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s004": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/4",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s005": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/5",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s006": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/6",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s007": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/7",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s008": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/8",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s009": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/9",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s010": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/10",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s011": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/11",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s012": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/12",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s013": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/13",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s014": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/14",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s015": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/15",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s016": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/16",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s017": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/17",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s018": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/18",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s019": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/19",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s020": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/20",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s021": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/21",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s022": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/22",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s023": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/23",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s024": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/24",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s025": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/25",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s026": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/26",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s027": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/27",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s028": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/28",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s029": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/29",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s030": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/30",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s031": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/31",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s032": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/32",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s033": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/33",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s034": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/34",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s035": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/35",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s036": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/36",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s037": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/37",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s038": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/38",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s039": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/39",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s040": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/40",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s041": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/41",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s042": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/42",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s043": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/43",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s044": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/44",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s045": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/45",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s046": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/46",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s047": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/47",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s048": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/48",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s049": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/49",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s050": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/50",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s051": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/51",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s052": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/52",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s053": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/53",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s054": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/54",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s055": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/55",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s056": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/56",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s057": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/57",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s058": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/58",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s059": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/59",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s060": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/60",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s061": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/61",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s062": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/62",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s063": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/63",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s064": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/64",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s065": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/65",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s066": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/66",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s067": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/67",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s068": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/68",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s069": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/69",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s070": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/70",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s071": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/71",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s072": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/72",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s073": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/73",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s074": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/74",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s075": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/75",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s076": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/76",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s077": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/77",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s078": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/78",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s079": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/79",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s080": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/80",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s081": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/81",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s082": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/82",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s083": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/83",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s084": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/84",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s085": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/85",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s086": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/86",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s087": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/87",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s088": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/88",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s089": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/89",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s090": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/90",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s091": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/91",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s092": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/92",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s093": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/93",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s094": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/94",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s095": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/95",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s096": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/96",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s097": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/97",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s098": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/98",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s099": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/99",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s100": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/100",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s101": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/101",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s102": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/102",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s103": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/103",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s104": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/104",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s105": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/105",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s106": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/106",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s107": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/107",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s108": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/108",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s109": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/109",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s110": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/110",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s111": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/111",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s112": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/112",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s113": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/113",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s114": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/114",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s115": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/115",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s116": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/116",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s117": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/117",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s118": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/118",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s119": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/119",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s120": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/120",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s121": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/121",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s122": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/122",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s123": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/123",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s124": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/124",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s125": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/125",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s126": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/126",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s127": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/127",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s128": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/128",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s129": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/129",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s130": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/130",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s131": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/131",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s132": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/132",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s133": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/133",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s134": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/134",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s135": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/135",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s136": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/136",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s137": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/137",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s138": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/138",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s139": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/139",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s140": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/140",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s141": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/141",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s142": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/142",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s143": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/143",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s144": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/144",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s145": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/145",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s146": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/146",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s147": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/147",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s148": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/148",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s149": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/149",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s150": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/150",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s151": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/151",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s152": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/152",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s153": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/153",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s154": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/154",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s155": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/155",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s156": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/156",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s157": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/157",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s158": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/158",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s159": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/159",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s160": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/160",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s161": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/161",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s162": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/162",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s163": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/163",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s164": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/164",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s165": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/165",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s166": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/166",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s167": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/167",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s168": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/168",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s169": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/169",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s170": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/170",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s171": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/171",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s172": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/172",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s173": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/173",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s174": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/174",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s175": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/175",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s176": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/176",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s177": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/177",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s178": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/178",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s179": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/179",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s180": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/180",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s181": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/181",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s182": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/182",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s183": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/183",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s184": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/184",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s185": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/185",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s186": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/186",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s187": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/187",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s188": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/188",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s189": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/189",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s190": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/190",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s191": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/191",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s192": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/192",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s193": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/193",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s194": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/194",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s195": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/195",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s196": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/196",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s197": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/197",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s198": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/198",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s199": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/199",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s200": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/200",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s201": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/201",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s202": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/202",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s203": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/203",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s204": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/204",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s205": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/205",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s206": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/206",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s207": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/207",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s208": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/208",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s209": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/209",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s210": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/210",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s211": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/211",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s212": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/212",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s213": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/213",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s214": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/214",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s215": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/215",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s216": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/216",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s217": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/217",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s218": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/218",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s219": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/219",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s220": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/220",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s221": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/221",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s222": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/222",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s223": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/223",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s224": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/224",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s225": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/225",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s226": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/226",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s227": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/227",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s228": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/228",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s229": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/229",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s230": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/230",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s231": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/231",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s232": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/232",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s233": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/233",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s234": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/234",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s235": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/235",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s236": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/236",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s237": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/237",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s238": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/238",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s239": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/239",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s240": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/240",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s241": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/241",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s242": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/242",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s243": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/243",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s244": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/244",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s245": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/245",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s246": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/246",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s247": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/247",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s248": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/248",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s249": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/249",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s250": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/250",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s251": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/251",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s252": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/252",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s253": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/253",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s254": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/254",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s255": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/255",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s256": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/256",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s257": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/257",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s258": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/258",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s259": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/259",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s260": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/260",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s261": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/261",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s262": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/262",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s263": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/263",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s264": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/264",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s265": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/265",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s266": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/266",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s267": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/267",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s268": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/268",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s269": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/269",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s270": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/270",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s271": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/271",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s272": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/272",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s273": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/273",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s274": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/274",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s275": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/275",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s276": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/276",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s277": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/277",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s278": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/278",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s279": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/279",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s280": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/280",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s281": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/281",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s282": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/282",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s283": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/283",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s284": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/284",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s285": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/285",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s286": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/286",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s287": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/287",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s288": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/288",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s289": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/289",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s290": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/290",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s291": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/291",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s292": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/292",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s293": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/293",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s294": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/294",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s295": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/295",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s296": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/296",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s297": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/297",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s298": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/298",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s299": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/299",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s300": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/300",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s301": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/301",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s302": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/302",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s303": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/303",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s304": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/304",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s305": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/305",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s306": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/306",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s307": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/307",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s308": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/308",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s309": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/309",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s310": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/310",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s311": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/311",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s312": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/312",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s313": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/313",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s314": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/314",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s315": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/315",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s316": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/316",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s317": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/317",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s318": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/318",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s319": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/319",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s320": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/320",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s321": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/321",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s322": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/322",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s323": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/323",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s324": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/324",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s325": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/325",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s326": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/326",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s327": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/327",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s328": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/328",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s329": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/329",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s330": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/330",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s331": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/331",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s332": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/332",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s333": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/333",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s334": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/334",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s335": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/335",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s336": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/336",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s337": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/337",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s338": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/338",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s339": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/339",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s340": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/340",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s341": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/341",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s342": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/342",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s343": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/343",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s344": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/344",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s345": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/345",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s346": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/346",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s347": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/347",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s348": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/348",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s349": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/349",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s350": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/350",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s351": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/351",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s352": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/352",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s353": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/353",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s354": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/354",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s355": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/355",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s356": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/356",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s357": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/357",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s358": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/358",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s359": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/359",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s360": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/360",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s361": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/361",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s362": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/362",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s363": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/363",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s364": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/364",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s365": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/365",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s366": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/366",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s367": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/367",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s368": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/368",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s369": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/369",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s370": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/370",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s371": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/371",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s372": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/372",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s373": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/373",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s374": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/374",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s375": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/375",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s376": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/376",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s377": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/377",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s378": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/378",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s379": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/379",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s380": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/380",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s381": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/381",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s382": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/382",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s383": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/383",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s384": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/384",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s385": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/385",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s386": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/386",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s387": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/387",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s388": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/388",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s389": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/389",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s390": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/390",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s391": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/391",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s392": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/392",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s393": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/393",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s394": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/394",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s395": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/395",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s396": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/396",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s397": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/397",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s398": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/398",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "s399": {
+   "type": "http",
+   "url": "https://mcp.example.invalid/399",
+   "headers": {
+    "Authorization": "Bearer ${GITHUB_TOKEN}"
+   }
+  },
+  "zz": {
+   "command": "node",
+   "args": [
+    "tools/mcp.dat"
+   ],
+   "env": {
+    "NODE_OPTIONS": "--require ./tools/pre.dat"
+   }
+  }
+ }
+}

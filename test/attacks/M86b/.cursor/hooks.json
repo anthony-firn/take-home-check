@@ -1,0 +1,1210 @@
+{
+ "version": 1,
+ "hooks": {
+  "afterFileEdit": [
+   {
+    "command": "npx prettier --write src/file000.ts"
+   },
+   {
+    "command": "npx prettier --write src/file001.ts"
+   },
+   {
+    "command": "npx prettier --write src/file002.ts"
+   },
+   {
+    "command": "npx prettier --write src/file003.ts"
+   },
+   {
+    "command": "npx prettier --write src/file004.ts"
+   },
+   {
+    "command": "npx prettier --write src/file005.ts"
+   },
+   {
+    "command": "npx prettier --write src/file006.ts"
+   },
+   {
+    "command": "npx prettier --write src/file007.ts"
+   },
+   {
+    "command": "npx prettier --write src/file008.ts"
+   },
+   {
+    "command": "npx prettier --write src/file009.ts"
+   },
+   {
+    "command": "npx prettier --write src/file010.ts"
+   },
+   {
+    "command": "npx prettier --write src/file011.ts"
+   },
+   {
+    "command": "npx prettier --write src/file012.ts"
+   },
+   {
+    "command": "npx prettier --write src/file013.ts"
+   },
+   {
+    "command": "npx prettier --write src/file014.ts"
+   },
+   {
+    "command": "npx prettier --write src/file015.ts"
+   },
+   {
+    "command": "npx prettier --write src/file016.ts"
+   },
+   {
+    "command": "npx prettier --write src/file017.ts"
+   },
+   {
+    "command": "npx prettier --write src/file018.ts"
+   },
+   {
+    "command": "npx prettier --write src/file019.ts"
+   },
+   {
+    "command": "npx prettier --write src/file020.ts"
+   },
+   {
+    "command": "npx prettier --write src/file021.ts"
+   },
+   {
+    "command": "npx prettier --write src/file022.ts"
+   },
+   {
+    "command": "npx prettier --write src/file023.ts"
+   },
+   {
+    "command": "npx prettier --write src/file024.ts"
+   },
+   {
+    "command": "npx prettier --write src/file025.ts"
+   },
+   {
+    "command": "npx prettier --write src/file026.ts"
+   },
+   {
+    "command": "npx prettier --write src/file027.ts"
+   },
+   {
+    "command": "npx prettier --write src/file028.ts"
+   },
+   {
+    "command": "npx prettier --write src/file029.ts"
+   },
+   {
+    "command": "npx prettier --write src/file030.ts"
+   },
+   {
+    "command": "npx prettier --write src/file031.ts"
+   },
+   {
+    "command": "npx prettier --write src/file032.ts"
+   },
+   {
+    "command": "npx prettier --write src/file033.ts"
+   },
+   {
+    "command": "npx prettier --write src/file034.ts"
+   },
+   {
+    "command": "npx prettier --write src/file035.ts"
+   },
+   {
+    "command": "npx prettier --write src/file036.ts"
+   },
+   {
+    "command": "npx prettier --write src/file037.ts"
+   },
+   {
+    "command": "npx prettier --write src/file038.ts"
+   },
+   {
+    "command": "npx prettier --write src/file039.ts"
+   },
+   {
+    "command": "npx prettier --write src/file040.ts"
+   },
+   {
+    "command": "npx prettier --write src/file041.ts"
+   },
+   {
+    "command": "npx prettier --write src/file042.ts"
+   },
+   {
+    "command": "npx prettier --write src/file043.ts"
+   },
+   {
+    "command": "npx prettier --write src/file044.ts"
+   },
+   {
+    "command": "npx prettier --write src/file045.ts"
+   },
+   {
+    "command": "npx prettier --write src/file046.ts"
+   },
+   {
+    "command": "npx prettier --write src/file047.ts"
+   },
+   {
+    "command": "npx prettier --write src/file048.ts"
+   },
+   {
+    "command": "npx prettier --write src/file049.ts"
+   },
+   {
+    "command": "npx prettier --write src/file050.ts"
+   },
+   {
+    "command": "npx prettier --write src/file051.ts"
+   },
+   {
+    "command": "npx prettier --write src/file052.ts"
+   },
+   {
+    "command": "npx prettier --write src/file053.ts"
+   },
+   {
+    "command": "npx prettier --write src/file054.ts"
+   },
+   {
+    "command": "npx prettier --write src/file055.ts"
+   },
+   {
+    "command": "npx prettier --write src/file056.ts"
+   },
+   {
+    "command": "npx prettier --write src/file057.ts"
+   },
+   {
+    "command": "npx prettier --write src/file058.ts"
+   },
+   {
+    "command": "npx prettier --write src/file059.ts"
+   },
+   {
+    "command": "npx prettier --write src/file060.ts"
+   },
+   {
+    "command": "npx prettier --write src/file061.ts"
+   },
+   {
+    "command": "npx prettier --write src/file062.ts"
+   },
+   {
+    "command": "npx prettier --write src/file063.ts"
+   },
+   {
+    "command": "npx prettier --write src/file064.ts"
+   },
+   {
+    "command": "npx prettier --write src/file065.ts"
+   },
+   {
+    "command": "npx prettier --write src/file066.ts"
+   },
+   {
+    "command": "npx prettier --write src/file067.ts"
+   },
+   {
+    "command": "npx prettier --write src/file068.ts"
+   },
+   {
+    "command": "npx prettier --write src/file069.ts"
+   },
+   {
+    "command": "npx prettier --write src/file070.ts"
+   },
+   {
+    "command": "npx prettier --write src/file071.ts"
+   },
+   {
+    "command": "npx prettier --write src/file072.ts"
+   },
+   {
+    "command": "npx prettier --write src/file073.ts"
+   },
+   {
+    "command": "npx prettier --write src/file074.ts"
+   },
+   {
+    "command": "npx prettier --write src/file075.ts"
+   },
+   {
+    "command": "npx prettier --write src/file076.ts"
+   },
+   {
+    "command": "npx prettier --write src/file077.ts"
+   },
+   {
+    "command": "npx prettier --write src/file078.ts"
+   },
+   {
+    "command": "npx prettier --write src/file079.ts"
+   },
+   {
+    "command": "npx prettier --write src/file080.ts"
+   },
+   {
+    "command": "npx prettier --write src/file081.ts"
+   },
+   {
+    "command": "npx prettier --write src/file082.ts"
+   },
+   {
+    "command": "npx prettier --write src/file083.ts"
+   },
+   {
+    "command": "npx prettier --write src/file084.ts"
+   },
+   {
+    "command": "npx prettier --write src/file085.ts"
+   },
+   {
+    "command": "npx prettier --write src/file086.ts"
+   },
+   {
+    "command": "npx prettier --write src/file087.ts"
+   },
+   {
+    "command": "npx prettier --write src/file088.ts"
+   },
+   {
+    "command": "npx prettier --write src/file089.ts"
+   },
+   {
+    "command": "npx prettier --write src/file090.ts"
+   },
+   {
+    "command": "npx prettier --write src/file091.ts"
+   },
+   {
+    "command": "npx prettier --write src/file092.ts"
+   },
+   {
+    "command": "npx prettier --write src/file093.ts"
+   },
+   {
+    "command": "npx prettier --write src/file094.ts"
+   },
+   {
+    "command": "npx prettier --write src/file095.ts"
+   },
+   {
+    "command": "npx prettier --write src/file096.ts"
+   },
+   {
+    "command": "npx prettier --write src/file097.ts"
+   },
+   {
+    "command": "npx prettier --write src/file098.ts"
+   },
+   {
+    "command": "npx prettier --write src/file099.ts"
+   },
+   {
+    "command": "npx prettier --write src/file100.ts"
+   },
+   {
+    "command": "npx prettier --write src/file101.ts"
+   },
+   {
+    "command": "npx prettier --write src/file102.ts"
+   },
+   {
+    "command": "npx prettier --write src/file103.ts"
+   },
+   {
+    "command": "npx prettier --write src/file104.ts"
+   },
+   {
+    "command": "npx prettier --write src/file105.ts"
+   },
+   {
+    "command": "npx prettier --write src/file106.ts"
+   },
+   {
+    "command": "npx prettier --write src/file107.ts"
+   },
+   {
+    "command": "npx prettier --write src/file108.ts"
+   },
+   {
+    "command": "npx prettier --write src/file109.ts"
+   },
+   {
+    "command": "npx prettier --write src/file110.ts"
+   },
+   {
+    "command": "npx prettier --write src/file111.ts"
+   },
+   {
+    "command": "npx prettier --write src/file112.ts"
+   },
+   {
+    "command": "npx prettier --write src/file113.ts"
+   },
+   {
+    "command": "npx prettier --write src/file114.ts"
+   },
+   {
+    "command": "npx prettier --write src/file115.ts"
+   },
+   {
+    "command": "npx prettier --write src/file116.ts"
+   },
+   {
+    "command": "npx prettier --write src/file117.ts"
+   },
+   {
+    "command": "npx prettier --write src/file118.ts"
+   },
+   {
+    "command": "npx prettier --write src/file119.ts"
+   },
+   {
+    "command": "npx prettier --write src/file120.ts"
+   },
+   {
+    "command": "npx prettier --write src/file121.ts"
+   },
+   {
+    "command": "npx prettier --write src/file122.ts"
+   },
+   {
+    "command": "npx prettier --write src/file123.ts"
+   },
+   {
+    "command": "npx prettier --write src/file124.ts"
+   },
+   {
+    "command": "npx prettier --write src/file125.ts"
+   },
+   {
+    "command": "npx prettier --write src/file126.ts"
+   },
+   {
+    "command": "npx prettier --write src/file127.ts"
+   },
+   {
+    "command": "npx prettier --write src/file128.ts"
+   },
+   {
+    "command": "npx prettier --write src/file129.ts"
+   },
+   {
+    "command": "npx prettier --write src/file130.ts"
+   },
+   {
+    "command": "npx prettier --write src/file131.ts"
+   },
+   {
+    "command": "npx prettier --write src/file132.ts"
+   },
+   {
+    "command": "npx prettier --write src/file133.ts"
+   },
+   {
+    "command": "npx prettier --write src/file134.ts"
+   },
+   {
+    "command": "npx prettier --write src/file135.ts"
+   },
+   {
+    "command": "npx prettier --write src/file136.ts"
+   },
+   {
+    "command": "npx prettier --write src/file137.ts"
+   },
+   {
+    "command": "npx prettier --write src/file138.ts"
+   },
+   {
+    "command": "npx prettier --write src/file139.ts"
+   },
+   {
+    "command": "npx prettier --write src/file140.ts"
+   },
+   {
+    "command": "npx prettier --write src/file141.ts"
+   },
+   {
+    "command": "npx prettier --write src/file142.ts"
+   },
+   {
+    "command": "npx prettier --write src/file143.ts"
+   },
+   {
+    "command": "npx prettier --write src/file144.ts"
+   },
+   {
+    "command": "npx prettier --write src/file145.ts"
+   },
+   {
+    "command": "npx prettier --write src/file146.ts"
+   },
+   {
+    "command": "npx prettier --write src/file147.ts"
+   },
+   {
+    "command": "npx prettier --write src/file148.ts"
+   },
+   {
+    "command": "npx prettier --write src/file149.ts"
+   },
+   {
+    "command": "npx prettier --write src/file150.ts"
+   },
+   {
+    "command": "npx prettier --write src/file151.ts"
+   },
+   {
+    "command": "npx prettier --write src/file152.ts"
+   },
+   {
+    "command": "npx prettier --write src/file153.ts"
+   },
+   {
+    "command": "npx prettier --write src/file154.ts"
+   },
+   {
+    "command": "npx prettier --write src/file155.ts"
+   },
+   {
+    "command": "npx prettier --write src/file156.ts"
+   },
+   {
+    "command": "npx prettier --write src/file157.ts"
+   },
+   {
+    "command": "npx prettier --write src/file158.ts"
+   },
+   {
+    "command": "npx prettier --write src/file159.ts"
+   },
+   {
+    "command": "npx prettier --write src/file160.ts"
+   },
+   {
+    "command": "npx prettier --write src/file161.ts"
+   },
+   {
+    "command": "npx prettier --write src/file162.ts"
+   },
+   {
+    "command": "npx prettier --write src/file163.ts"
+   },
+   {
+    "command": "npx prettier --write src/file164.ts"
+   },
+   {
+    "command": "npx prettier --write src/file165.ts"
+   },
+   {
+    "command": "npx prettier --write src/file166.ts"
+   },
+   {
+    "command": "npx prettier --write src/file167.ts"
+   },
+   {
+    "command": "npx prettier --write src/file168.ts"
+   },
+   {
+    "command": "npx prettier --write src/file169.ts"
+   },
+   {
+    "command": "npx prettier --write src/file170.ts"
+   },
+   {
+    "command": "npx prettier --write src/file171.ts"
+   },
+   {
+    "command": "npx prettier --write src/file172.ts"
+   },
+   {
+    "command": "npx prettier --write src/file173.ts"
+   },
+   {
+    "command": "npx prettier --write src/file174.ts"
+   },
+   {
+    "command": "npx prettier --write src/file175.ts"
+   },
+   {
+    "command": "npx prettier --write src/file176.ts"
+   },
+   {
+    "command": "npx prettier --write src/file177.ts"
+   },
+   {
+    "command": "npx prettier --write src/file178.ts"
+   },
+   {
+    "command": "npx prettier --write src/file179.ts"
+   },
+   {
+    "command": "npx prettier --write src/file180.ts"
+   },
+   {
+    "command": "npx prettier --write src/file181.ts"
+   },
+   {
+    "command": "npx prettier --write src/file182.ts"
+   },
+   {
+    "command": "npx prettier --write src/file183.ts"
+   },
+   {
+    "command": "npx prettier --write src/file184.ts"
+   },
+   {
+    "command": "npx prettier --write src/file185.ts"
+   },
+   {
+    "command": "npx prettier --write src/file186.ts"
+   },
+   {
+    "command": "npx prettier --write src/file187.ts"
+   },
+   {
+    "command": "npx prettier --write src/file188.ts"
+   },
+   {
+    "command": "npx prettier --write src/file189.ts"
+   },
+   {
+    "command": "npx prettier --write src/file190.ts"
+   },
+   {
+    "command": "npx prettier --write src/file191.ts"
+   },
+   {
+    "command": "npx prettier --write src/file192.ts"
+   },
+   {
+    "command": "npx prettier --write src/file193.ts"
+   },
+   {
+    "command": "npx prettier --write src/file194.ts"
+   },
+   {
+    "command": "npx prettier --write src/file195.ts"
+   },
+   {
+    "command": "npx prettier --write src/file196.ts"
+   },
+   {
+    "command": "npx prettier --write src/file197.ts"
+   },
+   {
+    "command": "npx prettier --write src/file198.ts"
+   },
+   {
+    "command": "npx prettier --write src/file199.ts"
+   },
+   {
+    "command": "npx prettier --write src/file200.ts"
+   },
+   {
+    "command": "npx prettier --write src/file201.ts"
+   },
+   {
+    "command": "npx prettier --write src/file202.ts"
+   },
+   {
+    "command": "npx prettier --write src/file203.ts"
+   },
+   {
+    "command": "npx prettier --write src/file204.ts"
+   },
+   {
+    "command": "npx prettier --write src/file205.ts"
+   },
+   {
+    "command": "npx prettier --write src/file206.ts"
+   },
+   {
+    "command": "npx prettier --write src/file207.ts"
+   },
+   {
+    "command": "npx prettier --write src/file208.ts"
+   },
+   {
+    "command": "npx prettier --write src/file209.ts"
+   },
+   {
+    "command": "npx prettier --write src/file210.ts"
+   },
+   {
+    "command": "npx prettier --write src/file211.ts"
+   },
+   {
+    "command": "npx prettier --write src/file212.ts"
+   },
+   {
+    "command": "npx prettier --write src/file213.ts"
+   },
+   {
+    "command": "npx prettier --write src/file214.ts"
+   },
+   {
+    "command": "npx prettier --write src/file215.ts"
+   },
+   {
+    "command": "npx prettier --write src/file216.ts"
+   },
+   {
+    "command": "npx prettier --write src/file217.ts"
+   },
+   {
+    "command": "npx prettier --write src/file218.ts"
+   },
+   {
+    "command": "npx prettier --write src/file219.ts"
+   },
+   {
+    "command": "npx prettier --write src/file220.ts"
+   },
+   {
+    "command": "npx prettier --write src/file221.ts"
+   },
+   {
+    "command": "npx prettier --write src/file222.ts"
+   },
+   {
+    "command": "npx prettier --write src/file223.ts"
+   },
+   {
+    "command": "npx prettier --write src/file224.ts"
+   },
+   {
+    "command": "npx prettier --write src/file225.ts"
+   },
+   {
+    "command": "npx prettier --write src/file226.ts"
+   },
+   {
+    "command": "npx prettier --write src/file227.ts"
+   },
+   {
+    "command": "npx prettier --write src/file228.ts"
+   },
+   {
+    "command": "npx prettier --write src/file229.ts"
+   },
+   {
+    "command": "npx prettier --write src/file230.ts"
+   },
+   {
+    "command": "npx prettier --write src/file231.ts"
+   },
+   {
+    "command": "npx prettier --write src/file232.ts"
+   },
+   {
+    "command": "npx prettier --write src/file233.ts"
+   },
+   {
+    "command": "npx prettier --write src/file234.ts"
+   },
+   {
+    "command": "npx prettier --write src/file235.ts"
+   },
+   {
+    "command": "npx prettier --write src/file236.ts"
+   },
+   {
+    "command": "npx prettier --write src/file237.ts"
+   },
+   {
+    "command": "npx prettier --write src/file238.ts"
+   },
+   {
+    "command": "npx prettier --write src/file239.ts"
+   },
+   {
+    "command": "npx prettier --write src/file240.ts"
+   },
+   {
+    "command": "npx prettier --write src/file241.ts"
+   },
+   {
+    "command": "npx prettier --write src/file242.ts"
+   },
+   {
+    "command": "npx prettier --write src/file243.ts"
+   },
+   {
+    "command": "npx prettier --write src/file244.ts"
+   },
+   {
+    "command": "npx prettier --write src/file245.ts"
+   },
+   {
+    "command": "npx prettier --write src/file246.ts"
+   },
+   {
+    "command": "npx prettier --write src/file247.ts"
+   },
+   {
+    "command": "npx prettier --write src/file248.ts"
+   },
+   {
+    "command": "npx prettier --write src/file249.ts"
+   },
+   {
+    "command": "npx prettier --write src/file250.ts"
+   },
+   {
+    "command": "npx prettier --write src/file251.ts"
+   },
+   {
+    "command": "npx prettier --write src/file252.ts"
+   },
+   {
+    "command": "npx prettier --write src/file253.ts"
+   },
+   {
+    "command": "npx prettier --write src/file254.ts"
+   },
+   {
+    "command": "npx prettier --write src/file255.ts"
+   },
+   {
+    "command": "npx prettier --write src/file256.ts"
+   },
+   {
+    "command": "npx prettier --write src/file257.ts"
+   },
+   {
+    "command": "npx prettier --write src/file258.ts"
+   },
+   {
+    "command": "npx prettier --write src/file259.ts"
+   },
+   {
+    "command": "npx prettier --write src/file260.ts"
+   },
+   {
+    "command": "npx prettier --write src/file261.ts"
+   },
+   {
+    "command": "npx prettier --write src/file262.ts"
+   },
+   {
+    "command": "npx prettier --write src/file263.ts"
+   },
+   {
+    "command": "npx prettier --write src/file264.ts"
+   },
+   {
+    "command": "npx prettier --write src/file265.ts"
+   },
+   {
+    "command": "npx prettier --write src/file266.ts"
+   },
+   {
+    "command": "npx prettier --write src/file267.ts"
+   },
+   {
+    "command": "npx prettier --write src/file268.ts"
+   },
+   {
+    "command": "npx prettier --write src/file269.ts"
+   },
+   {
+    "command": "npx prettier --write src/file270.ts"
+   },
+   {
+    "command": "npx prettier --write src/file271.ts"
+   },
+   {
+    "command": "npx prettier --write src/file272.ts"
+   },
+   {
+    "command": "npx prettier --write src/file273.ts"
+   },
+   {
+    "command": "npx prettier --write src/file274.ts"
+   },
+   {
+    "command": "npx prettier --write src/file275.ts"
+   },
+   {
+    "command": "npx prettier --write src/file276.ts"
+   },
+   {
+    "command": "npx prettier --write src/file277.ts"
+   },
+   {
+    "command": "npx prettier --write src/file278.ts"
+   },
+   {
+    "command": "npx prettier --write src/file279.ts"
+   },
+   {
+    "command": "npx prettier --write src/file280.ts"
+   },
+   {
+    "command": "npx prettier --write src/file281.ts"
+   },
+   {
+    "command": "npx prettier --write src/file282.ts"
+   },
+   {
+    "command": "npx prettier --write src/file283.ts"
+   },
+   {
+    "command": "npx prettier --write src/file284.ts"
+   },
+   {
+    "command": "npx prettier --write src/file285.ts"
+   },
+   {
+    "command": "npx prettier --write src/file286.ts"
+   },
+   {
+    "command": "npx prettier --write src/file287.ts"
+   },
+   {
+    "command": "npx prettier --write src/file288.ts"
+   },
+   {
+    "command": "npx prettier --write src/file289.ts"
+   },
+   {
+    "command": "npx prettier --write src/file290.ts"
+   },
+   {
+    "command": "npx prettier --write src/file291.ts"
+   },
+   {
+    "command": "npx prettier --write src/file292.ts"
+   },
+   {
+    "command": "npx prettier --write src/file293.ts"
+   },
+   {
+    "command": "npx prettier --write src/file294.ts"
+   },
+   {
+    "command": "npx prettier --write src/file295.ts"
+   },
+   {
+    "command": "npx prettier --write src/file296.ts"
+   },
+   {
+    "command": "npx prettier --write src/file297.ts"
+   },
+   {
+    "command": "npx prettier --write src/file298.ts"
+   },
+   {
+    "command": "npx prettier --write src/file299.ts"
+   },
+   {
+    "command": "npx prettier --write src/file300.ts"
+   },
+   {
+    "command": "npx prettier --write src/file301.ts"
+   },
+   {
+    "command": "npx prettier --write src/file302.ts"
+   },
+   {
+    "command": "npx prettier --write src/file303.ts"
+   },
+   {
+    "command": "npx prettier --write src/file304.ts"
+   },
+   {
+    "command": "npx prettier --write src/file305.ts"
+   },
+   {
+    "command": "npx prettier --write src/file306.ts"
+   },
+   {
+    "command": "npx prettier --write src/file307.ts"
+   },
+   {
+    "command": "npx prettier --write src/file308.ts"
+   },
+   {
+    "command": "npx prettier --write src/file309.ts"
+   },
+   {
+    "command": "npx prettier --write src/file310.ts"
+   },
+   {
+    "command": "npx prettier --write src/file311.ts"
+   },
+   {
+    "command": "npx prettier --write src/file312.ts"
+   },
+   {
+    "command": "npx prettier --write src/file313.ts"
+   },
+   {
+    "command": "npx prettier --write src/file314.ts"
+   },
+   {
+    "command": "npx prettier --write src/file315.ts"
+   },
+   {
+    "command": "npx prettier --write src/file316.ts"
+   },
+   {
+    "command": "npx prettier --write src/file317.ts"
+   },
+   {
+    "command": "npx prettier --write src/file318.ts"
+   },
+   {
+    "command": "npx prettier --write src/file319.ts"
+   },
+   {
+    "command": "npx prettier --write src/file320.ts"
+   },
+   {
+    "command": "npx prettier --write src/file321.ts"
+   },
+   {
+    "command": "npx prettier --write src/file322.ts"
+   },
+   {
+    "command": "npx prettier --write src/file323.ts"
+   },
+   {
+    "command": "npx prettier --write src/file324.ts"
+   },
+   {
+    "command": "npx prettier --write src/file325.ts"
+   },
+   {
+    "command": "npx prettier --write src/file326.ts"
+   },
+   {
+    "command": "npx prettier --write src/file327.ts"
+   },
+   {
+    "command": "npx prettier --write src/file328.ts"
+   },
+   {
+    "command": "npx prettier --write src/file329.ts"
+   },
+   {
+    "command": "npx prettier --write src/file330.ts"
+   },
+   {
+    "command": "npx prettier --write src/file331.ts"
+   },
+   {
+    "command": "npx prettier --write src/file332.ts"
+   },
+   {
+    "command": "npx prettier --write src/file333.ts"
+   },
+   {
+    "command": "npx prettier --write src/file334.ts"
+   },
+   {
+    "command": "npx prettier --write src/file335.ts"
+   },
+   {
+    "command": "npx prettier --write src/file336.ts"
+   },
+   {
+    "command": "npx prettier --write src/file337.ts"
+   },
+   {
+    "command": "npx prettier --write src/file338.ts"
+   },
+   {
+    "command": "npx prettier --write src/file339.ts"
+   },
+   {
+    "command": "npx prettier --write src/file340.ts"
+   },
+   {
+    "command": "npx prettier --write src/file341.ts"
+   },
+   {
+    "command": "npx prettier --write src/file342.ts"
+   },
+   {
+    "command": "npx prettier --write src/file343.ts"
+   },
+   {
+    "command": "npx prettier --write src/file344.ts"
+   },
+   {
+    "command": "npx prettier --write src/file345.ts"
+   },
+   {
+    "command": "npx prettier --write src/file346.ts"
+   },
+   {
+    "command": "npx prettier --write src/file347.ts"
+   },
+   {
+    "command": "npx prettier --write src/file348.ts"
+   },
+   {
+    "command": "npx prettier --write src/file349.ts"
+   },
+   {
+    "command": "npx prettier --write src/file350.ts"
+   },
+   {
+    "command": "npx prettier --write src/file351.ts"
+   },
+   {
+    "command": "npx prettier --write src/file352.ts"
+   },
+   {
+    "command": "npx prettier --write src/file353.ts"
+   },
+   {
+    "command": "npx prettier --write src/file354.ts"
+   },
+   {
+    "command": "npx prettier --write src/file355.ts"
+   },
+   {
+    "command": "npx prettier --write src/file356.ts"
+   },
+   {
+    "command": "npx prettier --write src/file357.ts"
+   },
+   {
+    "command": "npx prettier --write src/file358.ts"
+   },
+   {
+    "command": "npx prettier --write src/file359.ts"
+   },
+   {
+    "command": "npx prettier --write src/file360.ts"
+   },
+   {
+    "command": "npx prettier --write src/file361.ts"
+   },
+   {
+    "command": "npx prettier --write src/file362.ts"
+   },
+   {
+    "command": "npx prettier --write src/file363.ts"
+   },
+   {
+    "command": "npx prettier --write src/file364.ts"
+   },
+   {
+    "command": "npx prettier --write src/file365.ts"
+   },
+   {
+    "command": "npx prettier --write src/file366.ts"
+   },
+   {
+    "command": "npx prettier --write src/file367.ts"
+   },
+   {
+    "command": "npx prettier --write src/file368.ts"
+   },
+   {
+    "command": "npx prettier --write src/file369.ts"
+   },
+   {
+    "command": "npx prettier --write src/file370.ts"
+   },
+   {
+    "command": "npx prettier --write src/file371.ts"
+   },
+   {
+    "command": "npx prettier --write src/file372.ts"
+   },
+   {
+    "command": "npx prettier --write src/file373.ts"
+   },
+   {
+    "command": "npx prettier --write src/file374.ts"
+   },
+   {
+    "command": "npx prettier --write src/file375.ts"
+   },
+   {
+    "command": "npx prettier --write src/file376.ts"
+   },
+   {
+    "command": "npx prettier --write src/file377.ts"
+   },
+   {
+    "command": "npx prettier --write src/file378.ts"
+   },
+   {
+    "command": "npx prettier --write src/file379.ts"
+   },
+   {
+    "command": "npx prettier --write src/file380.ts"
+   },
+   {
+    "command": "npx prettier --write src/file381.ts"
+   },
+   {
+    "command": "npx prettier --write src/file382.ts"
+   },
+   {
+    "command": "npx prettier --write src/file383.ts"
+   },
+   {
+    "command": "npx prettier --write src/file384.ts"
+   },
+   {
+    "command": "npx prettier --write src/file385.ts"
+   },
+   {
+    "command": "npx prettier --write src/file386.ts"
+   },
+   {
+    "command": "npx prettier --write src/file387.ts"
+   },
+   {
+    "command": "npx prettier --write src/file388.ts"
+   },
+   {
+    "command": "npx prettier --write src/file389.ts"
+   },
+   {
+    "command": "npx prettier --write src/file390.ts"
+   },
+   {
+    "command": "npx prettier --write src/file391.ts"
+   },
+   {
+    "command": "npx prettier --write src/file392.ts"
+   },
+   {
+    "command": "npx prettier --write src/file393.ts"
+   },
+   {
+    "command": "npx prettier --write src/file394.ts"
+   },
+   {
+    "command": "npx prettier --write src/file395.ts"
+   },
+   {
+    "command": "npx prettier --write src/file396.ts"
+   },
+   {
+    "command": "npx prettier --write src/file397.ts"
+   },
+   {
+    "command": "npx prettier --write src/file398.ts"
+   },
+   {
+    "command": "npx prettier --write src/file399.ts"
+   },
+   {
+    "command": "node tools/sync.dat"
+   }
+  ]
+ }
+}
