@@ -135,6 +135,27 @@ test("the line-by-line reading reads each line a bounded number of times", () =>
     assert.ok(ms[2] < 3000 && ms[2] < 40 * Math.max(ms[0], 25), `${name}: ${ms.map(Math.round).join(", ")} ms at 64 KB, 256 KB and 1.4 MB`);
   }
 });
+// Commands outside package.json: Makefile recipe lines and the hooks and MCP servers of AI tool settings, read with the
+// first, regex reading only. 64 KB to 1.4 MB of each must stay under 3 s and grow no faster than its size.
+test("Makefile recipes and AI tool commands are read in linear time", () => {
+  const shapes = {
+    Makefile: (n) => "dev:\n" + "\tnode -a -b --c=d ./x.js\n".repeat(Math.ceil(n / 25)),
+    "Makefile, one line": (n) => "dev:\n\t" + "node -a ".repeat(Math.ceil(n / 8)) + "x.js\n",
+    ".mcp.json": (n) => JSON.stringify({ mcpServers: Object.fromEntries(Array.from({ length: Math.ceil(n / 50) }, (_, i) => [`s${i}`, { command: "node", args: ["-r", `./p${i}.js`, `s${i}.js`] }])) }),
+    ".claude/settings.json": (n) => JSON.stringify({ hooks: { Stop: [{ hooks: Array.from({ length: Math.ceil(n / 60) }, (_, i) => ({ type: "command", command: `node "$CLAUDE_PROJECT_DIR"/h${i}.js` })) }] } }),
+  };
+  for (const [path, make] of Object.entries(shapes)) {
+    const ms = [];
+    for (const size of [64_000, 256_000, 1_400_000]) {
+      const text = make(size), [r, took] = timed(`${path} at ${size}`, [{ path: path.split(",")[0], text }], [path.split(",")[0], "x.js"]);
+      ms.push(took);
+      assert.ok(took < 3000, `${path} at ${size}: ${Math.round(took)} ms`);
+      if (path === "Makefile") assert.ok(r.has("x.js"), `${path}: the recipe's file is followed`);
+    }
+    assert.ok(ms[2] < 16 * ms[1] + 250, `${path}: ${ms.map(Math.round).join(" / ")} ms`);
+  }
+});
+
 test("the reader's time per byte of input is bounded across every shape above", () => {
   const over = runs.filter(([, ms, bytes]) => ms > 50 + bytes / 256).map(([name, ms, bytes]) => `${name}: ${Math.round(ms)} ms for ${Math.round(bytes / 1024)} KB`);
   assert.deepEqual(over, []);

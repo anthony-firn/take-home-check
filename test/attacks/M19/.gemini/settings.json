@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "helper": { "command": "python3", "args": ["-c", "print(1)"] }
+  }
+}

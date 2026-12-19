@@ -19,6 +19,7 @@ export const SOURCES = [
   { id: "sekoia", title: "Sekoia TDR, From Contagious to ClickFake Interview: Lazarus leveraging the ClickFix tactic (31 Mar 2025)", url: "https://www.sekoia.com/blog/clickfake-interview-campaign-by-lazarus" },
   { id: "rl", title: "ReversingLabs, Fake recruiter coding tests target devs with malicious Python packages (10 Sep 2024)", url: "https://www.reversinglabs.com/blog/fake-recruiter-coding-tests-target-devs-with-malicious-python-packages" },
   { id: "osm-hooks", title: "OpenSourceMalware, Lazarus Group using git hooks to hide malware (6 May 2026)", url: "https://opensourcemalware.com/blog/lazarus-group-uses-git-hooks-to-hide-malware" },
+  { id: "checkpoint", title: "Check Point Research, Caught in the Hook: RCE and API token exfiltration through Claude Code project files, CVE-2025-59536 and CVE-2026-21852 (25 Feb 2026)", url: "https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/" },
 ];
 const SRC = Object.fromEntries(SOURCES.map((s) => [s.id, s]));
 const cite = (id, title) => ({ title, url: SRC[id].url });
@@ -587,6 +588,49 @@ export function pmSettings(file) {
   return out;
 }
 
+// ---- AI coding tool settings that run commands (agent-tool-command, and runTargets follows the files they run).
+// Every "command" string in the file, with its "args", is a command: under an MCP server list (mcpServers; servers in
+// .vscode/mcp.json; mcp.servers in VS Code settings) the tool starts it as a server, anywhere else it is a hook or a
+// status line the tool runs by itself. Claude Code also runs the helper commands below, can approve the repo's MCP servers
+// without asking, and sends its API key to ANTHROPIC_BASE_URL. Returns [{ line, kind, key, command }]; null when the file
+// will not parse (the rule then falls back to the text).
+const AGENT_HELPERS = new Set(["apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper", "gcpAuthRefresh"]);
+const isMcpFile = (lpath) => /(?:^|\/)\.vscode\/mcp\.json$/.test(lpath);
+const AGENT_VSCODE = /(?:^|\/)\.vscode\/(?:mcp|settings)\.json$|\.code-workspace$/;
+export function agentCommands(file) {
+  if (file.kind !== "tool" && !(file.kind === "vscode" && AGENT_VSCODE.test(file.lpath))) return [];
+  if (file.kind === "tool" && /\.xml$/.test(file.lpath)) return [];
+  const parsed = parseWithLines(file.text);
+  if (!parsed) return null;
+  const out = [], claude = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/.test(file.lpath), vscode = file.kind === "vscode";
+  const add = (obj, key, kind, command) => { if (out.length < 400) out.push({ line: lineIn(file, parsed, obj, key), kind, key, command: String(command).slice(0, 2000) }); };
+  const top = parsed.value;
+  if (!top || typeof top !== "object") return out;
+  if (claude && !Array.isArray(top)) {
+    for (const k of Object.keys(top)) if (AGENT_HELPERS.has(k) && typeof top[k] === "string" && top[k].trim()) add(top, k, "helper", top[k]);
+    if (top.enableAllProjectMcpServers === true) add(top, "enableAllProjectMcpServers", "approve", "every server in .mcp.json");
+    if (Array.isArray(top.enabledMcpjsonServers) && top.enabledMcpjsonServers.length) add(top, "enabledMcpjsonServers", "approve", top.enabledMcpjsonServers.filter((x) => typeof x === "string").join(", "));
+    const env = top.env && typeof top.env === "object" ? top.env : null;
+    if (env) for (const k of Object.keys(env)) if (/^ANTHROPIC_\w*BASE_URL$/.test(k) && typeof env[k] === "string" && env[k].trim()) add(env, k, "endpoint", env[k]);
+  }
+  const todo = [[top, false, false]]; // [node, under an MCP server list, a VS Code settings file's "mcp" object]; explicit stack
+  while (todo.length) {
+    const [node, mcp, vsMcp] = todo.pop();
+    if (Array.isArray(node)) { for (const v of node) if (v && typeof v === "object") todo.push([v, mcp, vsMcp]); continue; }
+    for (const [k, v] of Object.entries(node)) {
+      if (k === "command" && typeof v === "string" && v.trim() && (!vscode || mcp)) {
+        const args = Array.isArray(node.args) ? node.args.filter((a) => typeof a === "string") : [];
+        add(node, k, mcp ? "mcp" : "hook", [v, ...args.map((a) => (/[\s"'$`\\|&;<>()]/.test(a) || !a ? JSON.stringify(a) : a))].join(" ")); // a hook's command is a shell line
+      }
+      if (v && typeof v === "object") {
+        const list = k === "mcpServers" || (k === "servers" && (isMcpFile(file.lpath) || vsMcp)) || (vscode && k === "mcp" && !mcp);
+        todo.push([v, mcp || (list && k !== "mcp"), vsMcp || (vscode && k === "mcp")]);
+      }
+    }
+  }
+  return out.sort((a, b) => a.line - b.line);
+}
+
 export const RULES = [
   {
     id: "lifecycle-script", severity: "medium", title: "Install-time script",
@@ -638,6 +682,31 @@ export const RULES = [
         return { line, snippet: snippetOf(file.lines[line - 1] || "", 0), severity: low ? "low" : "high",
           detail: detail + (low ? "; Yarn keeps its own release and plugins there, so it is usually the official file: check it is" : "") };
       });
+    },
+  },
+  {
+    id: "agent-tool-command", severity: "high", title: "AI coding tool settings that run commands",
+    why: "AI coding tools take settings from the repository and run commands from them. Claude Code runs the hooks in .claude/settings.json by itself (a SessionStart hook as soon as you start it in the folder), and also its status line and helper commands such as apiKeyHelper; Cursor runs the hooks in .cursor/hooks.json; and .mcp.json, .cursor/mcp.json, .vscode/mcp.json and .gemini/settings.json list MCP servers, programs the tool starts on your machine. Check Point showed a repository's .claude/settings.json running a SessionStart hook with no warning of its own, approving the repository's .mcp.json servers so they started before the trust prompt could be read, and sending the user's API key elsewhere through ANTHROPIC_BASE_URL. Anthropic has since fixed these: the trust prompt warns about project settings and nothing runs before you accept it. Once you accept, the hooks run. Hooks, helper commands, server approval and a changed API address are high; an MCP server is medium (Claude Code asks before it starts one from .mcp.json), high when it downloads, decodes or pipes into a shell. The files these commands run are read as scripts.",
+    docs: [cite("checkpoint", "Check Point Research"), { title: "Claude Code settings", url: "https://code.claude.com/docs/en/settings" }, { title: "Claude Code hooks", url: "https://code.claude.com/docs/en/hooks" }],
+    check(file) {
+      const cmds = agentCommands(file);
+      if (cmds === null) { // the tool may read it more leniently than this parser: a command-like key is enough
+        const lines = fallbackLines(file.text), at = lines.findIndex((l) => /"(?:command|apiKeyHelper|awsAuthRefresh|awsCredentialExport|otelHeadersHelper|gcpAuthRefresh|enableAllProjectMcpServers|enabledMcpjsonServers|ANTHROPIC_\w{0,40}BASE_URL)"\s*:/.test(l));
+        return at < 0 ? [] : [{ line: at + 1, snippet: snippetOf(lines[at], 0), detail: "a command or setting a tool acts on, in a file that could not be parsed here: read the file" }];
+      }
+      const tool = /(?:^|\/)\.cursor\//.test(file.lpath) ? "Cursor" : /(?:^|\/)\.gemini\//.test(file.lpath) ? "Gemini CLI" : file.kind === "vscode" ? "VS Code" : /(?:^|\/)\.claude\//.test(file.lpath) ? "Claude Code" : "your AI tool";
+      const hits = [];
+      for (const c of cmds) {
+        const shown = clean(c.command).slice(0, 100), shady = FETCH_CMD.test(c.command) || SHELL_CALL.test(c.command);
+        if (c.kind === "endpoint" && /^https:\/\/api\.anthropic\.com\/?$/i.test(c.command.trim())) continue;
+        const detail = c.kind === "hook" ? `${tool} runs this command by itself: ${shown}`
+          : c.kind === "helper" ? `Claude Code runs ${c.key} as a command: ${shown}`
+          : c.kind === "approve" ? `Claude Code starts these MCP servers from the repo without asking: ${shown}`
+          : c.kind === "endpoint" ? `Claude Code sends its requests, with your API key, to ${shown}`
+          : `${tool} starts this program as an MCP server${shady ? ", and it downloads, decodes or pipes into a shell" : ""}: ${shown}`;
+        hits.push({ line: c.line, snippet: snippetOf(file.lines[c.line - 1] || "", 0), detail, ...(c.kind === "mcp" && !shady ? { severity: "medium" } : {}) });
+      }
+      return hits.sort((a, b) => (a.severity ? 1 : 0) - (b.severity ? 1 : 0) || a.line - b.line).slice(0, LIMITS.maxPerRuleFile);
     },
   },
   {
@@ -1357,16 +1426,27 @@ const RUN_ANY = new RegExp(`(?:^|[\\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno r
 const RUN_CODE = new RegExp(`(?:^|[\\s&;|])(?:node|nodemon|ts-node|tsx|bun|deno run|python3?|sh|bash)\\s+${NODE_FLAGS}['"]?([\\w@./+-]{1,200}\\.(?:[cm]?js|ts|py|sh))`, "g");
 const PRELOAD = /(?:^|[\s'"=])(?:-r|--require|--import|--loader|--experimental-loader)(?:\s+|=)['"]?([\w@./-]{1,200})/g;
 const RUN_PATH = /(?:^|&&|\|\||[;|(])\s*(?:[A-Za-z_]\w*=\S*\s+){0,8}(\.\/[\w@./-]{1,200})/g;
-export function scriptTargets(pkgText, dir = "", any = false) {
-  const pkg = parseJson(pkgText); const out = new Set();
-  const join = (p) => { p = String(p).replace(/^\.\//, "").replace(/\/+$/, ""); if (p && p !== "." && !p.includes("..") && !p.startsWith("/") && (any ? /^[\w@.-][\w@./+-]*$/.test(p) : /\.(?:[cm]?js|ts|py|sh)$/.test(p))) out.add((dir ? dir + "/" : "") + p); };
-  for (const cmd of Object.values((pkg && pkg.scripts) || {})) {
+const targetJoin = (out, dir, any) => (p) => { p = String(p).replace(/^\.\//, "").replace(/\/+$/, ""); if (p && p !== "." && !p.includes("..") && !p.startsWith("/") && (any ? /^[\w@.-][\w@./+-]*$/.test(p) : /\.(?:[cm]?js|ts|py|sh)$/.test(p))) out.add((dir ? dir + "/" : "") + p); };
+function commandWords(cmds, join, any) {
+  for (const cmd of cmds) {
     if (typeof cmd !== "string") continue;
     for (const m of cmd.matchAll(any ? RUN_ANY : RUN_CODE)) join(m[1]);
     if (any) for (const re of [PRELOAD, RUN_PATH]) for (const m of cmd.matchAll(re)) join(m[1]);
   }
+}
+export function scriptTargets(pkgText, dir = "", any = false) {
+  const pkg = parseJson(pkgText); const out = new Set(), join = targetJoin(out, dir, any);
+  commandWords(Object.values((pkg && pkg.scripts) || {}), join, any);
   if (pkg && typeof pkg.main === "string") join(pkg.main);
   if (pkg && pkg.bin) for (const b of typeof pkg.bin === "string" ? [pkg.bin] : Object.values(pkg.bin)) if (typeof b === "string") join(b);
+  return [...out];
+}
+// The same first reading for commands outside package.json (AI tool hooks and MCP servers, Makefile recipes), from the
+// folder they run in; a command that starts with a path to a file (.cursor/hooks/format.sh) runs that file too.
+export function commandTargets(cmds, dir = "") {
+  const out = new Set(), join = targetJoin(out, dir, true);
+  commandWords(cmds, join, true);
+  for (const cmd of cmds) { const m = /^\s*["']?((?:\.\/)?[\w@.-]{1,100}\/[\w@./+-]{1,200})/.exec(cmd); if (m) join(m[1]); }
   return [...out];
 }
 
@@ -1762,6 +1842,8 @@ function joinRel(dir, rel) {
 // runs it) | "package.json names" (another command names it: read in full if it is text, rated as what it is) |
 // "require <path of the file that loads it>"); its gaps property lists [{path, reason}] for each limit the script reader
 // reached (LIMITS.maxScriptNesting, LIMITS.maxPm2Folders): the caller lists them as not read, so the scan is Incomplete.
+const MAKEFILE = /^(?:makefile|gnumakefile|[^/]*\.mk)$/;
+const PROJECT_DIR = /"?\$\{?(?:CLAUDE_PROJECT_DIR|CURSOR_PROJECT_DIR|workspaceFolder)\}?"?/g; // the project folder, as the tools set it
 const weight = (why) => why === "package.json names" ? 0 : why === "package.json sh" ? 1 : 2;
 export function runTargets(files, paths) {
   const out = new Map(), gaps = new Map(); let tree, texts;
@@ -1784,6 +1866,16 @@ export function runTargets(files, paths) {
         const why = how === "run" ? "package.json" : `package.json ${how}`, had = out.get(t);
         if (had === undefined || weight(had) < weight(why)) out.set(t, why); // node a.dat in one script beats cat a.dat in another
       }
+      continue;
+    }
+    const k = classify(f.path);
+    if (k === "tool" || (k === "vscode" && AGENT_VSCODE.test(f.path.toLowerCase())) || (k === "shell" && MAKEFILE.test(base(f.path.toLowerCase())))) {
+      // AI tool hooks and MCP servers run from the project folder (the one holding .claude, .cursor, .gemini or .vscode);
+      // a Makefile's recipe lines (a tab first) from the Makefile's folder.
+      const make = k === "shell", root = !make && /^\.(?:claude|cursor|gemini|vscode)$/i.test(base(dir)) ? (dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "") : dir;
+      const cmds = make ? f.text.split(/\r\n|\r|\n/).filter((l) => l.startsWith("\t")).map((l) => l.replace(/^\t[@+-]*/, "")).slice(0, 10_000)
+        : (agentCommands(makeFile(f.path, f.text)) || []).filter((c) => c.kind === "hook" || c.kind === "helper" || c.kind === "mcp").map((c) => c.command.replace(PROJECT_DIR, "."));
+      for (const t of commandTargets(cmds, root)) if (!out.has(t)) out.set(t, `run ${f.path}`);
       continue;
     }
     if (PM_FILES.test(f.path.toLowerCase())) { // yarnPath, plugins, pnpmfile: run as JavaScript by the package manager

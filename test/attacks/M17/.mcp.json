@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "project": { "command": "node", "args": ["tools/mcp/server.dat"] }
+  }
+}

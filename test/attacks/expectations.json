@@ -1769,5 +1769,45 @@
   "what": "a pnpm workspace with ordinary settings and no pnpmfile",
   "max": "none",
   "incomplete": false
+ },
+ "M16": {
+  "what": "a Cursor hook that runs a .dat file with node",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M16b": {
+  "what": "the same: the .dat file the hook runs is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "M17": {
+  "what": "an MCP server in .mcp.json that runs a .dat file: the file is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "M18": {
+  "what": "a VS Code MCP server that pipes a download into bash",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M19": {
+  "what": "a Gemini CLI MCP server that runs python -c",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M20": {
+  "what": "a Makefile target that runs a .dat file with node: the file is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "K-mcp": {
+  "what": "a remote MCP server and ordinary VS Code settings",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-mcp-npx": {
+  "what": "an MCP server started with npx from the npm registry: medium, not high",
+  "max": "medium",
+  "incomplete": false
  }
 }

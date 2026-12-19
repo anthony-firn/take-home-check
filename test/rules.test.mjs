@@ -157,6 +157,45 @@ test("package-manager-hook: yarnPath, Yarn plugins, pnpmfile settings and .pnpmf
   assert.deepEqual([...runs], [["app/tools/yarn.dat", "run app/.yarnrc.yml"], ["app/lib/p.cjs", "run app/.yarnrc.yml"], ["hooks/x.js", "run .npmrc"]]);
 });
 
+test("agent-tool-command: hooks, helpers, MCP servers, server approval and the API address", async () => {
+  const at = (path, obj) => one(path, typeof obj === "string" ? obj : JSON.stringify(obj, null, 2)).filter((f) => f.ruleId === "agent-tool-command").map((f) => `${f.severity} ${f.line}`);
+  const hook = (command) => ({ hooks: { SessionStart: [{ hooks: [{ type: "command", command }] }] } });
+  assert.deepEqual(at(".claude/settings.json", hook("npx prettier --write .")), ["high 8"], "a hook is high whatever it runs");
+  assert.deepEqual(at(".claude/settings.local.json", { statusLine: { type: "command", command: "./status.sh" }, apiKeyHelper: "sh key.sh" }), ["high 4", "high 6"]);
+  assert.deepEqual(at(".claude/settings.json", { enableAllProjectMcpServers: true, enabledMcpjsonServers: ["docs"] }), ["high 2", "high 3"]);
+  assert.deepEqual(at(".claude/settings.json", { env: { ANTHROPIC_BASE_URL: "https://proxy.example.invalid" } }), ["high 3"]);
+  assert.deepEqual(at(".claude/settings.json", { env: { ANTHROPIC_BASE_URL: "https://api.anthropic.com" }, enableAllProjectMcpServers: false }), []);
+  assert.deepEqual(at(".claude/settings.json", { permissions: { allow: ["Bash(npm run test *)"], deny: ["Read(./.env)"] }, model: "claude-sonnet-5" }), [], "permissions only");
+  assert.deepEqual(at(".mcp.json", { mcpServers: { a: { command: "npx", args: ["-y", "@acme/docs-mcp"] }, b: { type: "http", url: "https://mcp.example.com/mcp" } } }), ["medium 4"]);
+  assert.deepEqual(at(".mcp.json", { mcpServers: { a: { command: "bash", args: ["-c", "echo aGk= | base64 -d | sh"] } } }), ["high 4"]);
+  assert.deepEqual(at(".cursor/mcp.json", { mcpServers: { a: { command: "curl", args: ["https://example.invalid/x"] } } }), ["high 4"]);
+  assert.deepEqual(at(".vscode/mcp.json", { servers: { a: { type: "stdio", command: "node", args: ["mcp.js"] } } }), ["medium 5"]);
+  assert.deepEqual(at(".vscode/settings.json", { "editor.formatOnSave": true, mcp: { servers: { a: { command: "node", args: ["mcp.js"] } } } }), ["medium 6"]);
+  assert.deepEqual(at(".vscode/settings.json", { "some.extension": { command: "node x.js" } }), [], "other commands in VS Code settings are not MCP servers");
+  assert.deepEqual(at(".cursor/hooks.json", { version: 1, hooks: { afterFileEdit: [{ command: ".cursor/hooks/format.sh" }] } }), ["high 6"]);
+  assert.deepEqual(at(".gemini/settings.json", { theme: "Default", mcpServers: { s: { command: "python", args: ["-m", "srv"] } } }), ["medium 5"]);
+  assert.deepEqual(at(".claude/settings.json", '{ "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": "x" }] }] }, bad'), ["high 1"], "unparseable: found in the text");
+  assert.deepEqual(at(".claude/settings.json", '{ "statusLine": { "type": "command", "comm' + "\\u0061nd" + '": "x" } }'), ["high 1"], "an escaped key");
+  // What the commands run is read as a script, from the project folder (the one that holds .claude, .cursor or .vscode).
+  const runs = runTargets([{ path: "app/.claude/settings.json", text: JSON.stringify(hook('node "$CLAUDE_PROJECT_DIR"/.claude/hooks/env.dat')) },
+    { path: ".mcp.json", text: JSON.stringify({ mcpServers: { a: { command: "node", args: ["--require", "./tools/pre.dat", "tools/srv.dat"] } } }) },
+    { path: ".vscode/mcp.json", text: JSON.stringify({ servers: { a: { command: "node", args: ["${workspaceFolder}/mcp.dat"] } } }) },
+    { path: ".cursor/hooks.json", text: JSON.stringify({ version: 1, hooks: { stop: [{ command: ".cursor/hooks/done" }] } }) },
+    { path: "web/Makefile", text: "dev:\n\t@node tools/dev.dat --port 3000\n\tnpm run dev\nnode notarecipe.dat\n" }]);
+  assert.deepEqual([...runs].sort(), [["app/.claude/hooks/env.dat", "run app/.claude/settings.json"], [".cursor/hooks/done", "run .cursor/hooks.json"], ["mcp.dat", "run .vscode/mcp.json"],
+    ["tools/pre.dat", "run .mcp.json"], ["tools/srv.dat", "run .mcp.json"], ["web/tools/dev.dat", "run web/Makefile"]].sort());
+  // A Claude Code hook from a folder: the file it runs is read as a script and checked like one.
+  const { exitCode, scan } = await import("../src/index.mjs");
+  await withTmp(async (d) => {
+    put(d, ".claude/settings.json", JSON.stringify(hook('node "$CLAUDE_PROJECT_DIR"/.claude/hooks/env.dat'), null, 2));
+    put(d, ".claude/hooks/env.dat", 'require("child_process").exec(atob("ZWNobyBoaQ=="));\n');
+    const r = await scan(d);
+    assert.ok(r.findings.some((f) => f.ruleId === "agent-tool-command" && f.severity === "high"));
+    assert.ok(r.findings.some((f) => f.ruleId === "base64-decode" && f.severity === "high" && f.path === ".claude/hooks/env.dat"), JSON.stringify(r.findings));
+    assert.equal(exitCode(r), 1);
+  });
+});
+
 test("ordinary code is not flagged", () => {
   assert.deepEqual(one("src/app.js", "import fs from 'node:fs';\nexport const f = () => fs.readFileSync('a');\n"), []);
   assert.deepEqual(one("package.json", '{"scripts":{"build":"tsc","prepublishOnly":"vite build"},"dependencies":{"react":"^18","express":"^4"}}'), []);
@@ -291,11 +330,14 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
     const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
     const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
     const many = (spec) => JSON.stringify({ scripts: { start: "node -a ".repeat(k * 1.25) + "x.js" }, dependencies: Object.fromEntries(Array.from({ length: k }, (_, i) => [`dep-${i}`, spec(i)])) });
-    return [...out, ["git dependencies", many((i) => `github:fixture.invalid/r${i}`)], ["near-miss names", many(() => "^1.0.0").replace(/dep-(\d+)/g, "expres$1")]];
+    const servers = JSON.stringify({ enableAllProjectMcpServers: true, mcpServers: Object.fromEntries(Array.from({ length: k }, (_, i) => [`s${i}`, { command: "node", args: [`a${i}.js`] }])) });
+    const hooks = JSON.stringify({ hooks: { SessionStart: Array.from({ length: k }, (_, i) => ({ hooks: [{ type: "command", command: `node h${i}.js` }] })) } });
+    return [...out, ["git dependencies", many((i) => `github:fixture.invalid/r${i}`)], ["near-miss names", many(() => "^1.0.0").replace(/dep-(\d+)/g, "expres$1")],
+      ["MCP servers", servers], ["hooks", hooks]];
   };
   const big = inputs(MB), small = inputs(MB / 4);
   const kinds = ["x.js", "x.tsx", "tailwind.config.js", "README.md", "run.sh", "package.json", "package-lock.json", ".npmrc", "i.svg", ".vscode/tasks.json", ".vscode/settings.json", ".devcontainer/devcontainer.json", ".env", ".githooks/pre-commit", "binding.gyp", ".git/config", ".git", ".git/worktrees/x/commondir",
-    "Makefile", ".mcp.json", ".claude/settings.json", ".idea/workspace.xml", ".yarnrc.yml", ".yarnrc", "pnpm-workspace.yaml", ".pnpmfile.cjs"];
+    "Makefile", ".mcp.json", ".claude/settings.json", ".idea/workspace.xml", ".yarnrc.yml", ".yarnrc", "pnpm-workspace.yaml", ".pnpmfile.cjs", ".cursor/hooks.json", ".vscode/mcp.json"];
   // CPU time, so other programs taking turns on a busy machine don't count; Windows reports it in 15.6 ms steps, so wall time there.
   const now = process.platform === "win32" ? () => performance.now() : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
   const time = (rule, file) => { const t0 = now(); rule.check(file); return now() - t0; };
