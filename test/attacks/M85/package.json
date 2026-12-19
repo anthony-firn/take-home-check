@@ -1,0 +1,7 @@
+{
+  "name": "fixture",
+  "private": true,
+  "devDependencies": {
+    "prettier": "^3.3.3"
+  }
+}

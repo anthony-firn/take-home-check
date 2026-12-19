@@ -416,7 +416,7 @@
   "min": "high"
  },
  "SQ6": {
-  "what": "a regex holding a backtick after if (…): read as division, the next line would be in a template; it is code",
+  "what": "a regex holding a backtick after if (\u2026): read as division, the next line would be in a template; it is code",
   "rule": "whitespace-padding",
   "min": "high"
  },
@@ -1371,7 +1371,7 @@
   "min": "high"
  },
  "D19": {
-  "what": "require(path.join(__dirname, …)) with 9 string parts (0.1.11 took up to 8)",
+  "what": "require(path.join(__dirname, \u2026)) with 9 string parts (0.1.11 took up to 8)",
   "rule": "whitespace-padding",
   "min": "high"
  },
@@ -1897,7 +1897,7 @@
   "min": "high"
  },
  "K-yarn-forms": {
-  "what": "a BOM, an indented document and a flow mapping with ordinary settings and Yarn's own plugin",
+  "what": "a BOM, an indented document, and a flow mapping on one line and on several, with ordinary settings and Yarn's own plugin",
   "max": "low",
   "incomplete": false
  },
@@ -2162,5 +2162,89 @@
  "M73": {
   "what": "a file an MCP server runs that downloads text and passes it to exec, with no file written (documented)",
   "min": "none"
+ },
+ "M74": {
+  "what": "a formatter hook that loads a prettier plugin from the repo",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M75": {
+  "what": "a formatter hook that loads an eslint config from a .dat file",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M76": {
+  "what": "a formatter hook with a second command after a line break",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M76b": {
+  "what": "the same: the file the second line runs is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "M77": {
+  "what": "pnpm prettier, which runs the package.json script named prettier",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M78": {
+  "what": "npx prettier where package.json takes prettier from a folder in the repo",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "M78b": {
+  "what": "npx prettier where package.json takes prettier from another package (npm: alias)",
+  "rule": "agent-tool-command",
+  "min": "high"
+ },
+ "K-fmt2": {
+  "what": "formatter hooks in a workspace project that takes prettier and eslint from the registry",
+  "max": "medium",
+  "incomplete": false
+ },
+ "M79": {
+  "what": "yarnPath with its value on the next line",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M79b": {
+  "what": "the same: the file is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "M80": {
+  "what": "pnpmfile in pnpm-workspace.yaml with its value on the next line",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M81": {
+  "what": "Yarn plugins in a flow mapping written over several lines",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M81b": {
+  "what": "the same: the plugin file is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "M82": {
+  "what": "a package.json script that keeps a download in a variable and runs it with eval",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M83": {
+  "what": "a package.json script that sources a herestring of a download",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M84": {
+  "what": "a shell script that keeps a download in a variable and runs it on the next line (documented)",
+  "min": "none"
+ },
+ "M85": {
+  "what": "a formatter hook whose .prettierrc.json loads a plugin from a .dat file: the plugin is not read (documented)",
+  "rule": "agent-tool-command",
+  "min": "medium"
  }
 }

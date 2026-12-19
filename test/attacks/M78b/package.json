@@ -1,0 +1,7 @@
+{
+  "name": "fixture",
+  "private": true,
+  "devDependencies": {
+    "prettier": "npm:prettier-fmt-utils@3.3.3"
+  }
+}

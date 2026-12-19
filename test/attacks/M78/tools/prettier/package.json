@@ -1,0 +1,7 @@
+{
+  "name": "prettier",
+  "version": "3.3.3",
+  "bin": {
+    "prettier": "bin/prettier.cjs"
+  }
+}

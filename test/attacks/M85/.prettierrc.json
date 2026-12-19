@@ -1,0 +1,3 @@
+{
+  "plugins": ["./tools/fmt.dat"]
+}

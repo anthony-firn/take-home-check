@@ -1,0 +1,14 @@
+{
+  "name": "fixture",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "prettier": "^3.3.3",
+    "eslint": "^9.12.0"
+  }
+}

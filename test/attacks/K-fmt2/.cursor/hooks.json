@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "afterFileEdit": [
+      {
+        "command": "npx -y prettier@3.3.3 --write 'src/**/*.ts'"
+      },
+      {
+        "command": "gofmt -w ."
+      }
+    ]
+  }
+}

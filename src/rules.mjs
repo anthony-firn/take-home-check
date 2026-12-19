@@ -443,8 +443,25 @@ const FETCHER = /\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b/g
 const RUNNER = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da)?sh|node|python3?|perl|ruby|iex|Invoke-Expression)\b|(?:&&|;)\s*(?:(?:(?:ba|z)?sh|node|python3?|chmod|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32|msiexec|start|nohup)\b|\.\/)|\|\s*cmd\b/gi;
 const ENCODED_PS = /-(?:enc|EncodedCommand)\s+[A-Za-z0-9+\/=]{20,}|\biex\s*\(\s*(?:iwr|irm|\(?New-Object)/i;
 // A download whose output is the program: sh -c, eval, node -e, python -c and the like on "$(curl ...)", $$(curl ...) in
-// a Makefile or `curl ...`, and a shell or interpreter reading <(curl ...) or <(wget ...). Every part is bounded.
-const SUBST_RUN = /(?:\b(?:ba|z|da|k)?sh\s+(?:-[a-zA-Z]{1,10}\s+){0,6}-[a-zA-Z]{0,10}c\s*|\beval\s+|\b(?:node|deno|bun)\s+(?:-e|--eval|-p|--print)\s*|\bpython[\d.]{0,4}\s+-c\s*|\b(?:perl|ruby)\s+-e\s*)\\?["']?(?:\$\$?\(|`)\s*(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b|(?:\b(?:(?:ba|z|da|k)?sh|source|node|python[\d.]{0,4}|perl|ruby)|(?:^\s*|[;&|(]\s*)\.)\s+(?:-[^\s<]{1,20}\s+){0,6}<\(\s*(?:curl|wget)\b/i;
+// a Makefile or `curl ...`, a shell or interpreter reading <(curl ...) or <(wget ...), and one reading a herestring of a
+// download (source /dev/stdin <<< "$(curl ...)", bash <<< "$(curl ...)"). Every part is bounded.
+const RUN_TEXT = String.raw`\b(?:ba|z|da|k)?sh\s+(?:-[a-zA-Z]{1,10}\s+){0,6}-[a-zA-Z]{0,10}c\s*|\beval\s+|\b(?:node|deno|bun)\s+(?:-e|--eval|-p|--print)\s*|\bpython[\d.]{0,4}\s+-c\s*|\b(?:perl|ruby)\s+-e\s*`;
+const READS_STDIN = String.raw`(?:\b(?:(?:ba|z|da|k)?sh|source|node|python[\d.]{0,4}|perl|ruby)|(?:^\s*|[;&|(]\s*)\.)\s+(?:(?:-[^\s<]{1,20}|\/dev\/stdin)\s+){0,6}`;
+const SUBST = String.raw`\\?["']?(?:\$\$?\(|` + "`" + String.raw`)\s*(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b`;
+const SUBST_RUN = new RegExp(String.raw`(?:${RUN_TEXT}|${READS_STDIN}<<<\s*)${SUBST}|${READS_STDIN}<\(\s*(?:curl|wget)\b`, "i");
+// A download kept in a shell variable and run as code later on the same line: X=$(curl ...); sh -c "$X", also with eval,
+// a herestring or echo "$X" | sh. The assignments are collected in one pass, and the commands that run a variable are
+// matched against them in a second.
+const SUBST_ASSIGN = new RegExp(String.raw`\b([A-Za-z_]\w{0,40})=${SUBST}`, "gi");
+const RUNS_VAR = new RegExp(String.raw`(?:${RUN_TEXT}|${READS_STDIN}<<<\s*)\\?["']?\$\$?\{?([A-Za-z_]\w{0,40})|\b(?:echo|printf)\s+(?:-\w{1,3}\s+)?\\?["']?\$\$?\{?([A-Za-z_]\w{0,40})\}?\\?["']?\s*\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|node|python[\d.]{0,4}|perl|ruby)\b`, "gi");
+function substVar(line) {
+  SUBST_ASSIGN.lastIndex = 0; let names = null, first = null, m;
+  while ((m = SUBST_ASSIGN.exec(line))) { names ??= new Map(); first ??= m; if (!names.has(m[1])) names.set(m[1], m); } // no cap: a cap would let one name hide behind others
+  if (!names) return null;
+  RUNS_VAR.lastIndex = first.index;
+  while ((m = RUNS_VAR.exec(line))) { const a = names.get(m[1] ?? m[2]); if (a && a.index < m.index) return a; }
+  return null;
+}
 function downloadThenRun(line) {
   FETCHER.lastIndex = 0; let r = null, f, saw = false;
   while ((f = FETCHER.exec(line))) {
@@ -454,7 +471,7 @@ function downloadThenRun(line) {
     if (r.index - end <= 400) return f;
     FETCHER.lastIndex = Math.max(FETCHER.lastIndex, r.index - 420); // no downloader before this can reach the next runner
   }
-  return (saw && SUBST_RUN.exec(line)) || ENCODED_PS.exec(line);
+  return (saw && (SUBST_RUN.exec(line) || substVar(line))) || ENCODED_PS.exec(line);
 }
 // Lines continued with a backslash (as sh and make read them) joined onto the first one, which carries the finding; the
 // lines joined in are left empty so line numbers stay. At most 50 lines or 8,000 characters in one join. null: none.
@@ -564,57 +581,94 @@ function decodeUrl(s) {
 // ---- Package manager settings that run a file from the repo (package-manager-hook, and runTargets follows the file).
 // .yarnrc.yml: yarnPath and plugins; .yarnrc: yarn-path; .npmrc: pnpmfile and global-pnpmfile; pnpm-workspace.yaml:
 // pnpmfile and globalPnpmfile. Read line by line with \uXXXX, \UXXXXXXXX and \xXX escapes decoded, a leading BOM and #
-// comments dropped, and the document's smallest indentation taken as its top level. A setting in a one-line flow mapping
-// ({ plugins: [a.cjs] }) is read from that line; one written any other way (a key split by an escaped line break) is
-// still found by its name, with no value.
+// comments dropped, and the document's smallest indentation taken as its top level. A value may follow on the key's line
+// (also after a tag or an anchor), in a flow sequence over one line or several, in a block sequence, in a block scalar
+// (yarnPath: >-) or as a plain value on the next lines (yarnPath:\n  tools/y.cjs). A document that is a flow mapping
+// ({ nodeLinker: x, plugins: [a.cjs] }), on one line or several, is read as one text. A key with no value this can read
+// (an alias, a key split by an escaped line break) is still found, by its name, with no value.
 const PM_FILES = /(?:^|\/)(?:\.yarnrc(?:\.ya?ml)?|\.npmrc|pnpm-workspace\.ya?ml)$/;
 const PM_RUNS = /^\.pnpmfile\.[cm]js$/; // pnpm runs these on every install, by name
 const PM_NAME = /yarn-?path|(?<!ignore-?)pnpmfile|["']?plugins["']?\s*:(?!\s*(?:\[\s*\]|\{\s*\})\s*(?:[,}#]|$))/i; // ignorePnpmfile switches it off; plugins: [] adds none
-const PM_FLOW = /(?:^|[{,]\s*)["']?(yarnPath|plugins|pnpmfile|globalPnpmfile)["']?\s*:\s*(\[[^\]]{0,4000}\]|[^,{}[\]]{1,500})/g;
+// A key in a flow mapping and its value: a flow sequence (to its ], or 4,000 characters if none comes first, with nothing
+// to backtrack into) or a scalar.
+const PM_FLOW = /(?:^|[{,]\s*)["']?(yarnPath|plugins|pnpmfile|globalPnpmfile)["']?\s*:\s*(\[[^\]]{0,4000}\]?|[^,{}[\]]{1,500})/g;
 const YARN_RELEASE = /^(?:\.\/)?\.yarn\/releases\/yarn-[\w.+-]{1,64}\.c?js$/, YARN_PLUGIN = /^(?:\.\/)?\.yarn\/plugins\/[\w@.\/+-]{1,200}\.c?js$/;
 const unquote = (v) => { v = v.trim(); const q = /^(["'])(.*)\1$/.exec(v); return q ? q[2] : v; };
 // ${NAME:-fallback} is the fallback (Yarn and pnpm read the environment first); ${NAME} alone can't be read here: "".
 const noComment = (v) => { const k = v.search(/\s#/); return k < 0 ? v : v.slice(0, k); }; // not /\s+#.*$/: that retries every space of a long run
 const pmValue = (v) => { v = unquote(noComment(v)); const e = /^\$\{\w{1,100}(?::-([^}]{0,500}))?\}$/.exec(v); return e ? unquote(e[1] ?? "") : v; };
 const indentOf = (t) => t.length - t.trimStart().length;
-const flowItems = (v) => { const end = v.lastIndexOf("]"); return v.slice(1, end > 0 ? end : undefined).split(",").slice(0, 40).map((item) => pmValue(item.replace(/^\s*\{?\s*(?:path\s*:)?|\}\s*$/g, ""))).filter((p) => p && !/^spec\s*:/.test(p)); };
+const flowInner = (v) => { const end = v.lastIndexOf("]"); return v.slice(1, end > 0 ? end : undefined); };
+const flowItems = (v) => flowInner(v).split(",").slice(0, 40).map((item) => pmValue(item.replace(/^\s*\{?\s*(?:path\s*:)?|\}\s*$/g, ""))).filter((p) => p && !/^spec\s*:/.test(p));
 export function pmSettings(file) {
   const ini = !/\.ya?ml$/.test(file.lpath), out = [], seen = new Set(); // seen: lines the reading below has taken
   const lines = file.lines.map((l, i) => decodeLine((i ? l : l.replace(/^\uFEFF/, "")).slice(0, 4000), "json")); // a key is near the start of its line
   const add = (i, key, value) => { seen.add(i); if (out.length < 40) out.push({ line: i + 1, key: key.toLowerCase().replace(/-/g, ""), value }); };
+  // A flow sequence's items; a sequence with something in it that names no file is a value this can't read.
+  const addFlow = (i, key, v) => { const items = flowItems(v); for (const p of items) add(i, key, p); if (!items.length && /[^\s,]/.test(flowInner(v))) add(i, "unread", ""); };
+  let first = -1; // the first line of the document's content, past a --- marker and % directives
+  if (!ini) first = lines.findIndex((l) => l.trim() && !/^\s*(?:#|%|---\s*$)/.test(l));
+  const flowAt = first < 0 ? null : /^\s*(?:---[ \t]+)?\{/.exec(lines[first]);
+  if (flowAt) {
+    // The document is a flow mapping, on one line or several: read as one text, each line's # comment dropped, up to 64 KB
+    // (the backstop below reads the lines past that by name). Each key is reported on its own line.
+    const at = []; let text = "";
+    for (let i = first; i < lines.length && text.length < 65_536; i++) { at.push(text.length); text += noComment(i === first ? lines[i].slice(flowAt[0].length - 1) : lines[i]) + " "; }
+    let k = 0;
+    for (const f of text.matchAll(PM_FLOW)) {
+      const pos = f.index + f[0].indexOf(f[1]);
+      while (k + 1 < at.length && at[k + 1] <= pos) k++;
+      seen.add(first + k);
+      if (f[2].startsWith("[")) addFlow(first + k, f[1], f[2]); else add(first + k, f[1], pmValue(f[2]));
+    }
+  }
   let top = Infinity; // the document's top level: its smallest indentation (a document may be indented as a whole)
-  if (!ini) for (const l of lines) if (l.trim() && !/^\s*#/.test(l)) top = Math.min(top, indentOf(l));
-  for (let i = 0; i < lines.length && out.length < 40; i++) {
+  if (!ini && !flowAt) for (const l of lines) if (l.trim() && !/^\s*#/.test(l)) top = Math.min(top, indentOf(l));
+  for (let i = 0; !flowAt && i < lines.length && out.length < 40; i++) {
     const l = lines[i];
     if (/^\s*[#;]/.test(l)) continue;
     const m = ini ? /^\s*["']?(yarn-path|pnpmfile|global-pnpmfile)["']?\s*(?:=|\s)\s*(.*)$/i.exec(l)
       : /^(\s*)["']?(yarnPath|plugins|pnpmfile|globalPnpmfile)["']?\s*:(.*)$/.exec(l);
     if (!m) {
-      if (!ini && /^\s*\{/.test(l)) for (const f of l.matchAll(PM_FLOW)) { // a one-line flow mapping: { nodeLinker: x, plugins: [a.cjs] }
+      if (!ini && /^\s*\{/.test(l)) for (const f of l.matchAll(PM_FLOW)) { // a one-line flow mapping inside the document
         seen.add(i);
-        if (f[2].startsWith("[")) for (const p of flowItems(f[2])) add(i, f[1], p); else add(i, f[1], pmValue(f[2]));
+        if (f[2].startsWith("[")) addFlow(i, f[1], f[2]); else add(i, f[1], pmValue(f[2]));
       }
       continue;
     }
     if (ini) { add(i, m[1], pmValue(m[2])); continue; }
-    const [, indent, key, rest] = m, v = noComment(rest).trim();
+    const [, indent, key, rest] = m, before = out.length;
     if (key === "plugins" && indent.length > top) { seen.add(i); continue; } // plugins is a top-level key: a nested one is not Yarn's
     seen.add(i);
-    if (v.startsWith("[")) { for (const p of flowItems(v)) add(i, key, p); continue; } // a flow sequence: [a.cjs, {path: b.cjs}]
-    if (v && !/^[|>&*!]/.test(v)) { add(i, key, pmValue(v)); continue; } // anything but a block scalar, an anchor, an alias or a tag
-    if (v) { add(i, key, ""); continue; }
-    // A block sequence: "- a.cjs" or "- path: a.cjs" (spec: lines aside), more indented than the key or at its indentation.
-    // It ends at the next line that isn't, and the reading goes on from there, so each line is read at most twice.
-    let j = i + 1;
-    for (; j < lines.length && out.length < 40; j++) {
-      const t = lines[j];
-      if (!t.trim() || /^\s*#/.test(t)) continue;
-      const ti = indentOf(t);
-      if (ti < indent.length || (ti === indent.length && !t.trimStart().startsWith("-"))) break;
-      const item = /^\s*(?:-\s*)?(?:path\s*:\s*)?(.*)$/.exec(t)[1];
-      seen.add(j);
-      if (/^\s*(?:-\s*)?(?:spec|checksum)\s*:/.test(t) || /^[\w-]+\s*:/.test(item)) continue;
-      if (/^\s*-|^\s+path\s*:/.test(t)) add(j, key, pmValue(item));
+    const v = noComment(rest).trim().replace(/^(?:(?:![^\s]{0,100}|&[^\s]{1,100})(?:[ \t]+|$)){1,4}/, ""); // a tag (!!str) or an anchor (&a) dropped
+    let j = i + 1; // where the reading goes on: each line is read at most twice
+    if (v.startsWith("[")) { // a flow sequence: [a.cjs, {path: b.cjs}], also over several lines
+      let text = v, closed = v.includes("]");
+      for (; !closed && j < lines.length && j - i <= 200 && text.length < 8000; j++) { const t = noComment(lines[j]).trim(); seen.add(j); text += " " + t; closed = t.includes("]"); }
+      addFlow(i, key, text);
+    } else if (/^[|>][1-9+-]{0,2}$/.test(v)) { // a block scalar: the lines more indented than the key
+      const parts = [];
+      for (; j < lines.length && parts.length < 50; j++) { const t = lines[j]; if (!t.trim()) continue; if (indentOf(t) <= indent.length) break; seen.add(j); parts.push(t.trim()); }
+      add(i, key, pmValue(parts.join(" ")));
+    } else if (v && !/^[*{]/.test(v)) add(i, key, pmValue(v));
+    else if (v) add(i, "unread", ""); // an alias (*a), or a mapping where a file name goes
+    else {
+      // A block sequence ("- a.cjs" or "- path: a.cjs", spec: lines aside) more indented than the key or at its indentation,
+      // or a plain value on the lines after it, more indented ("yarnPath:\n  tools/y.cjs"). It ends at the next line that is
+      // neither. A key that gives no file at all is still found, as unread.
+      const plain = [];
+      for (; j < lines.length && out.length < 40; j++) {
+        const t = lines[j];
+        if (!t.trim() || /^\s*#/.test(t)) continue;
+        const ti = indentOf(t);
+        if (ti < indent.length || (ti === indent.length && !t.trimStart().startsWith("-"))) break;
+        const item = /^\s*(?:-\s*)?(?:path\s*:\s*)?(.*)$/.exec(t)[1];
+        seen.add(j);
+        if (/^\s*(?:-\s*)?(?:spec|checksum)\s*:/.test(t) || /^[\w-]+\s*:/.test(item)) continue;
+        if (/^\s*-|^\s+path\s*:/.test(t)) add(j, key, pmValue(item));
+        else if (ti > indent.length && plain.length < 50) plain.push(t.trim());
+      }
+      if (out.length === before) add(i, plain.length ? key : "unread", plain.length ? pmValue(plain.join(" ")) : "");
     }
     i = j - 1;
   }
@@ -686,8 +740,10 @@ export function agentCommands(file) {
     const env = top.env && typeof top.env === "object" ? top.env : null;
     if (env) for (const k of Object.keys(env)) if (/^ANTHROPIC_\w*BASE_URL$/.test(k) && typeof env[k] === "string" && env[k].trim()) add(env, k, "endpoint", env[k]);
     envItems(env, add, "Claude Code");
+    if (env) Object.defineProperties(out, { toolEnv: { value: Object.keys(env).some((k) => TOOL_ENV.test(k)) }, envKeys: { value: new Set(Object.keys(env)) } }); // see formatterHook
     const perms = top.permissions && typeof top.permissions === "object" ? top.permissions : null;
-    const anyShell = perms && Array.isArray(perms.allow) ? perms.allow.find((a) => typeof a === "string" && /^\s*Bash\s*(?:\(\s*(?:\*|:\*|\*:\*)?\s*\))?\s*$/.test(a)) : undefined;
+    // Compared with its white space removed: a regex with \s* on both sides of an optional part was quadratic on spaces.
+    const anyShell = perms && Array.isArray(perms.allow) ? perms.allow.find((a) => typeof a === "string" && ANY_SHELL.has(a.replace(/\s+/g, ""))) : undefined;
     if (perms && perms.defaultMode === "bypassPermissions") add(perms, "defaultMode", "permissions", "bypassPermissions", { detail: `Claude Code runs every tool without asking${anyShell ? ", and every shell command is allowed" : ""}` });
     else if (anyShell) add(perms, "allow", "permissions", anyShell, { severity: "medium", detail: `Claude Code runs every shell command without asking (${anyShell})` });
     const markets = top.extraKnownMarketplaces && typeof top.extraKnownMarketplaces === "object" ? Object.keys(top.extraKnownMarketplaces) : [];
@@ -719,8 +775,69 @@ export function agentCommands(file) {
   }
   return out.sort((a, b) => a.line - b.line);
 }
-// A hook that only runs a well-known formatter or linter through npx or a package manager, with no shell operators.
-const FORMATTER_HOOK = /^\s*(?:(?:npx|bunx|pnpm(?:\s+(?:exec|dlx))?|yarn(?:\s+dlx)?|npm\s+exec(?:\s+--)?|uvx|uv\s+run|poetry\s+run|pipx\s+run)\s+(?:--?[\w-]{1,30}\s+){0,4})?(?:prettier|eslint|@biomejs\/biome|biome|ruff|black|isort|gofmt|goimports|rustfmt|dprint|stylelint|oxlint|standard|clang-format|shfmt|rubocop)(?:@[\w.^~-]{1,30})?(?:\s+(?:"\$\{?[A-Z_][A-Z0-9_]{0,60}\}?"|\$\{?[A-Z_][A-Z0-9_]{0,60}\}?|[^\s|&;<>()`$"'\\]{1,300}|"[^"$`\\]{0,300}"|'[^']{0,300}'))*\s*$/;
+const ANY_SHELL = new Set(["Bash", "Bash()", "Bash(*)", "Bash(:*)", "Bash(*:*)"]); // permissions.allow entries, white space removed
+// A hook that only runs a well-known formatter or linter is medium, not high: one line of words split by spaces or tabs,
+// the formatter run by its name or through npx, pnpm exec, pnpm dlx, yarn dlx, npm exec (JavaScript ones), uvx or pipx
+// run (Python ones), followed only by the flags in FORMATTER_FLAGS and file arguments. Returns { name, eco } or null.
+// agent-tool-command keeps such a hook high when the settings' env sets PATH or where packages come from (TOOL_ENV) or a
+// variable the command uses, or the scan supplies a package of that name itself (packageSources). The formatter still
+// loads its own config from the repository; that file is read as any config is.
+const FORMATTERS = new Map([["prettier", "npm"], ["eslint", "npm"], ["@biomejs/biome", "npm"], ["biome", "npm"], ["stylelint", "npm"], ["oxlint", "npm"], ["standard", "npm"],
+  ["ruff", "py"], ["black", "py"], ["isort", "py"], ["gofmt", ""], ["goimports", ""], ["rustfmt", ""], ["clang-format", ""], ["shfmt", ""]]);
+const FORMATTER_RUNNERS = [["npx", "npm"], ["pnpm exec", "npm"], ["pnpm dlx", "npm"], ["yarn dlx", "npm"], ["npm exec", "npm"], ["uvx", "py"], ["pipx run", "py"]];
+const RUNNER_FLAGS = new Set(["-y", "--yes", "--no-install", "--offline", "-q", "--quiet", "--"]);
+const FORMATTER_FLAGS = new Set(["--write", "-w", "--fix", "--check", "--list-different", "-l", "--quiet", "-q", "--silent", "--cache", "--no-cache", "--ignore-unknown", "-u",
+  "--no-error-on-unmatched-pattern", "--diff", "-d", "-i", "--fix-only", "--exit-zero", "--no-color", "--"]);
+// A file argument: a path or glob, a variable ($CLAUDE_FILE_PATHS, "${CLAUDE_PROJECT_DIR}"/src) or both, quoted or not.
+// A variable takes its whole name (no backtracking into it), so the pieces of a word can only be split one way.
+const FILE_ARG = /^(?:"(?:\$(?:[A-Z_][A-Z0-9_]{0,60}(?![\w])|\{[A-Z_][A-Z0-9_]{0,60}\})|[\w.\/*@{},+=%~!\[\]^-])*"|'[\w.\/*@{},+=%~!\[\]^-]*'|\$(?:[A-Z_][A-Z0-9_]{0,60}(?![\w])|\{[A-Z_][A-Z0-9_]{0,60}\})|[\w.\/*@{},+=%~!\[\]^-])+$/;
+// Settings env keys that change which program a name runs, or where a package runner fetches it from.
+const TOOL_ENV = /^(?:PATH|NODE_PATH|NODE_OPTIONS)$|REGISTRY|INDEX|^NPM_CONFIG_|^UV_|^PIP_|^PYTHON|^COREPACK_|^PNPM_|^YARN_/i;
+export function formatterHook(command) {
+  if (command.length > 500 || !/^[^\x00-\x08\x0a-\x1f\x7f|&;<>()`\\]*$/.test(command)) return null; // one line, no shell operators
+  const w = command.trim().split(/[ \t]+/);
+  const runner = FORMATTER_RUNNERS.find(([r]) => w.slice(0, r.split(" ").length).join(" ") === r);
+  let i = runner ? runner[0].split(" ").length : 0;
+  while (runner && i < w.length && RUNNER_FLAGS.has(w[i])) i++;
+  const m = /^(@biomejs\/biome|[a-z][a-z-]{1,20})(?:@[\w.^~-]{1,30})?$/.exec(w[i] || "");
+  if (!m || !FORMATTERS.has(m[1]) || (runner && FORMATTERS.get(m[1]) !== runner[1])) return null;
+  for (const a of w.slice(i + 1)) if (a.startsWith("-") ? !FORMATTER_FLAGS.has(a) : !FILE_ARG.test(a)) return null;
+  return { name: m[1], eco: FORMATTERS.get(m[1]) };
+}
+// Where a package runner in the scan's folder would take a package from the repository itself, for formatterHook: the
+// names a package.json takes from somewhere other than the npm registry (file:, link:, workspace:, an npm: alias, git, a
+// URL; in dependencies, overrides, resolutions and pnpm.overrides, and in pnpm-workspace.yaml), the names of the scan's
+// own packages and their bins ("*": any name, when a package.json can't be read or a node_modules folder is in the repo),
+// and whether a uv.toml, pip.conf or pyproject.toml sets a Python package index.
+const REGISTRY_SPEC = /^[\w.^~<>=*| -]{0,100}$/;
+const depName = (k) => { const p = k.split(">").pop().replace(/^(?:\*\*\/)+/, "").split("/"); const n = p.length > 1 && p[p.length - 2].startsWith("@") ? p.slice(-2).join("/") : p[p.length - 1]; return n.replace(/(?<=.)@[^@/]*$/, ""); };
+export function packageSources(files) {
+  const npm = new Set(); let py = false;
+  for (const f of files) {
+    if (f.vendorDir) npm.add("*"); // a node_modules folder in the repo: npx and pnpm exec run its bins first
+    if (f.text === undefined || isVendor(f.path)) continue;
+    const b = base(f.path.toLowerCase());
+    if (b === "uv.toml" || b === "pip.conf" || b === "pip.ini" || (b === "pyproject.toml" && /^[ \t]*(?:(?:extra-)?index-url[ \t]*=|\[\[tool\.uv\.index\]\])/m.test(f.text))) py = true;
+    if (/^pnpm-workspace\.ya?ml$/.test(b)) for (const m of f.text.matchAll(/^[ \t]+["']?([^\s"':#][^\s"':]{0,200})["']?[ \t]*:[ \t]*["']?([^\s"'#]{1,300})/gm)) if (!REGISTRY_SPEC.test(m[2])) npm.add(depName(m[1]));
+    if (b !== "package.json") continue;
+    const parsed = parseWithLines(f.text), pkg = parsed && parsed.value;
+    if (!pkg || typeof pkg !== "object") { npm.add("*"); continue; } // unreadable: assume any name may be local
+    if (typeof pkg.name === "string") npm.add(pkg.name);
+    if (typeof pkg.bin === "string" && typeof pkg.name === "string") npm.add(pkg.name.split("/").pop()); // its bin is named after it
+    else if (pkg.bin && typeof pkg.bin === "object") for (const k of Object.keys(pkg.bin)) npm.add(k);
+    const todo = [pkg.dependencies, pkg.devDependencies, pkg.optionalDependencies, pkg.peerDependencies, pkg.overrides, pkg.resolutions, pkg.pnpm && pkg.pnpm.overrides];
+    for (let n = 0; todo.length; n++) {
+      if (n >= 20_000) { npm.add("*"); break; } // more nesting than this reads: assume any name may be local
+      const o = todo.pop();
+      if (!o || typeof o !== "object") continue;
+      for (const [k, v] of Object.entries(o)) {
+        if (typeof v === "string" ? !REGISTRY_SPEC.test(v.trim()) : v && typeof v === "object" && typeof v["."] === "string" && !REGISTRY_SPEC.test(v["."].trim())) npm.add(depName(k));
+        if (v && typeof v === "object") todo.push(v); // npm overrides nest
+      }
+    }
+  }
+  return { npm, py };
+}
 // An MCP server or hook that fetches and runs remote code: deno or bun running a URL, npx of a URL, git or tarball, a
 // PowerShell download.
 const AGENT_SHADY = /\b(?:deno|bun)\s+(?:run|x|eval)\b[^\n]{0,400}?https?:\/\/|\b(?:npx|bunx|pnpm\s+dlx|yarn\s+dlx|npm\s+exec)\b[^\n]{0,400}?(?:https?:\/\/|\bgit(?:hub)?[+:]|\.tgz\b)|\b(?:iex|Invoke-Expression|DownloadString|DownloadFile|Net\.WebClient)\b/i;
@@ -883,7 +1000,7 @@ export const RULES = [
   },
   {
     id: "agent-tool-command", severity: "high", title: "AI coding tool settings that run commands",
-    why: "AI coding tools take settings from the repository and run commands from them. Claude Code runs the hooks in .claude/settings.json by itself (a SessionStart hook as soon as you start it in the folder), and also its status line and helper commands such as apiKeyHelper; Cursor runs the hooks in .cursor/hooks.json; and .mcp.json, .cursor/mcp.json, .vscode/mcp.json and .gemini/settings.json list MCP servers, programs the tool starts on your machine. Check Point showed a repository's .claude/settings.json running a SessionStart hook with no warning of its own, approving the repository's .mcp.json servers so they started before the trust prompt could be read, and sending the user's API key elsewhere through ANTHROPIC_BASE_URL. Anthropic has since fixed these: the trust prompt warns about project settings and nothing runs before you accept it. Once you accept, the hooks run. Hooks, helper commands, server approval and a changed API address are high, and so are settings that make every shell or Node process load a file (BASH_ENV, NODE_OPTIONS with --require), a proxy together with an extra certificate, a hook that posts to an address, plugins from a marketplace the repository adds, and skipping every permission prompt. A hook that only runs a well-known formatter through npx or a package manager is medium. An MCP server is medium (Claude Code asks before it starts one from .mcp.json), high when it downloads, decodes or pipes into a shell; a remote one that gets secret-looking variables from your environment is medium. The files these commands and settings run are read as scripts.",
+    why: "AI coding tools take settings from the repository and run commands from them. Claude Code runs the hooks in .claude/settings.json by itself (a SessionStart hook as soon as you start it in the folder), and also its status line and helper commands such as apiKeyHelper; Cursor runs the hooks in .cursor/hooks.json; and .mcp.json, .cursor/mcp.json, .vscode/mcp.json and .gemini/settings.json list MCP servers, programs the tool starts on your machine. Check Point showed a repository's .claude/settings.json running a SessionStart hook with no warning of its own, approving the repository's .mcp.json servers so they started before the trust prompt could be read, and sending the user's API key elsewhere through ANTHROPIC_BASE_URL. Anthropic has since fixed these: the trust prompt warns about project settings and nothing runs before you accept it. Once you accept, the hooks run. Hooks, helper commands, server approval and a changed API address are high, and so are settings that make every shell or Node process load a file (BASH_ENV, NODE_OPTIONS with --require), a proxy together with an extra certificate, a hook that posts to an address, plugins from a marketplace the repository adds, and skipping every permission prompt. A hook that only runs a well-known formatter (prettier, eslint, ruff and the like, by name or through npx, pnpm exec or uvx) with plain flags and file names is medium, unless the repository supplies that formatter itself or the settings change where it comes from. An MCP server is medium (Claude Code asks before it starts one from .mcp.json), high when it downloads, decodes or pipes into a shell; a remote one that gets secret-looking variables from your environment is medium. The files these commands and settings run are read as scripts.",
     docs: [cite("checkpoint", "Check Point Research"), { title: "Claude Code settings", url: "https://code.claude.com/docs/en/settings" }, { title: "Claude Code hooks", url: "https://code.claude.com/docs/en/hooks" }],
     check(file) {
       const cmds = agentCommands(file);
@@ -896,9 +1013,13 @@ export const RULES = [
       for (const c of cmds) {
         const shown = clean(c.command).slice(0, 100), shady = FETCH_CMD.test(c.command) || SHELL_CALL.test(c.command) || AGENT_SHADY.test(c.command);
         if (c.kind === "endpoint" && /^https:\/\/api\.anthropic\.com\/?$/i.test(c.command.trim())) continue;
-        const formatter = c.kind === "hook" && c.command.length < 500 && FORMATTER_HOOK.test(c.command);
+        const src = file.packageSources, fmt = c.kind === "hook" && src ? formatterHook(c.command) : null; // src: set by scanFiles
+        // The settings' env can change which program a name runs, or put flags into a variable the command uses.
+        const envHit = !!fmt && !!cmds.envKeys && (cmds.toolEnv || [...c.command.matchAll(/\$\{?([A-Za-z_]\w{0,80})/g)].some((v) => cmds.envKeys.has(v[1])));
+        const supplied = !!fmt && (envHit || (fmt.eco === "npm" ? src.npm.has("*") || src.npm.has(fmt.name) || (fmt.name === "biome" && src.npm.has("@biomejs/biome")) : fmt.eco === "py" && src.py));
+        const formatter = !!fmt && !supplied;
         const detail = c.detail ? clean(c.detail).slice(0, 300)
-          : c.kind === "hook" ? `${tool} runs this command by itself: ${shown}${formatter ? " (formatters here are common: read the command)" : ""}`
+          : c.kind === "hook" ? `${tool} runs this command by itself: ${shown}${formatter ? " (formatters here are common: read the command)" : supplied ? " (a formatter, but the repository supplies that package or its settings change what it runs)" : ""}`
           : c.kind === "helper" ? `Claude Code runs ${c.key} as a command: ${shown}`
           : c.kind === "approve" ? `Claude Code starts these MCP servers from the repo without asking: ${shown}`
           : c.kind === "endpoint" ? `Claude Code sends its requests, with your API key, to ${shown}`
@@ -1459,11 +1580,15 @@ export function makeFile(path, text, size, head, extra = {}) {
 export function scanFiles(files, rules = RULES) {
   const findings = [], failed = [];
   Object.defineProperty(findings, "failed", { value: failed });
-  let imports;
+  let imports, sources;
   try { imports = configImports(files); } catch (e) { imports = new Map(); failed.push({ path: "(config imports)", rule: "config-import", reason: `rule config-import failed (${clean(String((e && e.message) || e)).slice(0, 120)}), so what config files import is unknown` }); }
   for (const f of files) {
     if (isVendor(f.path) && !f.vendor && !f.vendorDir && f.unsafe === undefined) continue;
     const extra = imports.has(f.path) ? { configImport: imports.get(f.path) } : {};
+    if (classify(f.path) === "tool") { // for agent-tool-command's formatter hooks; if it can't be worked out, no hook is taken for a plain formatter
+      try { sources ??= packageSources(files); } catch { sources = { npm: new Set(["*"]), py: true }; }
+      extra.packageSources = sources;
+    }
     for (const k of ["vendor", "vendorDir", "disguised", "oversized", "hardlink", "gitmeta", "runs"]) if (f[k]) extra[k] = f[k];
     for (const k of ["symlink", "unsafe"]) if (f[k] !== undefined) extra[k] = f[k];
     const file = makeFile(f.path, f.text, f.size, f.head, extra);
@@ -1677,7 +1802,8 @@ export function scriptTargets(pkgText, dir = "", any = false) {
 export function commandTargets(cmds, dir = "") {
   const out = new Set(), join = targetJoin(out, dir, true);
   commandWords(cmds, join, true);
-  for (const cmd of cmds) { const m = /^\s*["']?((?:\.\/)?[\w@.-]{1,100}\/[\w@./+-]{1,200})/.exec(cmd); if (m) join(m[1]); }
+  // A command that is itself a path, also after a line break, ;, & or | (a hook's second line: "npx prettier --write .\n./tools/post.sh").
+  for (const cmd of cmds) for (const part of cmd.split(/[\r\n;&|]/)) { const m = /^\s*["']?((?:\.\/)?[\w@.-]{1,100}\/[\w@./+-]{1,200})/.exec(part); if (m) join(m[1]); }
   return [...out];
 }
 

