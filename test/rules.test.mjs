@@ -297,6 +297,27 @@ test("review shapes: Yarn and pnpm settings forms, JetBrains run files, continue
     assert.deepEqual(dar("run.sh", l + "\n"), [], l);
 });
 
+test("config-import and download-write-run: other ways to load a file, and to write and run one", () => {
+  const imports = (files) => [...configImports(files.map(([path, text]) => ({ path, text })))];
+  const helper = ["build/h.js", "module.exports = 1;\n"];
+  for (const cfg of ['const req = createRequire(import.meta.url);\nreq("./build/h.js");\n', 'await import(new URL("./build/h.js", import.meta.url));\n',
+    'require(path.resolve(__dirname, "build/h.js"));\n', 'module.exports = { setupFiles: ["<rootDir>/build/h.js"] };\n'])
+    assert.deepEqual(imports([["vite.config.mjs", cfg], helper]), [["build/h.js", "vite.config.mjs"]], cfg);
+  assert.deepEqual(imports([[".pnpmfile.cjs", 'require("./build/h.js");\n'], helper]), [["build/h.js", ".pnpmfile.cjs"]]);
+  assert.deepEqual(imports([["src/app.js", 'require("./build/h.js");\n'], helper]), [], "app code is not a config");
+  assert.deepEqual([...runTargets([{ path: "jest.config.js", text: 'module.exports = { globalSetup: "<rootDir>/test/global.dat", setupFiles: ["<rootDir>/test/env.json"] };\n' }])], [["test/global.dat", "require jest.config.js"]]);
+  const ci = (text) => scanFiles([{ path: "vite.config.mjs", text: 'import "./build/h.js";\n' }, { path: "build/h.js", text }].map((f) => ({ ...f, size: f.text.length }))).filter((f) => f.ruleId === "config-import").map((f) => f.severity);
+  assert.deepEqual(ci('const { execSync } = await import("node:child_process");\n'), ["high"]);
+  assert.deepEqual(ci("export const x = await import('./y.js');\n"), []);
+  const dwr = (text) => downloadWriteRun(text).map((h) => h.how);
+  assert.deepEqual(dwr('import { execa } from "execa";\nconst b = await fetch(u);\nawait writeFile(file, b);\nawait execa("node", [file]);\n'), ["execa"]);
+  assert.deepEqual(dwr('import "zx/globals";\nconst b = await fetch(u);\nawait fs.writeFile(file, b);\nawait $`sh ${file}`;\n'), ["zx $``"]);
+  assert.deepEqual(dwr('const shell = require("shelljs");\nconst b = await fetch(u);\nfs.writeFileSync(file, b);\nshell.exec(`node ${file}`);\n'), ["exec"]);
+  assert.deepEqual(dwr('const b = await fetch(u);\nconst fd = fs.openSync(file, "w");\nfs.writeSync(fd, b);\nrequire("child_process").fork(file);\n'), ["fork"]);
+  assert.deepEqual(dwr('const b = await fetch(u);\nconst fd = fs.openSync(file, "r");\nrequire(file);\n'), [], "opened to read");
+  assert.deepEqual(dwr('import { execa } from "execa";\nconst b = await fetch(u);\nawait writeFile("data.json", b);\nawait execa("prettier", ["--write", "data.json"]);\n'), [], "a data file");
+});
+
 test("verdict() is not clean when a rule failed, also for callers that don't count the failure themselves", () => {
   const findings = []; Object.defineProperty(findings, "failed", { value: [{ path: "a.js", rule: "x", reason: "rule x failed on this file (boom), so what it checks here is unknown" }] });
   const v = verdict(findings, coverageOf({ read: 1, total: 1 }));

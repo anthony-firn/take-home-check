@@ -472,8 +472,8 @@ function joinContinued(lines) {
 }
 const FETCH_CMD = /\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|certutil|bitsadmin)\b/i;
 const SHELL_CALL = /\b(child_process|execSync|spawnSync|exec\(|spawn\(|eval\(|new Function|atob\(|base64|\|\s*(ba|z)?sh\b|\bnode\s+-e|\bpython3?\s+-c)/i;
-const CONFIG_IMPORT_RUNS_SRC = String.raw`\b(?:require\s*\(\s*['"](?:node:)?child_process['"]\s*\)|from\s+['"](?:node:)?child_process['"]|(?:execSync|spawnSync|execFileSync)\s*\()|(?<![\w.$])eval\s*\(|new\s+Function\b`;
-const NETWORK = /\b(fetch\s*\(|axios|XMLHttpRequest|https?\.(get|request)\s*\(|require\(\s*['"](node:)?https?['"]\s*\)|from\s+['"](node:)?https?['"]|got\s*\(|node-fetch|WebSocket\s*\()/;
+const CONFIG_IMPORT_RUNS_SRC = String.raw`\b(?:require\s*\(\s*['"](?:node:)?child_process['"]\s*\)|from\s+['"](?:node:)?child_process['"]|import\s*\(\s*['"](?:node:)?child_process['"]\s*\)|(?:execSync|spawnSync|execFileSync)\s*\()|(?<![\w.$])eval\s*\(|new\s+Function\b`;
+const NETWORK = /\b(fetch\s*\(|axios|XMLHttpRequest|https?\.(get|request)\s*\(|require\(\s*['"](node:)?https?['"]\s*\)|from\s+['"](node:)?https?['"]|import\s*\(\s*['"](node:)?https?['"]\s*\)|got\s*\(|node-fetch|WebSocket\s*\()/;
 // .exec( counts unless its receiver is plainly a regular expression (/x/g.exec, re.exec, urlRegex.exec, NAME_RE.exec):
 // RegExp's exec runs nothing, and child_process's exec needs child_process named somewhere, which counts by itself.
 const RUNS_STRINGS = /(?<![\w.$])eval\s*(?:\?\.\s*)?\(|\(\s*0\s*,\s*eval\s*\)|globalThis\.eval|new\s+Function|(?<![\w.$])Function\s*\(\s*['"`]|child_process|execSync|(?<!\/[dgimsuvy]{0,8}|(?<![\w$])(?:re|rx|regex|regexp|pattern)|[a-z\d_$](?:Re|RE|Rx|Regex|RegExp|Regexp|REGEX|Pattern|PATTERN))\.exec\(|(?<![\w.])exec\s*\(|vm\.run/;
@@ -729,17 +729,33 @@ const AGENT_SHADY = /\b(?:deno|bun)\s+(?:run|x|eval)\b[^\n]{0,400}?https?:\/\/|\
 // config, and the config runs what it imports. Returns Map(imported path -> config path); only files of the scan count.
 const CONFIG_IMPORT = /\b(?:from|import|require)\s*(?:\(\s*)?['"`](\.{1,2}\/[^'"`\n]{1,300})['"`]/g;
 const IMPORT_EXT = ["", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", "/index.js", "/index.mjs", "/index.cjs", "/index.ts"];
+// Other ways a config names a local file it loads: import(new URL("./x", import.meta.url)), require(path.resolve(__dirname,
+// "x")) and a test runner's "<rootDir>/x" strings (jest's setupFiles and globalSetup); and the function createRequire makes.
+const CONFIG_LOADS = /\bnew\s+URL\s*\(\s*['"`](\.{1,2}\/[^'"`\n]{1,300})['"`]\s*,\s*import\.meta\.url|\brequire\s*\(\s*(?:path\s*\.\s*)?(?:resolve|join)\s*\(\s*__dirname\s*,\s*['"`]([^'"`\n]{1,300})['"`]\s*\)|['"`]<rootDir>\/([^'"`\n]{1,300})['"`]/g;
+const CREATE_REQUIRE = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]{0,60})\s*=\s*(?:module\s*\.\s*)?createRequire\s*\(/g;
+// What loads with the config: a config file, or a .pnpmfile.cjs (pnpm runs it on every install). Returns relative names.
+const loadsWithConfig = (path) => classify(path) === "config" || PM_RUNS.test(base(path.toLowerCase()));
+export function configSpecs(text) {
+  const out = [];
+  for (const re of [CONFIG_IMPORT, CONFIG_LOADS]) for (const m of text.matchAll(re)) { if (out.length >= 200) return out; out.push(m[1] ?? m[2] ?? m[3]); }
+  let aliases = 0;
+  for (const a of text.matchAll(CREATE_REQUIRE)) {
+    if (a[1] === "require") continue; // already read above
+    if (++aliases > 4) break; // each name is one more pass over the file
+    for (const m of text.matchAll(new RegExp(`(?<![\\w$.])${a[1].replace(/\$/g, "\\$")}\\s*\\(\\s*['"\`](\\.{1,2}\\/[^'"\`\\n]{1,300})['"\`]`, "g"))) { if (out.length >= 200) return out; out.push(m[1]); }
+  }
+  return out;
+}
 export function configImports(files) {
-  const have = new Set(files.filter((f) => f.text !== undefined).map((f) => f.path)), out = new Map();
+  const have = new Map(files.filter((f) => f.text !== undefined).map((f) => [f.path, f])), out = new Map();
+  const code = (c) => have.has(c) && (JS_EXT.has(ext(c)) || have.get(c).runs); // a .dat file read as a script counts (runTargets)
   for (const f of files) {
-    if (f.text === undefined || f.vendor || classify(f.path) !== "config") continue;
+    if (f.text === undefined || f.vendor || !loadsWithConfig(f.path)) continue;
     const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "";
-    let n = 0;
-    for (const m of f.text.matchAll(CONFIG_IMPORT)) {
-      if (++n > 200) break;
-      const p = joinRel(dir, m[1].replace(/[?#].*$/, ""));
-      const t = p && IMPORT_EXT.map((e) => p + e).find((c) => have.has(c) && JS_EXT.has(ext(c)));
-      if (t && t !== f.path && classify(t) !== "config" && !out.has(t)) out.set(t, f.path); // a config it imports is read as one
+    for (const spec of configSpecs(f.text)) {
+      const p = joinRel(dir, spec.replace(/[?#].*$/, ""));
+      const t = p && IMPORT_EXT.map((e) => p + e).find(code);
+      if (t && t !== f.path && !loadsWithConfig(t) && !out.has(t)) out.set(t, f.path); // a config it imports is read as one
     }
   }
   return out;
@@ -749,8 +765,10 @@ export function configImports(files) {
 // first argument of the write: a plain name (file, this.out) or the file names in its strings (path.join(dir, "a.js")).
 // require, import(), fork, a Worker, eval, Function and vm run what they are given; spawn and exec only when the file is
 // the program, or follows node, sh, python and the like.
-const WRITE_CALL = /(?<![\w$])(?:writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|Bun\.write|outputFileSync|outputFile)\s*\(/g;
-const LOAD_CALL = /(?<![\w$])(?:require|import|fork|Worker|eval|Function|runInThisContext|runInNewContext|Script|execFileSync|execFile|execSync|exec|spawnSync|spawn)\s*\(/g;
+const WRITE_CALL = /(?<![\w$])(?:writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|Bun\.write|outputFileSync|outputFile|openSync|(?:fs|fsp|promises)\s{0,20}\.\s{0,20}open)\s*\(/g;
+// execa and shelljs's exec run programs as child_process does, and zx's $`...` runs a shell command.
+const LOAD_CALL = /(?<![\w$])(?:require|import|fork|Worker|eval|Function|runInThisContext|runInNewContext|Script|execaCommandSync|execaCommand|execaSync|execaNode|execa|execFileSync|execFile|execSync|exec|spawnSync|spawn)\s*\(|(?<![\w$])\$\s*`/g;
+const RUNS_PROGRAMS = /child_process|\bexeca\b|\bshelljs\b|\bzx\b/;
 const DATA_FILE = /\.(?:json|txt|md|csv|log|html?|css|svg|png|jpe?g|gif|webp|ico|pdf|zip|gz|tgz|tar|xml|ya?ml|map|lock)$/i;
 const INTERPRETER = /(?:^|[\s"'`[(,])(?:node|nodejs|bun|deno|sh|bash|zsh|dash|python[\d.]{0,4}|pwsh|powershell(?:\.exe)?|cmd(?:\.exe)?|process\.execPath)(?=[\s"'`,\])]|$)/;
 const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -781,6 +799,7 @@ export function downloadWriteRun(text) {
   for (const m of text.matchAll(WRITE_CALL)) {
     if (names.length >= 20) break;
     const arg = callArgs(text, m.index + m[0].length, true).trim();
+    if (/open(?:Sync)?\s*\($/.test(m[0]) && !/,\s*['"`][wa]\+?x?['"`]/.test(callArgs(text, m.index + m[0].length, false))) continue; // open for reading
     if (/^[A-Za-z_$][\w$]{0,60}(?:\.[A-Za-z_$][\w$]{0,60}){0,3}$/.test(arg) && !dataName(text, arg, m.index)) names.push({ at: m.index, what: arg, src: `(?<![\\w$.])${escRe(arg)}(?![\\w$])` });
     for (const x of arg.matchAll(/['"`]([^'"`\n]{1,200})['"`]/g)) {
       const b = x[1].split(/[\\/]/).pop();
@@ -788,14 +807,16 @@ export function downloadWriteRun(text) {
     }
   }
   if (!names.length) return [];
-  const out = [], child = /child_process/.test(text); let k = 0, re = null;
+  const out = [], child = RUNS_PROGRAMS.test(text); let k = 0, re = null;
   for (const m of text.matchAll(LOAD_CALL)) {
     if (out.length >= LIMITS.maxPerRuleFile) break;
     if (k < names.length && names[k].at < m.index) { while (k < names.length && names[k].at < m.index) k++; re = new RegExp(names.slice(0, k).map((w) => w.src).join("|")); }
     if (!re) continue;
-    const how = m[0].replace(/\s*\($/, ""), args = callArgs(text, m.index + m[0].length, false), hit = re.exec(args);
+    const zx = m[0].startsWith("$"), how = zx ? "zx $``" : m[0].replace(/\s*\($/, "");
+    const args = zx ? text.slice(m.index + m[0].length, m.index + m[0].length + 300).split("`")[0] : callArgs(text, m.index + m[0].length, false), hit = re.exec(args);
     if (!hit || /^\s*['"`][^'"`]*\.(?:json|txt|css|html?)['"`]\s*$/.test(args)) continue; // require("./data.json") loads data
-    if (/^(?:exec|spawn)/.test(how)) { // the program itself, or a file given to node, sh, python...
+    if (zx) { if (!INTERPRETER.test(" " + args) && !new RegExp(`^\\s*(?:\\$\\{\\s*)?(?:[\\w.\\/-]*\\/)?${escRe(hit[0])}`).test(args)) continue; } // $`sh ${file}`
+    else if (/^(?:exec|spawn)/.test(how)) { // the program itself, or a file given to node, sh, python...
       const before = text.slice(Math.max(0, m.index - 40), m.index);
       if (!(child || /\bBun\.$/.test(before)) || /(?:[/)\]]|(?<![\w$])(?:re|rx|regex|regexp|pattern)|(?:Re|RE|Rx|Regex|RegExp|Pattern))\.$/.test(before)) continue; // regex.exec()
       const first = callArgs(args, 0, true).trim(), name = escRe(hit[0]);
@@ -1004,17 +1025,17 @@ export const RULES = [
   },
   {
     id: "config-import", severity: "high", title: "Config file loads a local file that downloads or starts programs",
-    why: "Tools run their config file every time you start the dev server, build, test or lint, and the config runs the local files it imports. Trend reports malware appended to config files; moving it into a second file the config imports keeps the config itself clean. A file a config imports (one level, from the repository) is held to the config's standard: a network call, a child process or running text as code there is high.",
+    why: "Tools run their config file every time you start the dev server, build, test or lint, and the config runs the local files it imports. Trend reports malware appended to config files; moving it into a second file the config imports keeps the config itself clean. A file a config or a .pnpmfile.cjs loads (one level, from the repository) is held to the config's standard: a network call, a child process or running text as code there is high.",
     docs: [cite("trend", "Trend research"), { title: "Vite: configuring Vite", url: "https://vite.dev/config/" }],
     check(file) {
       if (!file.configImport || !isCodeKind(file.kind) || file.kind === "shell") return [];
-      const detail = `${file.configImport} imports this file, so it runs with the config`;
+      const detail = PM_RUNS.test(base(file.configImport.toLowerCase())) ? `${file.configImport} loads this file, and pnpm runs that on every install` : `${file.configImport} imports this file, so it runs with the config`;
       return lineScan(file, CONFIG_IMPORT_RUNS, () => ({ detail }));
     },
   },
   {
     id: "download-write-run", severity: "high", title: "Downloads, saves a file and runs it",
-    why: "A file that fetches something, writes it to disk and then loads or runs the file it wrote runs code nobody can read in the repository: the code arrives when you start the project. Unit 42 reports BeaverTail downloading the first stage of InvisibleFerret, and Python to run it. It is rare in ordinary project code (installers in node_modules are not read). The file is matched by name: written with writeFile, createWriteStream or Bun.write and then passed to require, import(), fork, a Worker, eval, spawn or exec.",
+    why: "A file that fetches something, writes it to disk and then loads or runs the file it wrote runs code nobody can read in the repository: the code arrives when you start the project. Unit 42 reports BeaverTail downloading the first stage of InvisibleFerret, and Python to run it. It is rare in ordinary project code (installers in node_modules are not read). The file is matched by name: written with writeFile, createWriteStream, fs.open for writing or Bun.write and then passed to require, import(), fork, a Worker, eval, spawn, exec, execa, shelljs's exec or zx's $.",
     docs: [cite("unit42-2024", "Unit 42 (2024)"), { title: "Node.js require", url: "https://nodejs.org/api/modules.html#requireid" }],
     check(file) {
       if (!isCodeKind(file.kind) || file.kind === "shell") return [];
@@ -2103,6 +2124,10 @@ export function runTargets(files, paths) {
       continue;
     }
     if (!code(f.path) && !f.runs) continue;
+    if (loadsWithConfig(f.path)) for (const spec of configSpecs(f.text)) { // jest's "<rootDir>/x.dat", createRequire, new URL
+      const t = joinRel(dir, spec.replace(/[?#].*$/, ""));
+      if (t && base(t).includes(".") && !LOADS_AS_DATA.has(ext(t)) && !out.has(t)) out.set(t, `require ${f.path}`);
+    }
     for (const m of f.text.matchAll(REQUIRE_REL)) {
       const t = joinRel(dir, m[1] ?? m[3] ?? m[2].match(/['"`][^'"`]*['"`]/g).map((x) => x.slice(1, -1)).join("/"));
       if (t && !(base(t).includes(".") && LOADS_AS_DATA.has(ext(t)) && !(JS_EXT.has(ext(t)) && !code(t))) && !out.has(t)) out.set(t, `require ${f.path}`);

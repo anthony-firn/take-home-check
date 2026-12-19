@@ -2093,5 +2093,70 @@
   "what": "formatter hooks through npx, pnpm exec and uvx",
   "max": "medium",
   "incomplete": false
+ },
+ "M62": {
+  "what": "a config imports a file that imports node:child_process dynamically",
+  "rule": "config-import",
+  "min": "high"
+ },
+ "M63": {
+  "what": "a config loads a file through createRequire",
+  "rule": "config-import",
+  "min": "high"
+ },
+ "M63b": {
+  "what": "a config imports a file through new URL(..., import.meta.url)",
+  "rule": "config-import",
+  "min": "high"
+ },
+ "M64": {
+  "what": "a config requires a file through path.resolve(__dirname, ...)",
+  "rule": "config-import",
+  "min": "high"
+ },
+ "M65": {
+  "what": "a jest config's setupFiles entry",
+  "rule": "config-import",
+  "min": "high"
+ },
+ "M65b": {
+  "what": "a jest config's globalSetup .dat file is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "K-jest": {
+  "what": "a jest config with a test setup file and a Vite config that reads package.json through createRequire",
+  "max": "none",
+  "incomplete": false
+ },
+ "M66": {
+  "what": "downloads, writes and runs the file with execa",
+  "rule": "download-write-run",
+  "min": "high"
+ },
+ "M67": {
+  "what": "downloads, writes and runs the file with zx",
+  "rule": "download-write-run",
+  "min": "high"
+ },
+ "M68": {
+  "what": "downloads, writes and runs the file with shelljs",
+  "rule": "download-write-run",
+  "min": "high"
+ },
+ "M69": {
+  "what": "downloads, writes through a file descriptor and forks the file",
+  "rule": "download-write-run",
+  "min": "high"
+ },
+ "K-dl2": {
+  "what": "a script that downloads JSON, formats it with execa and adds it with shelljs",
+  "max": "medium",
+  "incomplete": false
+ },
+ "M70": {
+  "what": "a .pnpmfile.cjs requires a file that starts a program",
+  "rule": "config-import",
+  "min": "high"
  }
 }
