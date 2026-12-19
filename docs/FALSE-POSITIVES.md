@@ -27,6 +27,25 @@ It stays high on purpose. A template string is not inert: the same file can pass
 
 None of these findings is malware. Every high is either an honest use of a technique the rules look for (a `curl | sh` installer, a folder-open task, a committed `.exe`) or text that only looks like one (padding inside a string, bundled code). Mediums are mostly `packed-line`, `child-process` and `eval-dynamic` in build scripts, tests and bundles. VS Code and Next.js also pass the 20,000-file limit, so their scans are incomplete. Two harmless shapes are rated lower: padding followed only by comment text (`// ###    ###` banners, aligned comments, lines inside a JSDoc-style `/* */` comment) is low, and a "long comment" that starts inside a string or a regular expression (bundled code) is medium. A regular expression's `.exec(` doesn't count as running code, unless the file sets that name to something that isn't a regular expression. Versions 0.1.1 to 0.1.5 lowered more than that, including some real hidden code (0.1.4 and 0.1.5 only code after a `//` that ends a regular expression). 0.1.6 rates all of it high again, except the shapes listed under [What it doesn't do](#what-it-doesnt-do) (see the [changelog](CHANGELOG.md)). Every attack sample from fourteen adversarial reviews is committed under [`test/attacks`](test/attacks), with the rule that must catch it and the lowest rating that rule may give, and CI fails if any is rated lower, a harmless control higher, or a scan that must say Incomplete doesn't.
 
+## Ordinary setups and the rules for other tools' files
+
+What `package-manager-hook`, `agent-tool-command`, `config-import` and `download-write-run` give on common setups. Each line is a test: a rule fixture's good twin, a control under `test/attacks` (K-) or a unit test.
+
+| Setup | Result |
+| --- | --- |
+| `.yarnrc.yml` with `nodeLinker`, `enableTelemetry` and similar settings; `pnpm-workspace.yaml` with `packages`; an `.npmrc` with a registry | nothing |
+| A Yarn 2 to 4 project that commits Yarn as `yarnPath: .yarn/releases/yarn-4.5.3.cjs`, and its plugins under `.yarn/plugins` | low (K-yarn3) |
+| A `.pnpmfile.cjs` that rewrites dependencies | medium |
+| `.mcp.json` with a remote (`url`) server; VS Code settings without MCP servers | nothing (K-mcp) |
+| `.mcp.json` with a server started by `npx` | medium (K-mcp-npx) |
+| `.claude/settings.json` with only permissions and a model | nothing |
+| `.claude/settings.json` or `.cursor/hooks.json` with any hook, even a formatter | high, on purpose: it runs without asking once the folder is trusted |
+| A `Makefile` that only builds and tests (`curl -o` included) | nothing (K-make) |
+| A `Makefile` target that pipes an installer into `sh` | high, as in a `package.json` script |
+| `next.config.js` importing the env schema (create-t3-app); a Vite config importing aliases; a Tailwind config requiring its colors | nothing (K-t3, and the `config-import` fixture) |
+| A server that downloads JSON, caches it and requires the JSON; a script that downloads a zip and unzips it | nothing (K-dl, and a unit test) |
+| A script that downloads a program and runs it (a tool binary, an installer) | high: read where it comes from |
+
 Reading a result:
 
 - **Read every high** in a plain text viewer (not VS Code) at the line given. Highs in files that npm, VS Code or git act on by themselves (`package.json` scripts, `.vscode`, config files, git hooks) matter most.

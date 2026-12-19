@@ -130,6 +130,7 @@ A VM or container protects your machine, but it won't tell you the repo is hosti
 
 - **It is a heuristic, not a sandbox or an antivirus.** It matches known tricks in the text of the files it reads. A new trick, or a known one written differently, can get past it: [known bypasses, each with a committed test](docs/LIMITS.md).
 - **It doesn't install or inspect dependencies.** A malicious package that `package.json` names but the repo doesn't hold is invisible to it; use a dependency scanner for that.
+- **It reads the commands only of tools it knows.** `package.json`, Makefiles, VS Code and JetBrains run settings, dev containers, git hooks, package manager settings and the settings of some AI coding tools are read for what they run; other task runners (`justfile`, `Taskfile.yml`, `deno.json`, `.envrc`, `Procfile`) are not. [Which files, and what in them](docs/LIMITS.md#files-other-tools-run-commands-from).
 - **It is best at JavaScript and TypeScript.** Other languages get the general checks (downloads piped to a shell, hidden URLs, compiled files, hidden Unicode).
 - **It reads, it doesn't execute.** Payloads downloaded later, or assembled at run time, only show up through their loaders (eval, child processes, encoded URLs and so on).
 - **What it doesn't read, it lists.** Files over 1.5 MB, encrypted or nested archives and files past its limits make the scan Incomplete (exit 3).

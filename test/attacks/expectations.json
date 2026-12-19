@@ -1849,5 +1849,26 @@
   "what": "an Express server that caches downloaded JSON, requires the JSON and saves uploads",
   "max": "none",
   "incomplete": false
+ },
+ "M27": {
+  "what": "a Makefile recipe that runs a file named through a variable (documented)",
+  "min": "none"
+ },
+ "M28": {
+  "what": "a config import two levels from the download (documented)",
+  "min": "none"
+ },
+ "M29": {
+  "what": "justfile, Taskfile.yml, deno.json tasks, .envrc and Procfile that pipe a download into sh (documented)",
+  "min": "none"
+ },
+ "M30": {
+  "what": "a bunfig.toml preload of a .dat file (documented)",
+  "min": "none"
+ },
+ "M4": {
+  "what": "an MCP server in VS Code settings that pipes a download into sh",
+  "rule": "agent-tool-command",
+  "min": "high"
  }
 }

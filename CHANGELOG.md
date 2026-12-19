@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Closes five ways a repository got a clean result, found by an outside review, and makes a rule that fails stop the scan from passing. Four new rules, so 33 in all.
+
+- **A rule that fails is not a clean result.** If a rule throws on a file, the scan is Incomplete (exit 3) and names the rule and the file, on the command line, in the Action and on the web page. Before, the error was dropped and the file counted as checked.
+- **New rule `package-manager-hook`.** `yarnPath` and `plugins` in `.yarnrc.yml`, `yarn-path` in `.yarnrc`, `pnpmfile` and `globalPnpmfile` in `.npmrc` or `pnpm-workspace.yaml` are high (low for Yarn's own `.yarn/releases` and `.yarn/plugins` files, which Yarn 2 and 3 projects commit), and `.pnpmfile.cjs` is medium, high when it downloads, starts programs or runs text as code. The files these settings name are read as scripts.
+- **New rule `agent-tool-command`.** Hooks, the status line and helper commands in `.claude/settings.json`, approval of the repo's MCP servers and a changed `ANTHROPIC_BASE_URL`, and Cursor hooks are high; MCP servers in `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, VS Code settings and `.gemini/settings.json` are medium, high when they download, decode or pipe into a shell. Source: Check Point Research (Feb 2026), added to the README.
+- **New rule `config-import`.** A local file a config file imports is held to the config's standard: a network call, a child process or running text as code in it is high.
+- **New rule `download-write-run`.** Code that downloads, writes a file and then requires, imports, forks or runs that file is high.
+- **`download-and-run` reads Makefiles, JetBrains run configurations and AI tool settings,** and decodes JSON escapes and XML entities first, so `\u007c sh` is a pipe.
+- **More is followed and read as scripts:** the files that AI tool hooks, MCP servers and Makefile recipe lines run, and the file a package manager setting names. Makefiles, AI tool settings and JetBrains `.idea` files are setup files, read before the file cap.
+- **docs/LIMITS.md** has a table of the other tools' files, with what is found in them and what is not, and its longest item (6,571 characters on one line) is split into short ones. Three remaining gaps have documented samples: a Makefile recipe through a variable (M27), a config import two levels deep (M28), and task runners and preloads it doesn't read (`justfile`, `Taskfile.yml`, `deno.json`, `.envrc`, `Procfile`, `bunfig.toml`: M29, M30).
+- **docs/FALSE-POSITIVES.md** lists what the new rules give on common setups.
+- **Gate:** samples M1 to M26, controls K-make, K-yarn3, K-pnpm, K-mcp, K-mcp-npx, K-t3 and K-dl, and timing tests for each new reader. Decoding escapes in `.vscode` and dev container files now writes into one buffer: the old `replace()` took 10 times as long for 4 times the input.
+
 ## 0.2.1 (2026-12-07)
 
 Fixes a regression in 0.2.0 that the seventeenth review found. Nothing else changes.
