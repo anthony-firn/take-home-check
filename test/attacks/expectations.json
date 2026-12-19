@@ -2391,5 +2391,75 @@
   "what": "plugins in an indented document after a quoted value continued at column 0: tools/p.dat is read as a script",
   "rule": "child-process",
   "min": "medium"
+ },
+ "M101": {
+  "what": "an alias used as a key (*p :) for an anchored plugins value: the file uses YAML this check doesn't follow",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M102": {
+  "what": "an alias used as a key in a flow mapping ({ initScope: &p plugins, *p : [...] })",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M103": {
+  "what": "an alias used as a key, behind one of Yarn's own plugins (which alone would be low)",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M104": {
+  "what": "an alias used as a key, its anchor on a list item",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M105": {
+  "what": "an explicit ? key split into three pieces by escaped line breaks (\"ya\\ rnPa\\ th\")",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M106": {
+  "what": "an explicit ? key split by an escaped line break with an empty line after it",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M107": {
+  "what": "an explicit ? key split by an escaped line break and an empty line, in a flow mapping",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M108": {
+  "what": "an explicit ? plugins key split into three pieces by escaped line breaks",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M109": {
+  "what": "a .yarnrc.yml that starts with \"# yarn lockfile v1\", which Yarn reads with its older grammar (plugins, unsafeHttpWhitelist: share a value)",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M110": {
+  "what": "a plugin path under .yarn/plugins that leaves it with .. (.yarn/plugins/../../tools/p.cjs)",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M111": {
+  "what": "a path: entry under .yarn/plugins that leaves it with .., beside a spec: line",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M112": {
+  "what": "a committed file named like a Yarn release that downloads and runs code: the setting is low (M14), the file itself is high",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M113": {
+  "what": "a tag with no value in a flow list of plugins (plugins: [ !!str ]), which names the settings file's own folder",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "K-yarn-text": {
+  "what": "the names yarnPath and plugins as text in values (a quoted description, a flow list of keywords, initScope: plugins) beside plugins: []",
+  "max": "none",
+  "incomplete": false
  }
 }

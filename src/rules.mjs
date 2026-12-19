@@ -597,26 +597,47 @@ function decodeUrl(s) {
 // its whole value is in the plain form Yarn itself writes: a bare path on the key's line, a block list of "- path:"
 // items (spec: and checksum: lines beside the path, each item naming one path) or of bare paths, or a flow list of bare
 // paths or {path, spec} mappings with no quote, tag or anchor. Only a plain value can rate low (Yarn's own release and
-// plugins, under .yarn/); the files any other value names are rated high, and a value this can't read in full (a quote
-// or a list left open, an alias, a ? key, a mapping where a file goes, a line in a plugins list that isn't a path, spec
-// or checksum, text after the closing ]) is high as unread, and so is the name anywhere else. Nothing here has a length
-// limit: every reading is one forward pass. At most PM_KEEP settings of each sort (plain Yarn's own, the rest) are
-// kept: past that the list is marked capped, package-manager-hook says so with a high finding and runTargets lists the
-// file as not read in full, so filler can't push a setting out of sight.
+// plugins, under .yarn/, with no . or .. folder); the files any other value names are rated high, and a value this can't
+// read in full (a quote or a list left open, a mapping where a file goes, a line in a plugins list that isn't a path,
+// spec or checksum, text after the closing ]) is high as unread, and so is the name anywhere but in a value that is only
+// text. It fails closed where YAML has more than this reads: a file that uses an anchor, an alias or a tag, an explicit
+// ? key, a quoted key over several lines, a flow collection as a key, a second node after a quoted or flow value on its
+// line, or a tab before a line's first character, or a .yarnrc.yml that starts with Yarn's "# yarn lockfile v1" comment
+// (Yarn then reads it with its older grammar), is high as a whole, with no attempt to read those forms. Only space and
+// tab are trimmed, as YAML does (JavaScript's trim() also takes U+00A0, U+FEFF and others, which YAML keeps in a value).
+// A file that doesn't spell a setting's name (PM_SPELL) is not read further: nothing in it can be one. Nothing here has
+// a length limit: every reading is one forward pass. At most PM_KEEP settings of each sort (plain Yarn's own,
+// the rest) are kept: past that the list is marked capped, package-manager-hook says so with a high finding and
+// runTargets lists the file as not read in full, so filler can't push a setting out of sight.
 const PM_FILES = /(?:^|\/)(?:\.yarnrc(?:\.ya?ml)?|\.npmrc|pnpm-workspace\.ya?ml)$/;
 const PM_RUNS = /^\.pnpmfile\.[cm]js$/; // pnpm runs these on every install, by name
 // The names, for the backstop: yarnPath and pnpmfile anywhere (ignorePnpmfile switches it off), plugins as a key (not
 // plugins: [], which adds none), as an explicit "? plugins" key, or alone on a line (a key over several lines).
 const PM_NAME = /yarn-?path|(?<!ignore-?)pnpmfile|["']?plugins["']?\s*:(?!\s*(?:\[\s*\]|\{\s*\})\s*(?:[,}]|$))|\?\s*["']?plugins|^[\s{[,]*["']?plugins["']?\s*$/i;
 const PM_KEY = /^( *)(["']?)(yarnPath|plugins|pnpmfile|globalPnpmfile)\2[ \t]*:/;
-const YARN_RELEASE = /^(?:\.\/)?\.yarn\/releases\/yarn-[\w.+-]{1,64}\.c?js$/, YARN_PLUGIN = /^(?:\.\/)?\.yarn\/plugins\/[\w@.\/+-]{1,200}\.c?js$/;
+// A key that may name a setting: any case, with -, _ or white space anywhere (pnpm may camel-case its keys).
+const pmName = (k) => /^(?:yarnpath|plugins|(?:global)?pnpmfile)$/.test(k.replace(/[\s_-]/g, "").toLowerCase());
+// A setting's name as pmName reads it (letters in order, any case, -, _ or white space between them), or what could
+// make one without its letters: a backslash (an escape) or a tag (pnpm's !!binary decodes to a key).
+const PM_SPELL = /[\\!]|y[\s_-]*a[\s_-]*r[\s_-]*n[\s_-]*p[\s_-]*a[\s_-]*t[\s_-]*h|p[\s_-]*(?:l[\s_-]*u[\s_-]*g[\s_-]*i[\s_-]*n[\s_-]*s|n[\s_-]*p[\s_-]*m[\s_-]*f[\s_-]*i[\s_-]*l[\s_-]*e)/i;
+// Yarn's own files: a release under .yarn/releases, or a plugin under .yarn/plugins in folders that are not . or ..
+const YARN_RELEASE = /^(?:\.\/)?\.yarn\/releases\/yarn-[\w.+-]{1,64}\.c?js$/, YARN_PLUGIN = /^(?:\.\/)?\.yarn\/plugins\/(?:(?!\.\.?\/)[\w@.+-]{1,200}\/){0,20}[\w@.+-]{1,200}\.c?js$/;
 const yarnOwn = (key, value) => (key === "yarnpath" && YARN_RELEASE.test(value)) || (key === "plugins" && YARN_PLUGIN.test(value));
 const YARN_BARE = /^[\w.\/~+][\w.\/@~+-]*$/; // a path as Yarn writes it: no quote, space, comment, flow or YAML indicator
 const PLAIN_VAL = { path: YARN_BARE, spec: /^(?:"[^"\\]*"|[^\s"'#,[\]{}&*!|>%@`][^\s"'#,[\]{}]*)$/, checksum: /^\w+$/ };
 const PLAIN_ITEM = /^( *)- (?:(path|spec|checksum): (\S+)|([\w.\/~+][\w.\/@~+-]*))$/, PLAIN_ENTRY = /^( *)(path|spec|checksum): (\S+)$/;
-const unquote = (v) => { v = v.trim(); const q = /^(["'])(.*)\1$/.exec(v); return q ? q[2] : v; };
+// YAML's white space is space and tab (and line breaks between lines): trimmed by these, in one pass.
+const yws = (c) => c === 32 || c === 9 || c === 10 || c === 13;
+const ytrimStart = (s) => { let a = 0; while (a < s.length && yws(s.charCodeAt(a))) a++; return a ? s.slice(a) : s; };
+const ytrimEnd = (s) => { let b = s.length; while (b > 0 && yws(s.charCodeAt(b - 1))) b--; return b < s.length ? s.slice(0, b) : s; };
+const ytrim = (s) => ytrimEnd(ytrimStart(s));
+// trim: how the file's reader trims a value (npm's ini uses JavaScript's trim(), YAML only space and tab).
+const unquote = (v, trim = (s) => s.trim()) => { v = trim(v); const q = /^(["'])(.*)\1$/.exec(v); return q ? q[2] : v; };
 // ${NAME:-fallback} is the fallback (Yarn and pnpm read the environment first); ${NAME} alone can't be read here: "".
-const envValue = (v) => { v = v.trim(); const e = /^\$\{\w{1,100}(?::-([^}]{0,500}))?\}$/.exec(v); return e ? unquote(e[1] ?? "") : v; };
+const envValue = (v, trim = (s) => s.trim()) => { v = trim(v); const e = /^\$\{\w{1,100}(?::-([^}]{0,500}))?\}$/.exec(v); return e ? unquote(e[1] ?? "", trim) : v; };
+// Yarn reads a .yarnrc.yml with its own older grammar (several keys may share one value) when its first lines are
+// comments and one of them says "yarn lockfile v1": Yarn's own test, from its syml.ts.
+const YARN_LEGACY = /^(?:#.*(?:\r?\n))*?#\s+yarn\s+lockfile\s+v1\r?\n/i;
 // The text of an .npmrc or .yarnrc line before its comment, outside quotes: # or ; anywhere in .npmrc (npm's ini reads
 // them so), # after a space in .yarnrc.
 const iniCode = (l, npm) => {
@@ -633,35 +654,50 @@ const iniCode = (l, npm) => {
 // scalar), ind, its spaces, and code, its text up to a comment (a block scalar's line whole). A quote opens a scalar
 // only where YAML starts one: after the indentation, "- ", "? ", ": ", a tag or an anchor, and in a flow collection after
 // [ { , and :; " takes \ escapes, ' takes ''. # starts a comment outside quotes, at the line start or after a space or a
-// tab. One pass over each line.
+// tab. One pass over each line. out.odd: the first YAML form this does not follow, { line, what }: an anchor, an alias
+// or a tag where a node starts, an explicit ? key, a quoted scalar over several lines or a flow collection followed by
+// a colon (a key), anything but a colon after a quoted or flow value on its line at block level (js-yaml reads
+// "a: '' b: c" as two pairs), or a tab before the first character of a line at block level (js-yaml takes it as space).
 function yamlLines(lines) {
   const out = []; let q = "", depth = 0, start = true, bs = -1, cont = -1; // bs, cont: a block or plain scalar's lines are more indented than this
-  for (const l of lines) {
-    const ind = /^ */.exec(l)[0].length;
-    if (bs >= 0) { if (!l.trim() || ind > bs) { out.push({ lead: "|", ind, code: l }); continue; } bs = -1; }
-    let lead = q || (depth ? "[" : ""), cut = l.length, i = 0, owner = ind, entry = ind, plain = false, after = -1;
+  let qAt = -1, mlq = -1, flowEnd = false; // qAt: the line the open quote started on; mlq: that line, when a quote over several lines just closed
+  let up = -1; // a line that ended at "key:" or "-": the column its value's lines must be indented past, as YAML counts it
+  const odd = (line, what) => { if (!out.odd) out.odd = { line, what }; };
+  const blank = (l) => { for (let k = 0; k < l.length; k++) if (l[k] !== " " && l[k] !== "\t") return false; return true; };
+  for (let li = 0; li < lines.length; li++) {
+    const l = lines[li], ind = /^ */.exec(l)[0].length;
+    if (bs >= 0) { if (blank(l) || ind > bs) { out.push({ lead: "|", ind, code: l }); continue; } bs = -1; }
+    let lead = q || (depth ? "[" : ""), cut = l.length, i = 0, owner = ind, entry = ind, plain = false, after = -1, closed = false, any = false;
     const was = cont; cont = -1;
     if (!lead) {
-      if (was >= 0 && l.trim() && ind > was && l[ind] !== "#") { lead = "~"; start = false; plain = true; } else start = true;
+      if (was >= 0 && !blank(l) && ind > was && l[ind] !== "#") { lead = "~"; start = false; plain = true; } else start = true;
+      if (!lead && up >= 0 && ind > up) owner = up; // a value on a line of its own belongs to the key above
       if (!lead && /^(?:---|\.\.\.)(?:[ \t]|$)/.test(l)) i = 3;
     }
+    if (!lead || lead === "~") { let k = ind; while (l[k] === " " || l[k] === "\t") k++; if (k < l.length && l[k] !== "#" && l.lastIndexOf("\t", k) >= 0) odd(li, "a tab in the indentation"); }
     for (; i < l.length; i++) {
       const c = l[i];
       if (q) {
         if (q === '"' && c === "\\") i++;
-        else if (c === q) { if (q === "'" && l[i + 1] === "'") i++; else { q = ""; start = false; plain = false; after = i + 1; } }
+        else if (c === q) { if (q === "'" && l[i + 1] === "'") i++; else { q = ""; start = false; plain = false; after = i + 1; closed = !depth; if (qAt !== li) mlq = qAt; } }
         continue;
       }
       if (c === " " || c === "\t") continue;
       if (c === "#" && (i === 0 || l[i - 1] === " " || l[i - 1] === "\t")) { cut = i; break; }
+      any = true;
+      if (mlq >= 0) { if (c === ":") odd(mlq, "a quoted key over several lines"); mlq = -1; }
+      if (closed) { if (c !== ":") odd(li, "a second node after a quoted or flow value"); closed = false; }
+      if (flowEnd) { if (c === ":") odd(li, "a flow collection used as a key"); flowEnd = false; }
       const n = l[i + 1], ws = n === undefined || n === " " || n === "\t";
-      if (start && (c === '"' || c === "'")) { q = c; continue; }
+      if (start && (c === '"' || c === "'")) { q = c; qAt = li; continue; }
+      if (start && (c === "!" || c === "&" || c === "*")) odd(li, c === "!" ? "a tag (!)" : c === "&" ? "an anchor (&)" : "an alias (*)");
+      if (ws && c === "?" && (start || (!depth && !plain))) odd(li, "an explicit key (?)"); // js-yaml also takes one after a quoted or flow value
       if (depth) {
         if (c === "[" || c === "{") { depth++; start = true; }
-        else if (c === "]" || c === "}") { depth--; start = false; }
+        else if (c === "]" || c === "}") { depth--; start = false; closed = !depth; flowEnd = true; }
         else if (c === "," || (c === ":" && (ws || "[]{},".includes(n) || after === i))) start = true;
         else if (start && (c === "!" || c === "&")) { while (i + 1 < l.length && !" \t,[]{}".includes(l[i + 1])) i++; }
-        else start = false;
+        else if (!(start && c === "?" && ws)) start = false;
         plain = false;
         continue;
       }
@@ -675,19 +711,37 @@ function yamlLines(lines) {
       start = false; plain = true;
     }
     if (!q && !depth && plain) cont = lead === "~" ? was : owner;
-    out.push({ lead, ind, code: l.slice(0, cut).trimEnd() });
+    else if (!lead && blank(l)) cont = was; // an empty line (or one of spaces and tabs) inside a plain scalar doesn't end it; a comment does
+    if (q || depth || bs >= 0 || lead) up = -1; else if (any) up = start ? owner : -1;
+    out.push({ lead, ind, code: ytrimEnd(l.slice(0, cut)) });
   }
   return out;
 }
-// A line break inside a quoted scalar folds to a space; in a " one, an escaped line break (\ at the line end) to nothing.
+// A quoted scalar's lines folded as js-yaml folds them: a line break to a space, n empty lines after it to n line
+// breaks, the next line's leading spaces and tabs dropped (a line's trailing ones are kept); in a " scalar an escaped
+// line break (\ at the line end) to nothing, with the empty lines after it.
 function yamlFold(t, dq) {
   if (!t.includes("\n")) return t;
-  const ls = t.split("\n"); let out = "";
+  const ls = t.split("\n"); let out = "", breaks = 0; // breaks: line breaks to write before the next text, -1 after an escaped one
   for (let k = 0; k < ls.length; k++) {
-    let l = ls[k]; const last = k === ls.length - 1;
-    if (k) l = l.trimStart(); if (!last) l = l.trimEnd();
+    const l = k ? ytrimStart(ls[k]) : ls[k], last = k === ls.length - 1;
+    if (k && !last && !l) { if (breaks >= 0) breaks++; continue; }
+    if (k) out += breaks < 0 ? "" : breaks === 1 ? " " : "\n".repeat(breaks - 1);
     let n = 0; if (dq && !last) for (let x = l.length - 1; x >= 0 && l[x] === "\\"; x--) n++;
-    out += n % 2 ? l.slice(0, -1) : last ? l : l + " ";
+    if (n % 2) { out += l.slice(0, -1); breaks = -1; } else { out += l; breaks = 1; }
+  }
+  return out;
+}
+// A plain scalar's lines folded as YAML folds them: spaces and tabs around each line dropped, a line break to a space,
+// n empty lines to n line breaks.
+function yamlPlain(s) {
+  if (!s.includes("\n")) return ytrim(s);
+  let out = "", breaks = 0;
+  for (const raw of s.split("\n")) {
+    const l = ytrim(raw);
+    if (!l) { if (out) breaks++; continue; }
+    if (out) out += breaks <= 1 ? " " : "\n".repeat(breaks - 1);
+    out += l; breaks = 1;
   }
   return out;
 }
@@ -706,7 +760,7 @@ function yamlQuoted(s, i) {
 // A collection holding something this doesn't read (a ? key, two nodes with no comma between, a close that doesn't
 // match) has odd set. One forward pass, the nesting kept in an array: linear in s. Nested more than 1,000 deep (js-yaml
 // reads each level by a call of its own) it is null too, so the value is unread.
-const FLOW_PLAIN = /[^,[\]{}:]*(?::(?![\s,[\]{}]|$)[^,[\]{}:]*)*/y;
+const FLOW_PLAIN = /[^,[\]{}:]*(?::(?![ \t\n\r,[\]{}]|$)[^,[\]{}:]*)*/y;
 function yamlFlow(s, p) {
   const stack = []; let node, has = false, tag = false, at = -1, quoteEnd = -1;
   const put = (n, i) => { if (has) stack[stack.length - 1].odd = true; node = tag ? { t: n } : n; has = true; tag = false; at = i; };
@@ -739,7 +793,7 @@ function yamlFlow(s, p) {
     if (c === "*") { const from = i; while (i + 1 < s.length && !stop.includes(s[i + 1])) i++; put({ alias: s.slice(from, i + 1) }, from); continue; }
     if (c === '"' || c === "'") { const q = yamlQuoted(s, i); if (!q) return null; put({ q: q.text }, i); i = q.end - 1; quoteEnd = q.end; continue; }
     FLOW_PLAIN.lastIndex = i; FLOW_PLAIN.exec(s); const j = Math.max(FLOW_PLAIN.lastIndex, i + 1);
-    put(s.slice(i, j).trim().replace(/\s+/g, " "), i); i = j - 1;
+    put(yamlPlain(s.slice(i, j)), i); i = j - 1;
   }
   return null;
 }
@@ -747,14 +801,27 @@ function yamlFlow(s, p) {
 // alias, after any tags and anchors. null: what this can't read (a quote or a collection left open, text after it, a
 // block scalar here).
 function yamlNode(s) {
-  s = s.trim(); const tag = /^(?:[!&]\S*(?:\s+|$))+/.exec(s);
+  s = ytrim(s); const tag = /^(?:[!&][^ \t\n]*(?:[ \t\n]+|$))+/.exec(s);
   if (tag) s = s.slice(tag[0].length);
   const wrap = (n) => (tag ? { t: n } : n);
-  if (s[0] === "[" || s[0] === "{") { const f = yamlFlow(s, 0); return f && !s.slice(f.end).trim() ? wrap(f.node) : null; }
-  if (s[0] === '"' || s[0] === "'") { const q = yamlQuoted(s, 0); return q && !s.slice(q.end).trim() ? wrap({ q: q.text }) : null; }
+  if (s[0] === "[" || s[0] === "{") { const f = yamlFlow(s, 0); return f && !ytrim(s.slice(f.end)) ? wrap(f.node) : null; }
+  if (s[0] === '"' || s[0] === "'") { const q = yamlQuoted(s, 0); return q && !ytrim(s.slice(q.end)) ? wrap({ q: q.text }) : null; }
   if (s[0] === "*") return { alias: s };
   if (s[0] === "|" || s[0] === ">") return null;
-  return wrap(s.replace(/\s+/g, " "));
+  return wrap(yamlPlain(s));
+}
+// Whether a flow node holds what a text-only value can't: one of the names as a key, a key that is not a scalar, an alias,
+// or something yamlFlow couldn't read. One pass, nesting kept in an array.
+function namesIn(n) {
+  for (const st = [n]; st.length;) {
+    let x = st.pop();
+    while (x && typeof x === "object" && x.t !== undefined) x = x.t;
+    if (!x || typeof x !== "object" || typeof x.q === "string") continue;
+    if (x.alias !== undefined || x.odd) return true;
+    if (Array.isArray(x)) { for (const y of x) st.push(y); continue; }
+    for (const [k, v] of x.pairs || []) { const s = yamlScalar(k); if (s === null || pmName(s)) return true; st.push(v); }
+  }
+  return false;
 }
 const yamlScalar = (n) => (typeof n === "string" ? n : n && typeof n.q === "string" ? n.q : n && n.t !== undefined ? yamlScalar(n.t) : null);
 // "key: rest" at the start of t (a key of a block mapping): [key, rest] or null. A quoted key ends at its quote.
@@ -762,13 +829,14 @@ function yamlEntry(t) {
   if (t[0] === '"' || t[0] === "'") { const q = yamlQuoted(t, 0); const m = q && /^[ \t]*:(?:[ \t]+|$)/.exec(t.slice(q.end)); return m ? [q.text, t.slice(q.end + m[0].length)] : null; }
   if (/^[-?:,[\]{}#&*!|>'"%@`]/.test(t)) return null;
   const m = /:(?:[ \t]|$)/.exec(t);
-  return m ? [t.slice(0, m.index).trim(), t.slice(m.index + 1).trimStart()] : null;
+  return m ? [ytrim(t.slice(0, m.index)), ytrimStart(t.slice(m.index + 1))] : null;
 }
 const plainFlowItem = (x) => (typeof x === "string" ? YARN_BARE.test(x)
   : !!x && !!x.pairs && !x.odd && x.pairs.filter(([k]) => k === "path").length === 1 && x.pairs.every(([k, v]) => typeof k === "string" && typeof v === "string" && !!PLAIN_VAL[k] && PLAIN_VAL[k].test(v)));
 export const PM_KEEP = 400;
 export function pmSettings(file) {
   const ini = !/\.ya?ml$/.test(file.lpath), out = [], seen = new Set(), unreadAt = new Set(); // seen: lines read in full
+  if (!PM_SPELL.test(file.text)) return out;
   const raw = file.lines.map((l, i) => (i ? l : l.replace(/^\uFEFF/, "")));
   const kept = [0, 0]; // settings kept of each sort (plain Yarn's own, the rest)
   const add = (i, key, value, plain) => {
@@ -777,25 +845,49 @@ export function pmSettings(file) {
     if (kept[k] < PM_KEEP) { kept[k]++; out.push({ line: i + 1, key, value, own }); }
     else if (!out.capped) Object.defineProperty(out, "capped", { value: true });
   };
-  const unread = (i) => { if (!unreadAt.has(i)) { unreadAt.add(i); add(i, "unread", "", false); } };
-  let code; // each line's text before its comment, escapes decoded: what the backstop reads
+  // A line that already has the "unfollowed" finding doesn't get a second one that only says it can't be read.
+  const unread = (i) => { if (!unreadAt.has(i) && !(out[0] && out[0].key === "unfollowed" && out[0].line === i + 1)) { unreadAt.add(i); add(i, "unread", "", false); } };
+  let code, textLine = () => false; // code: each line's text before its comment, escapes decoded: what the backstop reads
+  // A form this does not follow makes the file high as a whole ("unfollowed"), first so no limit drops it.
+  const unfollowed = (i, what) => out.push({ line: i + 1, key: "unfollowed", value: "", own: false, what });
+  if (!ini && /\.yarnrc\.ya?ml$/.test(file.lpath)) {
+    const m = YARN_LEGACY.exec(file.text.charCodeAt(0) === 0xfeff ? file.text.slice(1) : file.text);
+    if (m) unfollowed(m[0].split("\n").length - 2, 'starts with a "# yarn lockfile v1" comment, so Yarn reads it with its older grammar, which this check does not follow');
+  }
   if (ini) {
     const npm = /(?:^|\/)\.npmrc$/.test(file.lpath);
     code = raw.map((l) => (/^\s*[#;]/.test(l) ? "" : decodeLine(iniCode(l, npm), "json")));
     code.forEach((t, i) => {
       const m = /^\s*["']?(yarn-path|pnpmfile|global-pnpmfile)["']?\s*(?:=|\s)\s*(.*)$/i.exec(t);
-      if (m) add(i, m[1], envValue(unquote(m[2])), t === iniCode(raw[i], npm) && /^("?)[\w.\/~+][\w.\/@~+-]*\1$/.test(m[2].trim()));
+      // plain: the line as written, with no white space but space and tab (npm trims a value with trim(), Yarn 1 doesn't)
+      if (m) add(i, m[1], envValue(unquote(m[2])), t === iniCode(raw[i], npm) && !/[^\S \t]/.test(t) && /^("?)[\w.\/~+][\w.\/@~+-]*\1$/.test(ytrim(m[2])));
     });
   } else {
     const Y = yamlLines(raw);
+    if (Y.odd && !out.length) unfollowed(Y.odd.line, `uses ${Y.odd.what}, a YAML form this check does not follow`);
     code = Y.map((y) => decodeLine(y.code, "json"));
+    // Whether line i, at block level, is read in full and its value is only text: a key that is not one of the names, or
+    // a "- " item, then nothing, a quoted scalar closed on the line, a plain scalar, or a flow collection closed on the
+    // line with none of the names as a key. A name in that text is not a setting ("description: the plugins: none").
+    textLine = (i) => {
+      if (Y[i].lead !== "") return false;
+      let t = ytrimStart(Y[i].code), item = false;
+      while (t[0] === "-" && (t.length === 1 || t[1] === " " || t[1] === "\t")) { t = ytrimStart(t.slice(1)); item = true; }
+      const e = t && yamlEntry(t); let v = t;
+      if (!e && !item) return false; // a scalar alone on its line may be a key whose colon comes later
+      if (e) { if (pmName(e[0])) return false; v = e[1]; }
+      if (!v) return true;
+      if (v[0] === '"' || v[0] === "'") { const q = yamlQuoted(v, 0); return !!q && !ytrim(v.slice(q.end)); }
+      if (v[0] === "[" || v[0] === "{") { const f = yamlFlow(v, 0); return !!f && !ytrim(v.slice(f.end)) && !namesIn(f.node); }
+      return !/^[-?:,[\]{}#&*!|>'"%@`]/.test(v) && !/:(?:[ \t]|$)/.test(v);
+    };
     // A value yamlFlow or yamlNode read, for key on line i (at: the line its files are reported on). plain: written as
     // Yarn writes it so far. Returns whether the whole value is plain.
     const fromNode = (i, key, n, plain, at = i) => {
       while (n && typeof n === "object" && n.t !== undefined) { n = n.t; plain = false; }
       const s = yamlScalar(n);
       if (s === "") { unread(i); return false; }
-      if (s !== null) { const ok = plain && typeof n === "string" && YARN_BARE.test(n); add(at, key, envValue(s), ok); return ok; }
+      if (s !== null) { const ok = plain && typeof n === "string" && YARN_BARE.test(n); add(at, key, envValue(s, ytrim), ok); return ok; }
       if (!Array.isArray(n)) { unread(i); return false; } // a mapping or an alias where a file goes
       const ok = plain && !n.odd && n.every(plainFlowItem);
       if (n.odd) unread(i);
@@ -803,7 +895,7 @@ export function pmSettings(file) {
         while (x && typeof x === "object" && x.t !== undefined) x = x.t;
         const p = yamlScalar(x), paths = p !== null ? [p] : x && x.pairs ? x.pairs.filter(([k]) => yamlScalar(k) === "path").map(([, v]) => yamlScalar(v)) : [];
         if (!paths.length || paths.includes(null) || paths.includes("") || (x && x.pairs && (x.odd || x.pairs.some(([k]) => !PLAIN_VAL[yamlScalar(k)])))) unread(i);
-        for (const v of paths) if (v) add(at, key, envValue(v), ok);
+        for (const v of paths) if (v) add(at, key, envValue(v, ytrim), ok);
       }
       return ok;
     };
@@ -823,7 +915,7 @@ export function pmSettings(file) {
     // lines read too). spec: and checksum: go beside it; any other key, or no path, is unread.
     const blockItem = (i, key, rows, ok) => {
       const head = /^ *-(?:[ \t]+|$)/.exec(Y[rows[0]].code)[0];
-      const body = rows.map((r, k) => ({ r, col: k ? Y[r].ind : head.length, lead: k ? Y[r].lead : "", text: k ? (Y[r].lead ? Y[r].code : Y[r].code.trimStart()) : Y[r].code.slice(head.length) }));
+      const body = rows.map((r, k) => ({ r, col: k ? Y[r].ind : head.length, lead: k ? Y[r].lead : "", text: k ? (Y[r].lead ? Y[r].code : ytrimStart(Y[r].code)) : Y[r].code.slice(head.length) }));
       if (!body[0].text) body.shift();
       const e0 = body.length && body[0].lead === "" && yamlEntry(body[0].text);
       if (!e0) {
@@ -838,7 +930,7 @@ export function pmSettings(file) {
       }
       let paths = 0;
       for (const e of entries) {
-        if (e.key === "path") { paths++; const n = yamlNode(e.texts.join("\n")), s = n === null ? null : yamlScalar(n); if (!s) unread(i); else add(e.r, key, envValue(s), ok); }
+        if (e.key === "path") { paths++; const n = yamlNode(e.texts.join("\n")), s = n === null ? null : yamlScalar(n); if (!s) unread(i); else add(e.r, key, envValue(s, ytrim), ok); }
         else if (e.key !== "spec" && e.key !== "checksum") unread(i); // a line Yarn doesn't write in a plugin entry
       }
       if (!paths) unread(i);
@@ -849,7 +941,7 @@ export function pmSettings(file) {
       const items = [], rest = []; let d = -1, ok = plain && key === "plugins";
       for (const r of rows) {
         const y = Y[r];
-        if (!y.code.trim()) continue;
+        if (!ytrim(y.code)) continue;
         if (y.lead === "" && /^ *-(?:[ \t]|$)/.test(y.code) && (d < 0 || y.ind === d)) { d = y.ind; items.push([r]); continue; }
         (items.length ? items[items.length - 1] : rest).push(r);
       }
@@ -870,13 +962,13 @@ export function pmSettings(file) {
       if (name === "plugins" && ind > top) return i + 1; // plugins is a top-level key: a nested one is not Yarn's
       const rows = [];
       for (let j = i + 1; j < b; j++) { const y = Y[j]; if (y.lead === "" && y.code && (y.ind < ind || (y.ind === ind && !/^ *-(?:[ \t]|$)/.test(y.code)))) break; rows.push(j); }
-      while (rows.length && !Y[rows[rows.length - 1]].code.trim()) rows.pop();
-      let plain = m.input === Y[i].code && !m[2], v = m.input.slice(m[0].length).trim(); // plain so far: no escape, no quote
-      const tag = /^(?:[!&]\S*(?:[ \t]+|$))+/.exec(v);
+      while (rows.length && !ytrim(Y[rows[rows.length - 1]].code)) rows.pop();
+      let plain = m.input === Y[i].code && !m[2], v = ytrim(m.input.slice(m[0].length)); // plain so far: no escape, no quote
+      const tag = /^(?:[!&][^ \t]*(?:[ \t]+|$))+/.exec(v);
       if (tag) { plain = false; v = v.slice(tag[0].length); }
       let ok = false;
       if (!v) ok = blockValue(i, name, rows, plain);
-      else if (/^[|>][1-9+-]{0,2}$/.test(v)) { const t = rows.map((r) => Y[r].code.trim()).filter(Boolean).join(" "); if (t) add(i, name, envValue(t), false); else unread(i); }
+      else if (/^[|>][1-9+-]{0,2}$/.test(v)) { const t = rows.map((r) => ytrim(Y[r].code)).filter(Boolean).join(" "); if (t) add(i, name, envValue(t, ytrim), false); else unread(i); }
       else { const n = yamlNode([v, ...rows.map((r) => Y[r].code)].join("\n")); if (n === null) unread(i); else ok = fromNode(i, name, n, plain); }
       if (ok) for (const r of rows) seen.add(r);
       return rows.length ? rows[rows.length - 1] + 1 : i + 1;
@@ -903,8 +995,8 @@ export function pmSettings(file) {
     for (let a = 0; a < raw.length;) {
       let b = a + 1; while (b < raw.length && !marker(b)) b++;
       let first = -1, top = Infinity;
-      for (let i = a; i < b; i++) if (Y[i].lead === "" && Y[i].code && !/^(?:---|\.\.\.)$|^%/.test(Y[i].code)) { if (first < 0) first = i; if (yamlEntry(Y[i].code.trimStart())) top = Math.min(top, Y[i].ind); }
-      if (first >= 0 && /^(?:---[ \t]+)?\{/.test(Y[first].code.trimStart())) flowDoc(first, b);
+      for (let i = a; i < b; i++) if (Y[i].lead === "" && Y[i].code && !/^(?:---|\.\.\.)$|^%/.test(Y[i].code)) { if (first < 0) first = i; if (yamlEntry(ytrimStart(Y[i].code))) top = Math.min(top, Y[i].ind); }
+      if (first >= 0 && /^(?:---[ \t]+)?\{/.test(ytrimStart(Y[first].code))) flowDoc(first, b);
       else for (let i = first; first >= 0 && i < b; i++) {
         if (Y[i].lead !== "") continue;
         const m = PM_KEY.exec(Y[i].code) || PM_KEY.exec(code[i]);
@@ -914,9 +1006,9 @@ export function pmSettings(file) {
     }
   }
   // The backstop: the name on any line not read in full, even split by an escaped line break in a quoted key
-  // ("yarn\<newline>Path"), or in a value this couldn't read.
+  // ("yarn\<newline>Path"), or in a value this couldn't read; not in a YAML value that is only text.
   const joined = (i) => (/\\\s*$/.test(code[i]) && i + 1 < code.length ? code[i].replace(/\\\s*$/, "") + code[i + 1].trimStart() : code[i]);
-  for (let i = 0; i < code.length; i++) if (!seen.has(i) && code[i] && PM_NAME.test(joined(i))) unread(i);
+  for (let i = 0; i < code.length; i++) if (!seen.has(i) && code[i] && PM_NAME.test(joined(i)) && !textLine(i)) unread(i);
   return out;
 }
 
@@ -1249,12 +1341,14 @@ export const RULES = [
       // Up to LIMITS.maxPerRuleFile of each severity, so Yarn's own files (low) never crowd out a file from elsewhere.
       const all = pmSettings(file), hits = [], n = { low: 0, high: 0 };
       if (all.capped) hits.push({ line: 0, snippet: clean(file.path), detail: `more than ${PM_KEEP} settings that run files: the rest were not read, and the files they name were not followed` });
-      for (const { line, key, value, own } of all) {
+      for (const { line, key, value, own, what } of all) {
         const low = own, sev = low ? "low" : "high";
         if (n[sev] >= LIMITS.maxPerRuleFile) continue;
         n[sev]++;
-        const name = value ? clean(value).slice(0, 120) : "a file named by an environment variable";
-        const detail = key === "unread" ? "names a file that Yarn or pnpm runs, written in a form this check can't read: read the file"
+        // white space other than a space is shown as <U+XXXX>: YAML keeps U+00A0 and the like in a value, so they name another file
+        const name = value ? clean(value).replace(/[^\S ]/gu, (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}>`).slice(0, 120) : "a file named by an environment variable";
+        const detail = key === "unfollowed" ? `this settings file ${what}; a setting that loads code could hide here: read the file`
+          : key === "unread" ? "names a file that Yarn or pnpm runs, written in a form this check can't read: read the file"
           : key === "yarnpath" ? `Yarn runs ${name} instead of itself, for every yarn command` : key === "plugins" ? `Yarn loads the plugin ${name} as code, for every yarn command`
           : `pnpm runs ${name} every time it installs`;
         hits.push({ line, snippet: snippetOf(file.lines[line - 1] || "", 0), severity: sev,

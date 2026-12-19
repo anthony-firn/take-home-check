@@ -318,8 +318,8 @@ test("review shapes: Yarn and pnpm settings forms, JetBrains run files, continue
   assert.deepEqual(pm(".yarnrc.yml", "---\n{ nodeLinker: node-modules,\n  yarnPath: tools/y.dat }\n"), ["high 3"], "after a --- marker");
   assert.deepEqual(pm(".yarnrc.yml", "plugins: [\n  tools/p.dat,\n  .yarn/plugins/x.cjs\n]\n"), ["high 1", "low 1"], "a flow sequence over several lines");
   assert.deepEqual(pm(".yarnrc.yml", "yarnPath: >-\n  tools/y.dat\nnodeLinker: pnp\n"), ["high 1"], "a block scalar");
-  assert.deepEqual(pm(".yarnrc.yml", "yarnPath: !!str .yarn/releases/yarn-4.5.3.cjs\n"), ["high 1"], "a tag: not the form Yarn writes, so not low");
-  for (const t of ["x: &a tools/y.dat\nyarnPath: *a\n", "yarnPath:\nnodeLinker: pnp\n", "plugins:\n  - spec: x\n", "plugins: [{spec: x}]\n"]) assert.deepEqual(pm(".yarnrc.yml", t), [`high ${t.startsWith("x") ? 2 : 1}`], t);
+  assert.deepEqual(pm(".yarnrc.yml", "yarnPath: !!str .yarn/releases/yarn-4.5.3.cjs\n"), ["high 1", "high 1"], "a tag: not the form Yarn writes, so not low (and the file uses a tag)");
+  for (const t of ["x: &a tools/y.dat\nyarnPath: *a\n", "yarnPath:\nnodeLinker: pnp\n", "plugins:\n  - spec: x\n", "plugins: [{spec: x}]\n"]) assert.deepEqual(pm(".yarnrc.yml", t), t.startsWith("x") ? ["high 1", "high 2"] : ["high 1"], t); // the anchor makes line 1 high too
   for (const t of ["{\n  nodeLinker: node-modules,\n  enableTelemetry: false,\n  plugins: []\n}\n", "plugins: [\n]\nnodeLinker: pnp\n", "packageExtensions:\n  x:\n    plugins:\n      - tools/p.cjs\n"])
     assert.deepEqual(pm(".yarnrc.yml", t), [], t);
   assert.deepEqual([...runTargets([{ path: ".yarnrc.yml", text: "yarnPath:\n  tools/y.dat\n" }, { path: "a/.yarnrc.yml", text: "{\n plugins: [\n  p.dat\n ]\n}\n" }, { path: "b/.yarnrc.yml", text: "yarnPath: |\n  y.dat\n" },
@@ -437,6 +437,63 @@ test("package-manager-hook: quotes, escapes and the other YAML forms are read as
     [".yarnrc.yml", "plugins:\n  - checksum: abc123\n    path: .yarn/plugins/@yarnpkg/plugin-a.cjs\n    spec: \"@yarnpkg/plugin-a\"\n"], // Yarn 4 form (low)
     [".yarnrc", "yarn-path \".yarn/releases/yarn-1.22.19.cjs\"\n"], // yarnrc v1 own (low)
   ]) assert.ok(pm(path, text).length && pm(path, text).every((s) => s === "low"), text);
+});
+
+test("package-manager-hook fails closed: YAML forms it doesn't follow make the file high, and only Yarn's plain own files are low", () => {
+  const hits = (path, text) => one(path, text).filter((f) => f.ruleId === "package-manager-hook");
+  const pm = (path, text) => hits(path, text).map((f) => `${f.severity} ${f.line}`);
+  const unfollowed = (path, text) => hits(path, text).some((f) => f.severity === "high" && /a YAML form this check does not follow|older grammar/.test(f.detail));
+  const O = ".yarn/plugins/@yarnpkg/plugin-a.cjs", NBSP = "\u00a0", BOM = "\ufeff";
+  // The sixth review: a .. folder, and white space JavaScript's trim() takes but YAML keeps, are never Yarn's own.
+  for (const text of ["plugins:\n  - .yarn/plugins/../../tools/p.cjs\n", "plugins:\n  - path: ./.yarn/plugins/@yarnpkg/../../../tools/p.js\n    spec: \"@yarnpkg/plugin-a\"\n",
+    "plugins:\n  - .yarn/plugins/./x.cjs\n", "plugins: [ .yarn/plugins/@yarnpkg/.. /x.cjs ]\n", `yarnPath: .yarn/releases/yarn-4.5.3.cjs${NBSP}\n`, `yarnPath: ${NBSP}.yarn/releases/yarn-4.5.3.cjs\n`,
+    `yarnPath: .yarn/releases/yarn-4.5.3.cjs${BOM}\n`, `plugins:\n  - ${O}${NBSP}\n`, `plugins: [ ${O}${NBSP} ]\n`, `plugins:\n  - path: ${O}${NBSP}\n    spec: "@yarnpkg/plugin-a"\n`])
+    assert.ok(pm(".yarnrc.yml", text).includes(`high ${text.startsWith("plugins:\n") ? 2 : 1}`) && !pm(".yarnrc.yml", text).includes("low 1"), JSON.stringify(text));
+  assert.deepEqual(pm(".yarnrc", `yarn-path .yarn/releases/yarn-1.22.22.cjs${NBSP}\n`), ["high 1"]);
+  assert.deepEqual(pm(".yarnrc.yml", "plugins:\n  - .yarn/plugins/@yarnpkg/plugin-a..b.cjs\n"), ["low 2"], "a name with .. in it is not a .. folder");
+  const nb = [{ path: ".yarnrc.yml", text: `yarnPath: .yarn/releases/yarn-4.5.3.cjs${NBSP}\n` }];
+  assert.ok(runTargets(nb).has(`.yarn/releases/yarn-4.5.3.cjs${NBSP}`), "the file YAML names, with its U+00A0, is read as a script");
+  assert.match(hits(nb[0].path, nb[0].text)[0].detail, /yarn-4\.5\.3\.cjs<U\+00A0> instead of itself/);
+  // An anchor, alias, tag or explicit key anywhere, a quoted or flow key, a second node after a closed value, a tab
+  // before a line's first character: the file is high as a whole, whatever the reader makes of the rest.
+  for (const text of [
+    "initScope: &p plugins\n*p :\n  - tools/p.dat\n", "{ initScope: &p plugins, *p : [ tools/p.dat ] }\n", // alias keys (M101, M102)
+    `plugins:\n  - ${O}\ninitScope: &p plugins\n*p :\n  - tools/p.dat\n`, "unsafeHttpWhitelist:\n  - &p plugins\n*p : [tools/p.dat]\n", // (M103, M104)
+    "? \"ya\\\n  rnPa\\\n  th\"\n: tools/p.dat\n", "? \"yarn\\\n\n  Path\"\n: tools/p.dat\n", "{ ? \"yarn\\\n\nPath\" : tools/p.dat }\n", "? \"pl\\\n  ug\\\n  ins\"\n:\n  - tools/p.dat\n", // (M105 to M108)
+    "plugins: [ !!str ]\n", "plugins: [ &a ]\n", "? !!binary cG5wbWZpbGU=\n: tools/p.dat\n", "{ !!binary cG5wbWZpbGU= : tools/p.dat }\n", // pnpm decodes "pnpmfile" "\"plugins\" : [\n!!str \n]\n", "plugins:\n  - !!str tools/p.dat\n", "%TAG !e! tag:yaml.org,2002:\n---\nyarnPath: !e!str tools/p.dat\n", // tags (M113)
+    "a: \"\"?\n yarnPath\n: tools/p.dat\n", "a: [b] ? plugins\n: [tools/p.dat]\n", "a: ''\t? plugins\n: [tools/p.dat]\n", "?\n  yarnPath\n: tools/p.dat\n", // js-yaml takes ? after a value
+    "x: \"\" k: &p plugins\ny: \"\" *p : [tools/p.dat]\n", "x: [] k: &p plugins\ny: [] *p : [tools/p.dat]\n", "a: \"\" plugins: [tools/p.dat]\n", // a second pair on a line
+    "initpe:\n   a\n ' b\npe: &p plugins\n*p :\n  - tools/p.dat\n", "key:\n   a\n\n ' b\nk: &p plugins\n*p : [tools/p.dat]\n", // a plain value going on below its key
+    "[plugins]: [tools/p.dat]\n", "{ [yarnPath]: tools/p.dat }\n", "\tin!!st\tr itFields:\n  a:pe: a\n plugins:\n   - path: tools/p.dat\n     spec: x\n", "a: 1\n\tplugins: [tools/p.dat]\n",
+    "\"yarn\\\n  Path\": tools/p.dat\n", "{ \"yarn\\\nPath\": tools/p.dat }\n", // a quoted key over several lines
+  ]) assert.ok(unfollowed(".yarnrc.yml", text) && unfollowed("pnpm-workspace.yaml", text.replace(/yarnPath|plugins/g, "pnpmfile")), JSON.stringify(text));
+  assert.deepEqual(hits(".yarnrc.yml", "initScope: &p plugins\n*p :\n  - tools/p.dat\n").map((f) => f.detail),
+    ["this settings file uses an anchor (&), a YAML form this check does not follow; a setting that loads code could hide here: read the file"]);
+  // Yarn reads a .yarnrc.yml whose first comments say "yarn lockfile v1" with its older grammar (M109); a .yarnrc is
+  // Yarn 1's own file, where that header is usual (low for its own release).
+  for (const text of ["# yarn lockfile v1\nplugins, unsafeHttpWhitelist:\n  - tools/p.dat\n", "# yarn lockfile v1\nyarnPath \"tools/p.dat\"\n", "# a\n#  YARN  LOCKFILE  V1\r\nnodeLinker: pnp # plugins\n"])
+    assert.ok(unfollowed(".yarnrc.yml", text) && pm(".yarnrc.yml", text)[0] === "high " + (text.startsWith("# a") ? 2 : 1), JSON.stringify(text));
+  assert.deepEqual(pm(".yarnrc", "# THIS IS AN AUTOGENERATED FILE. DO NOT EDIT THIS FILE DIRECTLY.\n# yarn lockfile v1\n\n\nyarn-path \".yarn/releases/yarn-1.22.22.cjs\"\n"), ["low 5"]);
+  // The same features as text, and what Yarn's own writer produces, don't trip it; nor does a file that names no setting.
+  for (const [path, text] of [[".yarnrc.yml", "npmRegistryServer: https://r.example.com/?a=1&b=2\ninitFields:\n  description: What? Yes! It's *fast* & small\n  notes: |\n    &a *b !c\n    ? key\n"],
+    [".yarnrc.yml", "# &a *b !c ? d\nlogFilters:\n  - pattern: doesn't provide * requested by *\n    level: discard\nunsafeHttpWhitelist:\n  - \"*.example.com\"\n"],
+    [".yarnrc.yml", "initFields:\n  a: \"&a *b !c ? d\"\n  b: '? x'\n  c: a long\n    *starred* line ? ok\nsupportedArchitectures: { os: [\"current\", linux], cpu: [x64] } # c\n"],
+    ["pnpm-workspace.yaml", "packages:\n  - 'packages/*'\n  - '!**/test/**'\npublicHoistPattern:\n  - '*eslint*'\n"], ["pnpm-workspace.yaml", "catalogs:\n  a: &a\n    react: ^18\n  b: *a\n"],
+    ["pnpm-workspace.yaml", "# https://pnpm.io/catalogs\npackages: ['packages/*']\ncatalogs:\n  react18: &r\n    react: ^18.3.1\n    eslint-plugin-react: ^7.37.0\n  legacy: *r\n"],
+    [".yarnrc.yml", "npmRegistryServer: https://registry.yarnpkg.com\nnpmScopes:\n  a: &auth\n    npmAlwaysAuth: true\n  b: *auth\n"]])
+    assert.deepEqual(pm(path, text), [], text);
+  // A name in a value that is only text is not a setting (y8); the same name as a key still is.
+  assert.deepEqual(pm(".yarnrc.yml", "plugins: []\nnodeLinker: pnpm\ninitScope: plugins\ninitFields:\n  description: \"the plugins: none\"\n  keywords: [ yarnPath, plugins ]\n"), []);
+  assert.deepEqual(pm("pnpm-workspace.yaml", "packages: [a]\ncatalog:\n  pnpmfile-helper: ^1.0.0\n  b: npm:pnpmfile@1\nonlyBuiltDependencies: [esbuild, pnpmfile]\n"), []);
+  for (const [path, text, at] of [[".yarnrc.yml", "initFields:\n  description: \"the plugins: none\"\nplugins: [tools/p.dat]\n", 3], [".yarnrc.yml", "keywords: [ a ]\nyarnPath: tools/p.dat\n", 2],
+    [".yarnrc.yml", "initFields: { yarnPath: tools/p.dat }\n", 1], [".yarnrc.yml", "initFields: [ { plugins: [tools/p.dat] } ]\n", 1], [".yarnrc.yml", "a: \"x\"\n pnpmfile\n", 2],
+    ["pnpm-workspace.yaml", "catalog:\n  pnpmfile-helper: ^1.0.0\npnpmfile: tools/p.dat\n", 3], ["pnpm-workspace.yaml", "<<: { pnpmfile: tools/p.dat }\n", 1], ["pnpm-workspace.yaml", "a: [x]\nPnpmFile: tools/p.dat\n", 2]])
+    assert.ok(pm(path, text).includes(`high ${at}`), text);
+  // A quoted yarnPath is high on purpose (docs/FALSE-POSITIVES.md); the plain plugin beside it stays low (y4).
+  assert.deepEqual(pm(".yarnrc.yml", "yarnPath: \".yarn/releases/yarn-berry.cjs\"\nplugins:\n  - .yarn/plugins/@yarnpkg/plugin-version.cjs\n"), ["high 1", "low 3"]);
+  assert.deepEqual(pm(".yarnrc.yml", "a: &a x\nb: *a\n"), [], "no setting's name, backslash or tag: nothing can be named");
+  // The price of failing closed (docs/FALSE-POSITIVES.md): a shared value beside Yarn's own release is high too.
+  assert.deepEqual(pm(".yarnrc.yml", "yarnPath: .yarn/releases/yarn-4.5.3.cjs\nnpmScopes:\n  a: &auth\n    npmAlwaysAuth: true\n  b: *auth\n"), ["high 3", "low 1"]);
 });
 
 test("config-import and download-write-run: other ways to load a file, and to write and run one", () => {
@@ -647,7 +704,7 @@ test("JSON escapes, comments and committed node_modules do not hide a finding", 
 // the scanner reads) and at a quarter of that. It fails if its time grows faster than the input (over GROWTH times for 4
 // times the text: linear code takes about 4 times as long, quadratic code 16 times), or if one 1.5 MB file takes over
 // CEILING. Growth compares two runs on the same machine, so a slow machine doesn't change it, and the times are CPU time,
-// so other programs on a busy machine don't either; the ceiling leaves room for both (the slowest rule takes about 0.4 s
+// so other programs on a busy machine don't either; the ceiling leaves room for both (the slowest rule takes about 0.5 s
 // here on a 2023 laptop; CI runners are slower, the macOS and Windows ones 2 to 3 times, so the ceiling is 1 s on Linux
 // and 4 s on the others). A rule that finishes 1.5 MB within FLOOR is not timed again: no file is bigger than that, so its
 // growth can't matter, and growth is only judged over RATIO_FLOOR, where timer noise on a few ms (39 ms against 3 on a
@@ -679,7 +736,11 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
     "core.hooksPath\n", "a.vercel.app\n", "fs.writeFileSync(\"a.js\", b); fetch(", "plugins: [.yarn/plugins/a.cjs, " + " ".repeat(4100),
     // the fourth review: quotes in Yarn and pnpm settings (a quote left open, escapes, quoted keys, explicit keys, nesting)
     "a: \"x #\n", "{ a: 'x''#', ", "plugins: [ \"]\", ", "plugins:\n  - spec: \"x\"\n    \"path\": a.dat\n", "? plugins\n: [a]\n", "yarnPath: \"a\\\n",
-    "\"", "'", "{", "[", "- ", "\"a\":\"b\","];
+    "\"", "'", "{", "[", "- ", "\"a\":\"b\",",
+    // the fifth review: what makes the reader fail closed (anchors, aliases, tags, flow keys, a second pair after a quote,
+    // tabs, a value continued below its key, the legacy header's comments) and names in values that are only text
+    "x: &p plugins\n*p : [a]\n", "a: '' plugins: ", "[plugins]: ", "\tplugins: [a]\n", "key:\n   a\n\n ' plugins\n", "# yarn plugins\n",
+    "description: \"the plugins: none\"\n", "keywords: [ yarnPath, plugins ]\n", "- plugins\n", "plugins: !!str ", "  - .yarn/plugins/../a.cjs\u00a0\n"];
   const inputs = (n) => {
     const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
     const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
