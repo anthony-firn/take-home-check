@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { LIMITS, RULES, RULE_BY_ID, SOURCES, classify, configImports, lineLocal, shellCommands, clean, coverageOf, disguisedAsset, gitFolders, inGitFolder, isGitControl, isSetupPath, isVendor, makeFile, nearPopular, nodeModulesDirs, parseGithubUrl, parseJsonc, pickFiles, resolveRef, runTargets, safeJson, scanFiles, scriptTargets, vendorCandidates, verdict } from "../src/rules.mjs";
+import { LIMITS, RULES, RULE_BY_ID, SOURCES, classify, configImports, downloadWriteRun, withRuleFailures, lineLocal, shellCommands, clean, coverageOf, disguisedAsset, gitFolders, inGitFolder, isGitControl, isSetupPath, isVendor, makeFile, nearPopular, nodeModulesDirs, parseGithubUrl, parseJsonc, pickFiles, resolveRef, runTargets, safeJson, scanFiles, scriptTargets, vendorCandidates, verdict } from "../src/rules.mjs";
 import { collect } from "../src/collect.mjs";
 import { readFolder } from "../src/node/folder.mjs";
 import { archiveEntries } from "../src/node/archive.mjs";
@@ -234,6 +234,15 @@ test("download-write-run: a downloaded file written and then loaded or run", () 
   assert.deepEqual(dw(cp + get + "fs.writeFileSync(out, b);\nconst m = /x/.exec(out) || nameRe.exec(out);\n"), [], "a regular expression's exec");
   assert.deepEqual(dw(get + "fs.writeFileSync(out, b);\nexec(out);\n"), [], "exec without child_process");
   assert.deepEqual(dw(get + 'fs.writeFileSync("x.js", b);\nrequire("./bundle")("x.js");\n'), [], "a different file required");
+});
+
+test("verdict() is not clean when a rule failed, also for callers that don't count the failure themselves", () => {
+  const findings = []; Object.defineProperty(findings, "failed", { value: [{ path: "a.js", rule: "x", reason: "rule x failed on this file (boom), so what it checks here is unknown" }] });
+  const v = verdict(findings, coverageOf({ read: 1, total: 1 }));
+  assert.equal(v.level, "partial"); assert.match(v.headline, /^Incomplete\. None of/); assert.match(v.incomplete, /1 file or script was not fully read/);
+  assert.equal(verdict(findings, withRuleFailures(coverageOf({ read: 1, total: 1 }), findings)).incomplete, v.incomplete, "counted once");
+  assert.equal(verdict(findings, null).level, "partial");
+  assert.equal(verdict([], coverageOf({ read: 1, total: 1 })).level, "none");
 });
 
 test("ordinary code is not flagged", () => {

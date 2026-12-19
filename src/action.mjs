@@ -40,6 +40,7 @@ export async function run({ env = process.env, out = (s) => process.stdout.write
   writeFileSync(reportPath, formatJson(result));
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `findings=${result.findings.length}\nhigh=${result.counts.high}\nreport=${reportPath}\n`);
   if (env.GITHUB_STEP_SUMMARY && input("summary", env) !== "false") {
+    const notRead = (result.coverage.skipped || []).filter((x) => !x.deliberate); // what "listed below" refers to
     const rows = result.findings.slice(0, 200).map((f) => `| ${f.severity} | ${f.ruleId} | ${cell(f.path + (f.line ? ":" + f.line : ""))} | ${cell(f.snippet)} | ${cell(f.detail)} |`);
     appendFileSync(env.GITHUB_STEP_SUMMARY, [
       "## take-home-check", "", `**${clean(result.verdict.headline)}**`, "", clean(result.verdict.body), "",
@@ -47,6 +48,8 @@ export async function run({ env = process.env, out = (s) => process.stdout.write
       ...(result.findings.length > 200 ? [`${result.findings.length - 200} more in the JSON report.`, ""] : []),
       `${result.coverage.incomplete ? "Incomplete: read" : "Read"} ${result.coverage.read} of ${result.coverage.total} files${result.coverage.byHead ? ` (${result.coverage.byHead} only by their first bytes)` : ""}. Nothing was run.`, "",
       ...(result.verdict.incomplete ? [clean(result.verdict.incomplete), ""] : []),
+      ...(notRead.length ? ["| Not read | Why |", "| --- | --- |", ...notRead.slice(0, 200).map((x) => `| ${cell(x.path)} | ${cell(x.reason)} |`), ""] : []),
+      ...(notRead.length > 200 ? [`${notRead.length - 200} more in the JSON report.`, ""] : []),
     ].join("\n"));
   }
   const code = exitCode(result, { failOn, allowIncomplete: input("allow-incomplete", env) === "true" });

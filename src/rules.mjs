@@ -1365,8 +1365,9 @@ export function scanFiles(files, rules = RULES) {
 export const ruleFailures = (findings) => (findings && Array.isArray(findings.failed) ? findings.failed.map(({ path, reason }) => ({ path, reason })) : []);
 // The coverage of a scan once its rule failures are counted: each is a file not fully checked, so the scan is Incomplete.
 export function withRuleFailures(coverage, findings) {
-  const fails = ruleFailures(findings);
-  return fails.length ? coverageOf({ ...coverage, skipped: [...(coverage.skipped || []), ...fails] }) : coverage;
+  const had = new Set(((coverage && coverage.skipped) || []).map((x) => x.path + "\0" + x.reason)); // counted once, however often applied
+  const fails = ruleFailures(findings).filter((x) => !had.has(x.path + "\0" + x.reason));
+  return fails.length ? coverageOf({ ...(coverage || {}), skipped: [...((coverage && coverage.skipped) || []), ...fails] }) : coverage;
 }
 
 // coverage: { read, total, skipped: [{path, reason, deliberate?}], truncated: [{path, reason}], mode?: "folder" | "archive" | "github" }.
@@ -1393,7 +1394,8 @@ export function unsampled(paths, read, listed) {
 export function verdict(findings, cov, { hint = "" } = {}) {
   const n = findings.length;
   const high = findings.filter((f) => f.severity === "high").length;
-  const c = cov && "incomplete" in cov ? cov : cov ? coverageOf(cov) : null;
+  const given = cov && "incomplete" in cov ? cov : cov ? coverageOf(cov) : null;
+  const c = ruleFailures(findings).length ? withRuleFailures(given, findings) : given; // a rule that failed is never a clean result
   const inc = c && c.incomplete;
   const how = c && c.mode === "github" ? " From GitHub only setup, config and entry files are read; clone the repo and use the folder option to check every file." : "";
   const lead = !inc ? "" : c.mode === "github" ? `Sample only: read ${c.read} of ${c.total} files; Incomplete. ` : "Incomplete. ";

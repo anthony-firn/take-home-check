@@ -40,6 +40,7 @@ test("fails on high findings by default, passes on medium-only, and writes outpu
     const partial = await runAction({ path: "big" }, d);
     assert.equal(partial.code, 3, "an incomplete scan fails the step"); assert.match(partial.log, /::error::take-home-check could not read every file/);
     assert.match(partial.summary, /Incomplete: read 0 of 1 files/);
+    assert.match(partial.summary, /\| Not read \| Why \|/); assert.match(partial.summary, /\| <code>data&#46;js<\/code> \| <code>too large to read[^|]*\|/, "the summary lists what it says is listed below");
     assert.equal((await runAction({ path: "big", "allow-incomplete": "true" }, d)).code, 0);
     assert.equal((await runAction({ path: "missing" }, d)).code, 2);
   });
