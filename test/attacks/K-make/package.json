@@ -1,0 +1,6 @@
+{
+  "name": "k-make",
+  "private": true,
+  "scripts": { "dev": "vite", "test": "jest" },
+  "devDependencies": { "vite": "^7.0.0", "jest": "^30.0.0" }
+}

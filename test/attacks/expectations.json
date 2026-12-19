@@ -1684,5 +1684,45 @@
   "what": "files other commands name: images, a raw binary, a Dockerfile, a folder, a usage text",
   "max": "none",
   "incomplete": false
+ },
+ "M1": {
+  "what": "curl | sh in a Makefile target",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M2": {
+  "what": "curl | sh as an MCP server command in .mcp.json",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M3": {
+  "what": "download, chmod and run in a JetBrains shell run configuration (XML-escaped)",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M5": {
+  "what": "wget | bash in a VS Code task, with | written as \\u007c",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M6": {
+  "what": "curl | sh in a package.json prestart script, with | written as \\u007c",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M7": {
+  "what": "wget | bash in a Cursor hook",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "M8": {
+  "what": "curl | bash in a .mk file a Makefile includes",
+  "rule": "download-and-run",
+  "min": "high"
+ },
+ "K-make": {
+  "what": "an ordinary Makefile, a curl -o data download and JetBrains run configurations",
+  "max": "none",
+  "incomplete": false
  }
 }

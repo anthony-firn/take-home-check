@@ -168,6 +168,9 @@ function intoGitFolder(resolved) {
 const ARCHIVE_EXT = new Set(["zip", "tar", "tgz", "gz", "7z", "rar", "xz", "bz2", "tbz2", "txz", "zst"]);
 export const isArchivePath = (p) => ARCHIVE_EXT.has(ext(p));
 
+// Settings files whose commands an AI coding tool runs (hooks, a status line, MCP servers): Claude Code, Cursor and Gemini
+// CLI. VS Code's .vscode/mcp.json is read with the rest of .vscode.
+const AGENT_FILES = /(?:^|\/)(?:\.mcp\.json|\.claude\/settings(?:\.local)?\.json|\.cursor\/(?:mcp|hooks)\.json|\.gemini\/settings\.json)$/;
 export function classify(path) {
   const p = path.toLowerCase(), b = base(p), e = ext(p);
   if (isGitControl(p)) return "gitmeta";
@@ -177,6 +180,9 @@ export function classify(path) {
   if (/^\.env(\.[\w.-]+)?$|^[\w.-]*\.env$/.test(b)) return "env";
   if (inDir(p, ".githooks") || inDir(p, ".husky") || inDir(p, ".git-hooks")) return "shell"; // hook scripts, often without an extension
   if (e === "gyp" || e === "gypi") return "gyp"; // node-gyp build files: npm builds a root binding.gyp on install
+  // Files a tool runs commands from: AI coding tool settings, and JetBrains IDE run configurations (.idea/*.xml).
+  if (AGENT_FILES.test(p) || (inDir(p, ".idea") && e === "xml")) return "tool";
+  if (b === "makefile" || b === "gnumakefile" || e === "mk") return "shell"; // make runs each recipe line with sh
   if (/\.config\.[cm]?[jt]s$/.test(b) || /^\.?(eslint|babel|postcss|prettier|stylelint|mocha|lintstaged|commitlint)rc(\.[cm]?js)?$/.test(b)) return "config";
   if (inDir(p, ".vscode") || e === "code-workspace") return "vscode";
   if (inDir(p, ".devcontainer") || b === ".devcontainer.json") return "devcontainer";
@@ -189,7 +195,7 @@ export function classify(path) {
 const isCodeKind = (k) => k === "script" || k === "config" || k === "shell";
 export const isTextPath = (p) => TEXT_EXT.has(ext(p)) || classify(p) !== "other";
 // Files that npm, VS Code, git or a dev container act on by themselves. They are read first and regardless of the file cap.
-const SETUP_KINDS = new Set(["pkg", "vscode", "devcontainer", "rc", "config", "gyp", "gitmeta"]);
+const SETUP_KINDS = new Set(["pkg", "vscode", "devcontainer", "rc", "config", "gyp", "gitmeta", "tool"]);
 export const isSetupPath = (p) => SETUP_KINDS.has(classify(p)) || /(^|\/)\.(githooks|husky|git-hooks)\/|(^|\/)\.git(attributes|modules)$/.test(p.toLowerCase());
 
 // True when the first bytes of a file named like an image or font are plain text rather than that format.
@@ -379,6 +385,46 @@ const decodeEscapes = (t) => t.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.
 const fallbackLines = (t) => stripBlockComments(decodeEscapes(t)).split(/\r\n|\r|\n/);
 const lineIn = (file, parsed, obj, key) => (parsed && parsed.lines.get(obj) && parsed.lines.get(obj)[key]) || lineOfText(file.lines, `"${key}"`);
 
+// Commands stored as escaped strings in JSON (package.json, .vscode, dev container and AI tool settings) or XML (JetBrains
+// run configurations): \u007c is |, &amp;&amp; is &&, and a line break (\n, &#10;) ends a command as ; does. Each line is
+// decoded on its own, so line numbers hold; null when the file holds no such escape. The decoded text is never longer
+// than the line, and is written into one buffer: building it from many small strings slows down faster than its input.
+const UTF16 = new TextDecoder("utf-16le");
+const isHex = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
+const XML_NAMED = [["&amp;", 38], ["&lt;", 60], ["&gt;", 62], ["&quot;", 34], ["&apos;", 39]];
+function decodeLine(l, xml) {
+  if (!l.includes(xml ? "&" : "\\")) return l;
+  const out = new Uint16Array(l.length); let o = 0, changed = false;
+  const put = (v) => { changed = true; if (v === 10 || v === 13) { out[o++] = 59; out[o++] = 32; } else if (v > 0xffff) { v -= 0x10000; out[o++] = 0xd800 + (v >> 10); out[o++] = 0xdc00 + (v & 0x3ff); } else out[o++] = v; };
+  for (let i = 0; i < l.length; i++) {
+    const c = l.charCodeAt(i);
+    if (!xml && c === 92) { // \n \r \/ \uXXXX, and \\ (a backslash, so the next character is not an escape)
+      const d = l.charCodeAt(i + 1);
+      if (d === 92) { out[o++] = 92; i++; continue; }
+      if (d === 110 || d === 114) { put(10); i++; continue; }
+      if (d === 47) { put(47); i++; continue; }
+      if (d === 117 && isHex(l.charCodeAt(i + 2)) && isHex(l.charCodeAt(i + 3)) && isHex(l.charCodeAt(i + 4)) && isHex(l.charCodeAt(i + 5))) { put(parseInt(l.slice(i + 2, i + 6), 16)); i += 5; continue; }
+    } else if (xml && c === 38) { // &amp; &lt; &gt; &quot; &apos; &#NNN; &#xHHH;
+      const named = XML_NAMED.find(([e]) => l.startsWith(e, i));
+      if (named) { put(named[1]); i += named[0].length - 1; continue; }
+      if (l.charCodeAt(i + 1) === 35) {
+        const x = l.charCodeAt(i + 2) === 120 || l.charCodeAt(i + 2) === 88, from = i + (x ? 3 : 2);
+        let j = from; while (j < from + (x ? 6 : 7) && (x ? isHex(l.charCodeAt(j)) : l.charCodeAt(j) >= 48 && l.charCodeAt(j) <= 57)) j++;
+        const v = j > from && l.charCodeAt(j) === 59 ? parseInt(l.slice(from, j), x ? 16 : 10) : -1;
+        if (v >= 0 && v <= 0x10ffff) { put(v); i = j; continue; }
+      }
+    }
+    out[o++] = c;
+  }
+  return changed ? UTF16.decode(out.subarray(0, o)) : l;
+}
+function decodedCommands(file) {
+  const xml = /\.(?:xml|iml)$/.test(file.lpath);
+  if (!xml && !["pkg", "vscode", "devcontainer", "tool"].includes(file.kind)) return null;
+  let changed = false;
+  const lines = file.lines.map((l) => { const d = decodeLine(l, xml); if (d !== l) changed = true; return d; });
+  return changed ? lines : null;
+}
 // A downloader followed within 400 characters by a pipe or && into a shell or interpreter, or an encoded PowerShell command.
 // Two regexes walked forward together: one regex with a 400-character lazy gap retried from every "curl" is slow on hostile lines.
 const FETCHER = /\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b/gi;
@@ -576,7 +622,9 @@ export const RULES = [
     docs: [cite("ms", "Microsoft advisory"), cite("sekoia", "Sekoia: ClickFake Interview")],
     check(file) {
       if (file.kind === "lock" || file.kind === "other") return [];
-      return lineScan(file, downloadThenRun, () => (file.kind === "doc" ? { severity: "medium", detail: "in documentation: do not paste it" } : {}));
+      const hits = lineScan(file, downloadThenRun, () => (file.kind === "doc" ? { severity: "medium", detail: "in documentation: do not paste it" } : {}));
+      const dec = hits.length ? null : decodedCommands(file);
+      return dec ? lineScan({ ...file, lines: dec }, downloadThenRun, () => ({ detail: "once the file's escapes are decoded, as the tool that runs it reads it" })) : hits;
     },
   },
   {
@@ -1192,7 +1240,7 @@ export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = L
   const prio = (p) => {
     const k = classify(p), depth = p.split("/").length, b = base(p);
     if (inGitFolder(p, gitDirs)) { gitmeta.add(p); return 0; }
-    if (k === "vscode" || k === "devcontainer") return 0;
+    if (k === "vscode" || k === "devcontainer" || k === "tool") return 0;
     if (k === "pkg" || k === "gyp") return depth === 1 ? 1 : 3;
     if (k === "rc" || k === "env" || b === ".gitattributes" || b === ".gitmodules") return 2;
     if (k === "shell" && isSetupPath(p)) return 2; // hook folders (.githooks, .husky): git runs them once core.hooksPath points there

