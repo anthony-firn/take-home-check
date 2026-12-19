@@ -1,0 +1,6 @@
+{
+  "name": "k-yarn3",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "packageManager": "yarn@3.6.4"
+}

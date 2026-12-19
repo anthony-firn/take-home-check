@@ -5,6 +5,8 @@ import { LIMITS, classify, coverageOf, disguisedAsset, gitFolders, inGitFolder, 
 const kb = (n) => Math.round(n / 1000);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const under = (p, prefix) => p === prefix || p.startsWith(prefix + "/");
+// Why a file is read as a script: package.json runs it, a setting file runs it ("run <path>"), or require() loads it.
+const whyText = (why) => why.startsWith("package.json") ? "package.json runs it" : why.startsWith("run ") ? `${why.slice(4)} runs it` : `${why.slice(8)} loads it with require()`;
 const gitRoot = (p) => { const parts = p.split("/"); return parts.slice(0, parts.findIndex((x) => x.toLowerCase() === ".git") + 1).join("/"); };
 
 /**
@@ -95,7 +97,7 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
       const names = why === "package.json names"; // only named by a command that isn't node or a shell: read it if it is text
       if (round === LIMITS.maxTargetRounds) { // past the last round: list each file still to read as a script, and stop
         if (!names && (h || (f.text !== undefined && !f.runs && !/^(?:script|config|shell)$/.test(classify(p))))) {
-          skipped.push({ path: p, reason: `${why.startsWith("package.json") ? "package.json runs it" : why.slice(8) + " loads it with require()"}, but it is more than ${LIMITS.maxTargetRounds} steps from package.json, so it was not read as a script` });
+          skipped.push({ path: p, reason: `${whyText(why)}, but it is more than ${LIMITS.maxTargetRounds} steps from package.json, so it was not read as a script` });
           if (h) { headOnly.delete(p); read--; byHead--; }
         }
         continue;
@@ -104,7 +106,7 @@ export async function collect(entries, { mode = "folder", committed = mode !== "
         if (names && (h.e.size > LIMITS.maxTextBytes || textBytes + h.e.size > LIMITS.maxTotalTextBytes || !textHead(h.head))) continue;
         // Node runs it: never leave it unread without saying so. Not read means Incomplete (exit 3).
         headOnly.delete(p);
-        const why2 = why.startsWith("package.json") ? "package.json runs it" : `${why.slice(8)} loads it with require()`;
+        const why2 = whyText(why);
         const skip = (reason) => { skipped.push({ path: p, reason: `${why2}, but ${reason}` }); read--; byHead--; };
         if (h.e.size > LIMITS.maxTextBytes) { skip(`it is too large to read (${kb(h.e.size)} KB, limit ${kb(LIMITS.maxTextBytes)} KB)`); continue; }
         if (textBytes + h.e.size > LIMITS.maxTotalTextBytes) { skip("the text budget was used up"); continue; }

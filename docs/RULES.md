@@ -5,6 +5,7 @@ Each rule has a malicious test fixture that triggers it and a harmless twin that
 <!-- rules:start -->
 | Rule | Default severity | What it catches | Real-world example |
 | --- | --- | --- | --- |
+| `package-manager-hook` | high | Package manager setting that runs a file from the repo | General hardening: `yarnPath` in `.yarnrc.yml` makes every yarn command run a file the repo chose, and pnpm runs `.pnpmfile.cjs` on install ([Yarn docs](https://yarnpkg.com/configuration/yarnrc#yarnPath)) |
 | `vscode-folder-open` | high | VS Code task that runs when you open the folder | StoatWaffle: a task with `runOn: folderOpen` downloads from a Vercel app the moment the folder is opened ([NTT](https://jp.security.ntt/insights_resources/tech_blog/stoatwaffle_malware_en/)) |
 | `download-and-run` | high | Downloads something and runs it | ClickFake Interview: candidates told to paste a `curl` command to "fix" their camera ([Sekoia](https://www.sekoia.com/blog/clickfake-interview-campaign-by-lazarus)) |
 | `network-in-config` | high | Network calls in a config file | Config files that pull the next stage when the dev server starts ([Trend Micro](https://www.trendmicro.com/en/research/26/d/void-dokkaebi-uses-fake-job-interview-lure-to-spread-malware-via-code-repositories.html)) |

@@ -1724,5 +1724,50 @@
   "what": "an ordinary Makefile, a curl -o data download and JetBrains run configurations",
   "max": "none",
   "incomplete": false
+ },
+ "M9": {
+  "what": "yarnPath in .yarnrc.yml pointing at a script of the repo",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M10": {
+  "what": "a Yarn plugin loaded from a file outside .yarn/plugins",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M11": {
+  "what": "a .pnpmfile.cjs that makes a network request",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M12": {
+  "what": "pnpmfile= in .npmrc pointing at another file",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M13": {
+  "what": "yarn-path in a Yarn Classic .yarnrc",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M14": {
+  "what": "a tampered file named like the Yarn release: the setting is low, and the file is read as a script like any other",
+  "rule": "package-manager-hook",
+  "min": "low"
+ },
+ "M15": {
+  "what": "yarnPath pointing at a file with a non-code name: the setting is high and the file is read as a script",
+  "rule": "base64-decode",
+  "min": "high"
+ },
+ "K-yarn3": {
+  "what": "Yarn 3's own layout: yarnPath and a plugin under .yarn",
+  "max": "low",
+  "incomplete": false
+ },
+ "K-pnpm": {
+  "what": "a pnpm workspace with ordinary settings and no pnpmfile",
+  "max": "none",
+  "incomplete": false
  }
 }

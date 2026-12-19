@@ -1,0 +1,6 @@
+{
+  "name": "fixture",
+  "private": true,
+  "packageManager": "yarn@4.5.3",
+  "scripts": { "dev": "vite" }
+}

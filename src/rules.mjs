@@ -196,7 +196,7 @@ const isCodeKind = (k) => k === "script" || k === "config" || k === "shell";
 export const isTextPath = (p) => TEXT_EXT.has(ext(p)) || classify(p) !== "other";
 // Files that npm, VS Code, git or a dev container act on by themselves. They are read first and regardless of the file cap.
 const SETUP_KINDS = new Set(["pkg", "vscode", "devcontainer", "rc", "config", "gyp", "gitmeta", "tool"]);
-export const isSetupPath = (p) => SETUP_KINDS.has(classify(p)) || /(^|\/)\.(githooks|husky|git-hooks)\/|(^|\/)\.git(attributes|modules)$/.test(p.toLowerCase());
+export const isSetupPath = (p) => SETUP_KINDS.has(classify(p)) || /(^|\/)\.(githooks|husky|git-hooks)\/|(^|\/)\.git(attributes|modules)$|(^|\/)(\.pnpmfile\.[cm]js|pnpm-workspace\.ya?ml)$/.test(p.toLowerCase());
 
 // True when the first bytes of a file named like an image or font are plain text rather than that format.
 export function disguisedAsset(path, head) {
@@ -381,7 +381,8 @@ function stripBlockComments(t) {
     out += t.slice(at, a) + " " + "\n".repeat(lines); at = b + 2;
   }
 }
-const decodeEscapes = (t) => t.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\\//g, "/");
+// \uXXXX and \/ decoded (a decoded line break splits the line). Written into one buffer, as decodeLine says why.
+const decodeEscapes = (t) => decodeLine(t, "text");
 const fallbackLines = (t) => stripBlockComments(decodeEscapes(t)).split(/\r\n|\r|\n/);
 const lineIn = (file, parsed, obj, key) => (parsed && parsed.lines.get(obj) && parsed.lines.get(obj)[key]) || lineOfText(file.lines, `"${key}"`);
 
@@ -392,18 +393,26 @@ const lineIn = (file, parsed, obj, key) => (parsed && parsed.lines.get(obj) && p
 const UTF16 = new TextDecoder("utf-16le");
 const isHex = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
 const XML_NAMED = [["&amp;", 38], ["&lt;", 60], ["&gt;", 62], ["&quot;", 34], ["&apos;", 39]];
-function decodeLine(l, xml) {
-  if (!l.includes(xml ? "&" : "\\")) return l;
-  const out = new Uint16Array(l.length); let o = 0, changed = false;
-  const put = (v) => { changed = true; if (v === 10 || v === 13) { out[o++] = 59; out[o++] = 32; } else if (v > 0xffff) { v -= 0x10000; out[o++] = 0xd800 + (v >> 10); out[o++] = 0xdc00 + (v & 0x3ff); } else out[o++] = v; };
+let decodeBuf = new Uint16Array(4096);
+const MAY_ESCAPE = { json: /\\[\\nr\/ux]/, xml: /&(?:amp|lt|gt|quot|apos|#)/, text: /\\[u\/]/ };
+// mode "json" (also YAML's \xHH) and "xml": commands, with a line break written as "; ". mode "text": only \uXXXX and \/,
+// a decoded line break kept (decodeEscapes).
+function decodeLine(l, mode) {
+  if (!MAY_ESCAPE[mode].test(l)) return l; // nothing to decode: no buffer
+  if (decodeBuf.length < l.length) decodeBuf = new Uint16Array(Math.max(l.length, 2 * decodeBuf.length));
+  const out = decodeBuf, xml = mode === "xml", text = mode === "text"; let o = 0, changed = false; // one buffer for every line: the string is copied out of it below
+  const put = (v) => { changed = true; if (!text && (v === 10 || v === 13)) { out[o++] = 59; out[o++] = 32; } else if (v > 0xffff) { v -= 0x10000; out[o++] = 0xd800 + (v >> 10); out[o++] = 0xdc00 + (v & 0x3ff); } else out[o++] = v; };
   for (let i = 0; i < l.length; i++) {
     const c = l.charCodeAt(i);
-    if (!xml && c === 92) { // \n \r \/ \uXXXX, and \\ (a backslash, so the next character is not an escape)
+    if (!xml && c === 92) { // \n \r \/ \uXXXX \xHH, and \\ (a backslash, so the next character is not an escape)
       const d = l.charCodeAt(i + 1);
-      if (d === 92) { out[o++] = 92; i++; continue; }
-      if (d === 110 || d === 114) { put(10); i++; continue; }
-      if (d === 47) { put(47); i++; continue; }
       if (d === 117 && isHex(l.charCodeAt(i + 2)) && isHex(l.charCodeAt(i + 3)) && isHex(l.charCodeAt(i + 4)) && isHex(l.charCodeAt(i + 5))) { put(parseInt(l.slice(i + 2, i + 6), 16)); i += 5; continue; }
+      if (d === 47) { put(47); i++; continue; }
+      if (!text) {
+        if (d === 92) { out[o++] = 92; i++; continue; }
+        if (d === 110 || d === 114) { put(10); i++; continue; }
+        if (d === 120 && isHex(l.charCodeAt(i + 2)) && isHex(l.charCodeAt(i + 3))) { put(parseInt(l.slice(i + 2, i + 4), 16)); i += 3; continue; } // YAML's \xHH
+      }
     } else if (xml && c === 38) { // &amp; &lt; &gt; &quot; &apos; &#NNN; &#xHHH;
       const named = XML_NAMED.find(([e]) => l.startsWith(e, i));
       if (named) { put(named[1]); i += named[0].length - 1; continue; }
@@ -422,7 +431,7 @@ function decodedCommands(file) {
   const xml = /\.(?:xml|iml)$/.test(file.lpath);
   if (!xml && !["pkg", "vscode", "devcontainer", "tool"].includes(file.kind)) return null;
   let changed = false;
-  const lines = file.lines.map((l) => { const d = decodeLine(l, xml); if (d !== l) changed = true; return d; });
+  const lines = file.lines.map((l) => { const d = decodeLine(l, xml ? "xml" : "json"); if (d !== l) changed = true; return d; });
   return changed ? lines : null;
 }
 // A downloader followed within 400 characters by a pipe or && into a shell or interpreter, or an encoded PowerShell command.
@@ -529,6 +538,55 @@ function decodeUrl(s) {
   } catch { return null; }
 }
 
+// ---- Package manager settings that run a file from the repo (package-manager-hook, and runTargets follows the file).
+// .yarnrc.yml: yarnPath and plugins; .yarnrc: yarn-path; .npmrc: pnpmfile and global-pnpmfile; pnpm-workspace.yaml:
+// pnpmfile and globalPnpmfile. Read line by line with \uXXXX and \xXX escapes decoded and # comments dropped; a setting
+// written another way (a flow mapping, a key split by an escaped line break) is still found by its name, with no value.
+const PM_FILES = /(?:^|\/)(?:\.yarnrc(?:\.ya?ml)?|\.npmrc|pnpm-workspace\.ya?ml)$/;
+const PM_RUNS = /^\.pnpmfile\.[cm]js$/; // pnpm runs these on every install, by name
+const PM_NAME = /yarn-?path|(?<!ignore-?)pnpmfile|^["']?plugins["']?\s*:/i; // ignorePnpmfile switches it off
+const YARN_RELEASE = /^(?:\.\/)?\.yarn\/releases\/yarn-[\w.+-]{1,64}\.c?js$/, YARN_PLUGIN = /^(?:\.\/)?\.yarn\/plugins\/[\w@.\/+-]{1,200}\.c?js$/;
+const unquote = (v) => { v = v.trim(); const q = /^(["'])(.*)\1$/.exec(v); return q ? q[2] : v; };
+// ${NAME:-fallback} is the fallback (Yarn and pnpm read the environment first); ${NAME} alone can't be read here: "".
+const noComment = (v) => { const k = v.search(/\s#/); return k < 0 ? v : v.slice(0, k); }; // not /\s+#.*$/: that retries every space of a long run
+const pmValue = (v) => { v = unquote(noComment(v)); const e = /^\$\{\w{1,100}(?::-([^}]{0,500}))?\}$/.exec(v); return e ? unquote(e[1] ?? "") : v; };
+export function pmSettings(file) {
+  const ini = !/\.ya?ml$/.test(file.lpath), out = [], seen = new Set(); // seen: lines the reading below has taken
+  const lines = file.lines.map((l) => decodeLine(l.length > 4000 ? l.slice(0, 4000) : l, "json")); // a key is near the start of its line
+  const add = (i, key, value) => { seen.add(i); if (out.length < 40) out.push({ line: i + 1, key: key.toLowerCase().replace(/-/g, ""), value }); };
+  for (let i = 0; i < lines.length && out.length < 40; i++) {
+    const l = lines[i];
+    if (/^\s*[#;]/.test(l)) continue;
+    const m = ini ? /^\s*["']?(yarn-path|pnpmfile|global-pnpmfile)["']?\s*(?:=|\s)\s*(.*)$/i.exec(l)
+      : /^(\s*)["']?(yarnPath|plugins|pnpmfile|globalPnpmfile)["']?\s*:(.*)$/.exec(l);
+    if (!m) continue;
+    if (ini) { add(i, m[1], pmValue(m[2])); continue; }
+    const [, indent, key, rest] = m, v = noComment(rest).trim();
+    if (key === "plugins" && indent) continue; // plugins is a top-level key
+    seen.add(i);
+    if (v.startsWith("[")) { // a flow sequence: [a.cjs, {path: b.cjs}]
+      const end = v.lastIndexOf("]");
+      for (const item of v.slice(1, end > 0 ? end : undefined).split(",").slice(0, 40)) { const p = pmValue(item.replace(/^\s*\{?\s*(?:path\s*:)?|\}\s*$/g, "")); if (p && !/^spec\s*:/.test(p)) add(i, key, p); }
+      continue;
+    }
+    if (v && !/^[|>&*!]/.test(v)) { add(i, key, pmValue(v)); continue; } // anything but a block scalar, an anchor, an alias or a tag
+    if (v) { add(i, key, ""); continue; }
+    for (let j = i + 1; j < lines.length && out.length < 40; j++) { // a block sequence: "- a.cjs" or "- path: a.cjs" (spec: lines aside)
+      const t = lines[j];
+      if (!t.trim() || /^\s*#/.test(t)) continue;
+      if (!/^\s/.test(t) && !t.startsWith("-")) break;
+      const item = /^\s*(?:-\s*)?(?:path\s*:\s*)?(.*)$/.exec(t)[1];
+      seen.add(j);
+      if (/^\s*(?:-\s*)?(?:spec|checksum)\s*:/.test(t) || /^[\w-]+\s*:/.test(item)) continue;
+      if (/^\s*-|^\s+path\s*:/.test(t)) add(j, key, pmValue(item));
+    }
+  }
+  // The backstop: the name anywhere else, even split by an escaped line break in a quoted key ("yarn\<newline>Path").
+  const joined = (i) => (/\\\s*$/.test(lines[i]) && i + 1 < lines.length ? lines[i].replace(/\\\s*$/, "") + lines[i + 1].trimStart() : lines[i]);
+  for (let i = 0; i < lines.length && out.length < 40; i++) if (!seen.has(i) && !/^\s*[#;]/.test(lines[i]) && PM_NAME.test(noComment(joined(i)))) add(i, "unread", "");
+  return out;
+}
+
 export const RULES = [
   {
     id: "lifecycle-script", severity: "medium", title: "Install-time script",
@@ -559,6 +617,27 @@ export const RULES = [
           detail: (bad ? `${name} downloads or decodes something, or starts a shell` : indirect ? `${name} ${indirect[1]}` : life ? `${name} runs when you install` : `${name} runs before or after npm run ${name.replace(/^(pre|post)/, "")}`) + via });
       }
       return out;
+    },
+  },
+  {
+    id: "package-manager-hook", severity: "high", title: "Package manager setting that runs a file from the repo",
+    why: "Some package manager settings make Yarn or pnpm run a JavaScript file from the repository, with no install script to see. yarnPath in .yarnrc.yml (yarn-path in .yarnrc) tells Yarn to run that file instead of itself, for every yarn command; plugins in .yarnrc.yml are files Yarn loads as code; and pnpm runs .pnpmfile.cjs or .pnpmfile.mjs, or the file its pnpmfile or globalPnpmfile setting names, every time it installs. Yarn projects often commit the official release under .yarn/releases and plugins under .yarn/plugins: that layout is rated low (compare the file with the release it claims to be, or delete it and let Corepack fetch Yarn). A path anywhere else is high, and a pnpmfile is medium, high when it downloads, starts programs or runs text as code. The file a setting names is read as a script.",
+    docs: [{ title: "Yarn: yarnPath and plugins (.yarnrc.yml)", url: "https://yarnpkg.com/configuration/yarnrc#yarnPath" }, { title: "Yarn Classic: yarn-path (.yarnrc)", url: "https://classic.yarnpkg.com/en/docs/yarnrc" }, { title: "pnpm: .pnpmfile.cjs", url: "https://pnpm.io/pnpmfile" }],
+    check(file) {
+      if (PM_RUNS.test(base(file.lpath))) {
+        const acts = lineScan(file, (l) => NETWORK.exec(l) || FETCH_CMD.exec(l) || (runsStrings(l) ? { index: 0 } : null), () => ({ detail: "pnpm runs this file on install, and it downloads, starts programs or runs text as code" }));
+        return acts.length ? acts : [{ line: 0, snippet: clean(file.path), severity: "medium", detail: "pnpm runs this file every time it installs (pnpm install, add, update): read it first" }];
+      }
+      if (!PM_FILES.test(file.lpath)) return [];
+      return pmSettings(file).slice(0, LIMITS.maxPerRuleFile).map(({ line, key, value }) => {
+        const low = (key === "yarnpath" && YARN_RELEASE.test(value)) || (key === "plugins" && YARN_PLUGIN.test(value));
+        const name = value ? clean(value).slice(0, 120) : "a file named by an environment variable";
+        const detail = key === "unread" ? "names a file that Yarn or pnpm runs, written in a form this check can't read: read the file"
+          : key === "yarnpath" ? `Yarn runs ${name} instead of itself, for every yarn command` : key === "plugins" ? `Yarn loads the plugin ${name} as code, for every yarn command`
+          : `pnpm runs ${name} every time it installs`;
+        return { line, snippet: snippetOf(file.lines[line - 1] || "", 0), severity: low ? "low" : "high",
+          detail: detail + (low ? "; Yarn keeps its own release and plugins there, so it is usually the official file: check it is" : "") };
+      });
     },
   },
   {
@@ -1242,7 +1321,7 @@ export function pickFiles(tree, { maxFiles = LIMITS.githubMaxFiles, maxBytes = L
     if (inGitFolder(p, gitDirs)) { gitmeta.add(p); return 0; }
     if (k === "vscode" || k === "devcontainer" || k === "tool") return 0;
     if (k === "pkg" || k === "gyp") return depth === 1 ? 1 : 3;
-    if (k === "rc" || k === "env" || b === ".gitattributes" || b === ".gitmodules") return 2;
+    if (k === "rc" || k === "env" || b === ".gitattributes" || b === ".gitmodules" || PM_RUNS.test(b)) return 2;
     if (k === "shell" && isSetupPath(p)) return 2; // hook folders (.githooks, .husky): git runs them once core.hooksPath points there
     if (k === "config") return 4;
     if (k === "ci" && /\.ya?ml$/.test(p)) return 5;
@@ -1705,6 +1784,10 @@ export function runTargets(files, paths) {
         const why = how === "run" ? "package.json" : `package.json ${how}`, had = out.get(t);
         if (had === undefined || weight(had) < weight(why)) out.set(t, why); // node a.dat in one script beats cat a.dat in another
       }
+      continue;
+    }
+    if (PM_FILES.test(f.path.toLowerCase())) { // yarnPath, plugins, pnpmfile: run as JavaScript by the package manager
+      for (const { value } of pmSettings(makeFile(f.path, f.text))) { const t = value && joinRel(dir, value.replace(/\\/g, "/")); if (t && !out.has(t)) out.set(t, `run ${f.path}`); }
       continue;
     }
     if (!code(f.path) && !f.runs) continue;

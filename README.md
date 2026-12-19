@@ -85,6 +85,7 @@ The output is brief by default; `--explain` adds each rule's reasons and links. 
 <!-- rules:start -->
 | Rule | Severity | What it catches |
 | --- | --- | --- |
+| `package-manager-hook` | high | Package manager setting that runs a file from the repo |
 | `vscode-folder-open` | high | VS Code task that runs when you open the folder |
 | `download-and-run` | high | Downloads something and runs it |
 | `network-in-config` | high | Network calls in a config file |

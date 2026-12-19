@@ -131,6 +131,32 @@ test("a Claude Code hook that downloads and runs is high, read from a folder", a
   });
 });
 
+test("package-manager-hook: yarnPath, Yarn plugins, pnpmfile settings and .pnpmfile.cjs", () => {
+  const pm = (path, text) => one(path, text).filter((f) => f.ruleId === "package-manager-hook").map((f) => `${f.severity} ${f.line}`);
+  assert.deepEqual(pm(".yarnrc.yml", "nodeLinker: node-modules\nyarnPath: .yarn/releases/yarn-4.5.3.cjs\n"), ["low 2"], "Yarn's own layout");
+  assert.deepEqual(pm(".yarnrc.yml", "yarnPath: tools/yarn.cjs\n"), ["high 1"]);
+  assert.deepEqual(pm(".yarnrc.yml", "yarnPath: './.yarn/releases/../../x.cjs'\n"), ["high 1"], "only a plain release name is low");
+  assert.deepEqual(pm(".yarnrc.yml", 'yarnPath: "${YARN_BIN:-./scripts/y.js}"\n'), ["high 1"]);
+  assert.match(one(".yarnrc.yml", "yarnPath: ${YARN_BIN}\n")[0].detail, /a file named by an environment variable/);
+  assert.deepEqual(pm(".yarnrc.yml", 'plugins:\n  - path: .yarn/plugins/@yarnpkg/plugin-workspace-tools.cjs\n    spec: "@yarnpkg/plugin-workspace-tools"\n  - scripts/p.cjs\n'), ["high 4", "low 2"]);
+  assert.deepEqual(pm(".yarnrc.yml", "plugins:\n- path: lib/p.js\n  spec: x\nenableTelemetry: false\n"), ["high 2"], "a sequence at the key's own indentation");
+  assert.deepEqual(pm(".yarnrc.yml", "plugins: [lib/a.cjs, {path: lib/b.cjs, spec: x}]\n"), ["high 1", "high 1"]);
+  assert.deepEqual(pm(".yarnrc.yml", "plugins: []\nnodeLinker: pnp\n"), []);
+  assert.deepEqual(pm(".yarnrc.yml", "{ yarnPath: lib/y.cjs }\n"), ["high 1"], "a flow mapping: found by name");
+  assert.deepEqual(pm(".yarnrc.yml", '"yarn\\u0050ath": lib/y.cjs\n'), ["high 1"], "an escape in a quoted key");
+  assert.deepEqual(pm(".yarnrc.yml", '"yarn\\\n  Path": lib/y.cjs\n'), ["high 1"], "a key split by an escaped line break");
+  assert.deepEqual(pm(".yarnrc.yml", "# yarnPath: x.cjs\nnodeLinker: pnp # not yarnPath\n"), [], "comments");
+  assert.deepEqual(pm(".yarnrc", 'yarn-path "./bin/yarn.js"\n'), ["high 1"]);
+  assert.deepEqual(pm(".npmrc", "registry=https://registry.npmjs.org/\npnpmfile=./config/hooks.cjs\nignore-pnpmfile=false\n"), ["high 2"]);
+  assert.deepEqual(pm("pnpm-workspace.yaml", "packages:\n  - packages/*\nglobalPnpmfile: config/hooks.cjs\n"), ["high 3"]);
+  assert.deepEqual(pm("pnpm-workspace.yaml", "packages:\n  - 'apps/*'\nonlyBuiltDependencies:\n  - esbuild\n"), []);
+  assert.deepEqual(pm(".pnpmfile.cjs", "module.exports = { hooks: { readPackage(pkg) { return pkg; } } };\n"), ["medium 0"]);
+  assert.deepEqual(pm("sub/.pnpmfile.mjs", "import https from 'node:https';\nhttps.get('https://example.invalid/p');\n"), ["high 1", "high 2"]);
+  // The file a setting names is read as a script (here a .dat file Yarn would run), from the setting file's folder.
+  const runs = runTargets([{ path: "app/.yarnrc.yml", text: "yarnPath: tools/yarn.dat\nplugins:\n  - ./lib/p.cjs\n" }, { path: ".npmrc", text: "pnpmfile=hooks/x.js\n" }]);
+  assert.deepEqual([...runs], [["app/tools/yarn.dat", "run app/.yarnrc.yml"], ["app/lib/p.cjs", "run app/.yarnrc.yml"], ["hooks/x.js", "run .npmrc"]]);
+});
+
 test("ordinary code is not flagged", () => {
   assert.deepEqual(one("src/app.js", "import fs from 'node:fs';\nexport const f = () => fs.readFileSync('a');\n"), []);
   assert.deepEqual(one("package.json", '{"scripts":{"build":"tsc","prepublishOnly":"vite build"},"dependencies":{"react":"^18","express":"^4"}}'), []);
@@ -259,7 +285,8 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
     "<a ", "<a b=1 ", "</a>", "`${", "${`", "}`", "`${'`'}", "Function(", "Function (x", "a.constructor.constructor(", "runInThisContext(", "require(`./a.dat`) ",
     "require(path.join(__dirname, \"a.dat\")) ", "x = 1 / 2; void /x" + " ".repeat(70) + "// y(1)\n", "require(path.join(__dirname, \"a\", ", "require(__dirname + \"/",
     "require(`${__dirname}/", "String.fromCharCode(1, ", "fromCharCode.apply(x, [", "Function(Abstract", "/**/Function(", "Function (a(", "default <a ", "+ <a>", "- <a ", "node --a=b ",
-    "curl \\u007c ", "\\u00", "curl &amp;&amp; ", "&#10;", "&#x", "curl \\n"];
+    "curl \\u007c ", "\\u00", "curl &amp;&amp; ", "&#10;", "&#x", "curl \\n", "a\\u0041\n", "yarn\\\n", "yarnPath: ", "plugins:\n- a\n", "plugins: [" + " ".repeat(300) + "\n",
+    "pnpmfile=" + " ".repeat(100) + "\n", "plugins: [a, {path: ", " ".repeat(4999) + "\n"];
   const inputs = (n) => {
     const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
     const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
@@ -268,7 +295,7 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
   };
   const big = inputs(MB), small = inputs(MB / 4);
   const kinds = ["x.js", "x.tsx", "tailwind.config.js", "README.md", "run.sh", "package.json", "package-lock.json", ".npmrc", "i.svg", ".vscode/tasks.json", ".vscode/settings.json", ".devcontainer/devcontainer.json", ".env", ".githooks/pre-commit", "binding.gyp", ".git/config", ".git", ".git/worktrees/x/commondir",
-    "Makefile", ".mcp.json", ".claude/settings.json", ".idea/workspace.xml"];
+    "Makefile", ".mcp.json", ".claude/settings.json", ".idea/workspace.xml", ".yarnrc.yml", ".yarnrc", "pnpm-workspace.yaml", ".pnpmfile.cjs"];
   // CPU time, so other programs taking turns on a busy machine don't count; Windows reports it in 15.6 ms steps, so wall time there.
   const now = process.platform === "win32" ? () => performance.now() : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
   const time = (rule, file) => { const t0 = now(); rule.check(file); return now() - t0; };
