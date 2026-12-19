@@ -23,6 +23,7 @@ take-home-check reads text and matches patterns; it does not run or fully parse 
 | A `Makefile` recipe after `.RECIPEPREFIX` (a recipe line that doesn't start with a tab) | the file it runs is not followed | M44 |
 | A make file pulled in with `include` or `-include` whose name doesn't end in `.mk` | not read for commands | M45 |
 | A download and a shell named through make variables (`$(DL) $(URL) \| $(RUN)`) | no finding | M46 |
+| Code that downloads text and runs it without saving a file (`https.get(...)`, then `exec(body)`, `eval(body)` or `new Function(body)`), also in a file an MCP server or a run configuration runs | medium (`child-process` or `eval-dynamic`): the download is not tied to the call | M73 |
 
 ## Files other tools run commands from
 

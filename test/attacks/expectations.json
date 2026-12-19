@@ -2158,5 +2158,9 @@
   "what": "a .pnpmfile.cjs requires a file that starts a program",
   "rule": "config-import",
   "min": "high"
+ },
+ "M73": {
+  "what": "a file an MCP server runs that downloads text and passes it to exec, with no file written (documented)",
+  "min": "none"
  }
 }
