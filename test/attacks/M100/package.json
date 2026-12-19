@@ -1,0 +1,10 @@
+{
+  "name": "takehome",
+  "private": true,
+  "scripts": {
+    "dev": "next dev"
+  },
+  "devDependencies": {
+    "prettier": "^3.3.3"
+  }
+}

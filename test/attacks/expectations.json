@@ -2331,5 +2331,65 @@
   "what": "a formatter hook with settings env that moves HOME and USERPROFILE (where npx reads .npmrc)",
   "rule": "agent-tool-command",
   "min": "high"
+ },
+ "M95": {
+  "what": "a ] inside a quoted spec in a flow list of plugins over two lines, behind one of Yarn's own plugins",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M95b": {
+  "what": "a ] inside a quoted spec in a flow list of plugins over two lines, behind one of Yarn's own plugins: tools/p.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M96": {
+  "what": "a ] inside a quoted spec in a flow list of plugins, in a document that is a flow mapping on one line",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M96b": {
+  "what": "a ] inside a quoted spec in a flow list of plugins, in a document that is a flow mapping on one line: tools/p.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M97": {
+  "what": "yarnPath after a quoted string holding \" #\", in a document written as JSON",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M97b": {
+  "what": "yarnPath after a quoted string holding \" #\", in a document written as JSON: tools/p.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M98": {
+  "what": "yarnPath after a quoted string holding \" #\", in a flow mapping over three lines",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M98b": {
+  "what": "yarnPath after a quoted string holding \" #\", in a flow mapping over three lines: tools/p.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M99": {
+  "what": "a plugin entry whose \"path\" key is quoted, behind one of Yarn's own plugins",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M99b": {
+  "what": "a plugin entry whose \"path\" key is quoted, behind one of Yarn's own plugins: tools/p.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
+ },
+ "M100": {
+  "what": "plugins in an indented document after a quoted value continued at column 0",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
+ "M100b": {
+  "what": "plugins in an indented document after a quoted value continued at column 0: tools/p.dat is read as a script",
+  "rule": "child-process",
+  "min": "medium"
  }
 }
