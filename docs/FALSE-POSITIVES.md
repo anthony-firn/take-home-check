@@ -35,6 +35,9 @@ What `package-manager-hook`, `agent-tool-command`, `config-import` and `download
 | --- | --- |
 | `.yarnrc.yml` with `nodeLinker`, `enableTelemetry` and similar settings; `pnpm-workspace.yaml` with `packages`; an `.npmrc` with a registry | nothing |
 | A Yarn 2 to 4 project that commits Yarn as `yarnPath: .yarn/releases/yarn-4.5.3.cjs`, and its plugins under `.yarn/plugins` | low (K-yarn3) |
+| The same `yarnPath` written in quotes by hand (`yarnPath: ".yarn/releases/yarn-berry.cjs"`) | high, on purpose: Yarn writes the path without quotes, and only that plain form is low; plain plugins beside it stay low (a unit test) |
+| The names only as text: `description: "the plugins: none"`, `keywords: [ yarnPath, plugins ]`, `initScope: plugins`, a pnpm catalog entry `pnpmfile-helper`; anchors and aliases in a file that names no setting (shared pnpm catalogs) | nothing (K-yarn-text, a unit test) |
+| A `.yarnrc.yml` or `pnpm-workspace.yaml` that names one of these settings and also uses an anchor, alias or tag, a `? ` key, a quoted key over several lines or tabs to indent (`npmScopes` sharing an `&auth` value beside `yarnPath`, say) | high, on purpose: the check doesn't follow those forms, and a setting could hide in them (M101 to M108). Yarn never writes them itself |
 | A `.pnpmfile.cjs` that rewrites dependencies | medium |
 | `.mcp.json` with a remote (`url`) server; VS Code settings without MCP servers | nothing (K-mcp) |
 | `.mcp.json` with a server started by `npx` | medium (K-mcp-npx) |
