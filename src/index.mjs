@@ -1,6 +1,6 @@
 // Node API. scan() takes a folder, an archive file or a github.com link and returns the same result the CLI prints.
 import { readFileSync, statSync } from "node:fs";
-import { LIMITS, SEV_ORDER, clean, scanFiles, verdict } from "./rules.mjs";
+import { LIMITS, SEV_ORDER, clean, scanFiles, verdict, withRuleFailures } from "./rules.mjs";
 import { collect } from "./collect.mjs";
 import { readFolder } from "./node/folder.mjs";
 import { archiveEntries } from "./node/archive.mjs";
@@ -17,9 +17,10 @@ export class UsageError extends Error {}
 
 function finish(target, got) {
   const findings = scanFiles(got.files);
+  const coverage = withRuleFailures(got.coverage, findings); // a rule that failed on a file makes the scan Incomplete
   const counts = { high: 0, medium: 0, low: 0 };
   for (const f of findings) counts[f.severity]++;
-  return { tool: "take-home-check", version: VERSION, target, verdict: verdict(findings, got.coverage, { hint: " (--list-rules)" }), counts, findings, skipped: got.skipped, coverage: got.coverage };
+  return { tool: "take-home-check", version: VERSION, target, verdict: verdict(findings, coverage, { hint: " (--list-rules)" }), counts, findings, skipped: coverage.skipped, coverage };
 }
 
 /**

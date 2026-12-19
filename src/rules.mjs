@@ -1030,8 +1030,12 @@ export function makeFile(path, text, size, head, extra = {}) {
 // font file whose contents are text (scanned as code); {path, oversized: true, size, text} is a setup file of which only
 // the start was read; {path, symlink, hardlink: true} is a hard link in an archive; {path, gitmeta: true, text} is the
 // config, commondir or hook file of a git folder stored outside .git (see gitFolders).
+// A rule that throws on a file fails closed: the error is not taken for "no finding". scanFiles lists each failure on the
+// findings it returns (not enumerable, so the list itself is unchanged), and ruleFailures() turns them into not-read
+// entries for the coverage, so the scan is Incomplete (exit 3) and the report names the rule and the file.
 export function scanFiles(files, rules = RULES) {
-  const findings = [];
+  const findings = [], failed = [];
+  Object.defineProperty(findings, "failed", { value: failed });
   for (const f of files) {
     if (isVendor(f.path) && !f.vendor && !f.vendorDir && f.unsafe === undefined) continue;
     const extra = {};
@@ -1040,13 +1044,22 @@ export function scanFiles(files, rules = RULES) {
     const file = makeFile(f.path, f.text, f.size, f.head, extra);
     for (const rule of rules) {
       let hits = [];
-      try { hits = rule.check(file) || []; } catch { hits = []; }
+      try { hits = rule.check(file) || []; }
+      catch (e) { hits = []; failed.push({ path: clean(file.path), rule: rule.id, reason: `rule ${rule.id} failed on this file (${clean(String((e && e.message) || e)).slice(0, 120)}), so what it checks here is unknown` }); }
       for (const h of hits) findings.push({ ruleId: rule.id, severity: h.severity || rule.severity, path: clean(file.path), line: h.line ?? 0, snippet: clean(h.snippet ?? ""),
         detail: clean((h.detail || "") + (file.vendor && !h.detail ? "committed dependency code" : "")) });
     }
   }
   findings.sort((a, b) => SEV_ORDER[a.severity] - SEV_ORDER[b.severity] || a.path.localeCompare(b.path) || a.line - b.line);
   return findings;
+}
+
+// The not-read entries for the rules that failed in scanFiles (see there); [] when none did.
+export const ruleFailures = (findings) => (findings && Array.isArray(findings.failed) ? findings.failed.map(({ path, reason }) => ({ path, reason })) : []);
+// The coverage of a scan once its rule failures are counted: each is a file not fully checked, so the scan is Incomplete.
+export function withRuleFailures(coverage, findings) {
+  const fails = ruleFailures(findings);
+  return fails.length ? coverageOf({ ...coverage, skipped: [...(coverage.skipped || []), ...fails] }) : coverage;
 }
 
 // coverage: { read, total, skipped: [{path, reason, deliberate?}], truncated: [{path, reason}], mode?: "folder" | "archive" | "github" }.

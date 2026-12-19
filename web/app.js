@@ -1,5 +1,5 @@
 // take-home-check web page. Repo content is untrusted: it only ever reaches the page through textContent.
-import { LIMITS, RULES, SOURCES, classify, clean, coverageOf, limitText, parseGithubUrl, pickFiles, report, resolveRef, runTargets, scanFiles, scriptTargets, unsampled, vendorCandidates, verdict } from "../src/rules.mjs";
+import { LIMITS, RULES, SOURCES, classify, clean, coverageOf, limitText, parseGithubUrl, pickFiles, report, resolveRef, runTargets, scanFiles, scriptTargets, unsampled, vendorCandidates, verdict, withRuleFailures } from "../src/rules.mjs";
 import { collect } from "../src/collect.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -164,8 +164,8 @@ async function scanGithub(input) {
   // Every other file in the tree: the page reads a sample, so the scan is Incomplete and says how much was left.
   const rest = unsampled(entries.map((e) => e.path), texts, new Set([...skipped.map((s) => s.path), ...plan.symlinks]));
   if (rest) skipped.push(rest);
-  const cov = coverageOf({ read: texts.size, total: plan.total, skipped, truncated, mode: "github" });
   const findings = scanFiles(files);
+  const cov = withRuleFailures(coverageOf({ read: texts.size, total: plan.total, skipped, truncated, mode: "github" }), findings);
   const sub = subpath ? ` Your link points at the folder ${clean(subpath)}. Scanning one folder is not supported, so the whole repository was scanned.` : "";
   say(`Done. ${left !== null && left !== undefined ? left + " GitHub requests left this hour. " : ""}Nothing was uploaded; only the repository address went to GitHub.`);
   show(findings, cov, `Scanned ${clean(owner)}/${clean(repo)} at ${clean(ref)} (commit ${sha.slice(0, 7)}). Read ${cov.read} of ${cov.total} files (setup, config and entry files).${sub}`);
@@ -185,7 +185,7 @@ async function scanFolder(list) {
   const got = await collect(entries, { mode: "folder", committed: false });
   const findings = scanFiles(got.files);
   say("Done. Everything was read on this device. Nothing was uploaded.");
-  show(findings, got.coverage, `Read ${got.read} of ${got.total} files in the folder you chose${got.byHead ? ` (${got.byHead} only by their first bytes)` : ""}.`);
+  show(findings, withRuleFailures(got.coverage, findings), `Read ${got.read} of ${got.total} files in the folder you chose${got.byHead ? ` (${got.byHead} only by their first bytes)` : ""}.`);
 }
 
 async function guarded(job, button) {

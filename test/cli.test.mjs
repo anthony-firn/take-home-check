@@ -100,3 +100,32 @@ test("the scanner core makes no network calls and never runs repo content", () =
   assert.match(gh, /loc\.hostname !== "codeload\.github\.com"/);
   assert.deepEqual(readdirSync(join(ROOT, "src/node")).sort(), ["archive.mjs", "folder.mjs", "github.mjs"]);
 });
+
+// A rule that throws must not read as "no finding": the scan is Incomplete, exit 3, and the report names the rule and file.
+test("a rule that fails on a file fails closed: Incomplete, exit 3, rule named", async () => {
+  const { RULE_BY_ID, ruleFailures, scanFiles } = await import("../src/rules.mjs");
+  const { main } = await import("../src/cli.mjs");
+  const rule = RULE_BY_ID["git-settings"], check = rule.check;
+  rule.check = (file) => { if (file.path === "src/app.js") throw new RangeError("fixture failure"); return check(file); };
+  try {
+    const found = scanFiles([{ path: "src/app.js", text: "export const a = 1;\n" }]);
+    assert.deepEqual(found, [], "the findings list itself is unchanged");
+    assert.deepEqual(ruleFailures(found).map((f) => f.path), ["src/app.js"]);
+    await withTmp(async (d) => {
+      put(d, "src/app.js", "export const a = 1;\n");
+      let out = "";
+      const sink = { write: (s) => { out += s; return true; }, isTTY: false };
+      const code = await main([d], { stdout: sink, stderr: sink, env: {} });
+      assert.equal(code, 3, out);
+      assert.match(out, /^Incomplete\. None of the \d+ rules matched/m);
+      assert.match(out, /Not read: src\/app\.js \(rule git-settings failed on this file \(fixture failure\), so what it checks here is unknown\)/);
+      out = "";
+      assert.equal(await main([d, "--json"], { stdout: sink, stderr: sink, env: {} }), 3);
+      const j = JSON.parse(out);
+      assert.equal(j.coverage.incomplete, true); assert.ok(j.skipped.some((s) => /rule git-settings failed/.test(s.reason)));
+      assert.equal(await main([d, "--allow-incomplete"], { stdout: sink, stderr: sink, env: {} }), 0, "--allow-incomplete accepts it, as for any file not read");
+    });
+  } finally { rule.check = check; }
+  const s = await import("../src/rules.mjs");
+  assert.deepEqual(s.ruleFailures(s.scanFiles([{ path: "src/app.js", text: "export const a = 1;\n" }])), [], "restored");
+});
