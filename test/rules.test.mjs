@@ -716,16 +716,26 @@ test("JSON escapes, comments and committed node_modules do not hide a finding", 
   assert.deepEqual(vendorCandidates([{ path: "server/index.js", text: "import x from 'appcfg/lib/a.js'" }], ["node_modules/appcfg/lib/a.js", "node_modules/appcfg/b.js"]), ["node_modules/appcfg/lib/a.js"]);
 });
 
+// CPU time, so other programs taking turns on a busy machine don't count: the main thread's where Node reports it
+// (process.threadCpuUsage, not in Node 20), as the garbage collector's helper threads add theirs to the process's, more
+// of it on a larger heap. Windows reports CPU time in 15.6 ms steps, so wall time there.
+const cpuNow = process.platform === "win32" ? () => performance.now()
+  : process.threadCpuUsage ? () => { const u = process.threadCpuUsage(); return (u.user + u.system) / 1000; } : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
+
 // The README promises a hostile file cannot stall a scan. Every rule runs on each hostile input at 1.5 MB (the largest file
-// the scanner reads) and at a quarter of that. It fails if its time grows faster than the input (over GROWTH times for 4
-// times the text: linear code takes about 4 times as long, quadratic code 16 times), or if one 1.5 MB file takes over
-// CEILING. Growth compares two runs on the same machine, so a slow machine doesn't change it, and the times are CPU time,
-// so other programs on a busy machine don't either; the ceiling leaves room for both (the slowest rule takes about 0.5 s
-// here on a 2023 laptop; CI runners are slower, the macOS and Windows ones 2 to 3 times, so the ceiling is 1 s on Linux
-// and 4 s on the others). A rule that finishes 1.5 MB within FLOOR is not timed again: no file is bigger than that, so its
-// growth can't matter, and growth is only judged over RATIO_FLOOR, where timer noise on a few ms (39 ms against 3 on a
-// Windows runner) can't pass for it. A rule over the ceiling, or growing more than RECHECK times, is timed a few more times and the
-// best runs count, so one pause (garbage collection counts as CPU time) doesn't decide the result either way.
+// the scanner reads) and at a quarter of that. It fails if one 1.5 MB file takes over CEILING, always, or if its time grows
+// faster than the input: over GROWTH times for 4 times the text (linear code takes about 4 times as long, quadratic code
+// 16 times), and over the square root of GROWTH from 375 KB to 750 KB and again from 750 KB to 1.5 MB. Quadratic code
+// grows about 4 times at each doubling; one step between two sizes (a cache or a garbage collector limit crossed once)
+// does not fail code that is linear on either side of it. On one CI run a JSON reader that made two objects for each "["
+// took 53 ms at 375 KB and 550 ms at 1.5 MB in each of five runs (200 ms here); it now makes none.
+// Growth compares runs on the same machine, so a slow machine doesn't change it; the ceiling leaves room for one (the
+// slowest rule takes about 0.5 s here on a 2023 laptop; CI runners are slower, the macOS and Windows ones 2 to 3 times,
+// so the ceiling is 1 s on Linux and 4 s on the others). A rule that finishes 1.5 MB within FLOOR is not timed again: no
+// file is bigger than that, so its growth can't matter, and growth is only judged over RATIO_FLOOR, where timer noise on a
+// few ms (39 ms against 3 on a Windows runner) can't pass for it. A rule over the ceiling, or growing more than RECHECK
+// times, is timed a few more times and the best runs count, so one pause (garbage collection counts as CPU time) doesn't
+// decide the result either way; one that still grows over GROWTH times is timed five times at 750 KB too.
 test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inputs", (t) => {
   const MB = 1_500_000, FLOOR = 25, RATIO_FLOOR = 100, RECHECK = 5, GROWTH = 10, CEILING = process.platform === "linux" ? 1000 : 4000;
   const units = ["curl ", "Buffer.from(", "wget ", "eval ", "new Function ", "http://", "'", "<!--", "setTimeout(", "_0x1a2b", "\\x41", "a", " ", "a ".repeat(30), "resolved", "resolved ", "-enc ", "terminal.integrated.", "\"", "a".repeat(299) + " ", "; ", "| ",
@@ -756,7 +766,9 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
     // the fifth review: what makes the reader fail closed (anchors, aliases, tags, flow keys, a second pair after a quote,
     // tabs, a value continued below its key, the legacy header's comments) and names in values that are only text
     "x: &p plugins\n*p : [a]\n", "a: '' plugins: ", "[plugins]: ", "\tplugins: [a]\n", "key:\n   a\n\n ' plugins\n", "# yarn plugins\n",
-    "description: \"the plugins: none\"\n", "keywords: [ yarnPath, plugins ]\n", "- plugins\n", "plugins: !!str ", "  - .yarn/plugins/../a.cjs\u00a0\n"];
+    "description: \"the plugins: none\"\n", "keywords: [ yarnPath, plugins ]\n", "- plugins\n", "plugins: !!str ", "  - .yarn/plugins/../a.cjs\u00a0\n",
+    // the sixth review and CI: JSON nested deep with a value at each level and never closed; block scalars naming settings
+    "[1,", "{\"a\":1,\"b\":", "description: >-\n  plugins: [a]\n"];
   const inputs = (n) => {
     const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
     const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
@@ -770,14 +782,12 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
       ["MCP servers", servers], ["hooks", hooks], ["settings env and plugins", env], ["remote MCP servers", remote], ["http and formatter hooks", urlHooks],
       ["permissions of spaces", JSON.stringify({ permissions: { allow: ["Bash" + " ".repeat(n / 2) + "x", "Bash(" + " ".repeat(n / 2) + "x"] } })]];
   };
-  const big = inputs(MB), small = inputs(MB / 4);
+  const big = inputs(MB), small = inputs(MB / 4); let mid; // 750 KB, made only if a rule needs it
   const kinds = ["x.js", "x.tsx", "tailwind.config.js", "README.md", "run.sh", "package.json", "package-lock.json", ".npmrc", "i.svg", ".vscode/tasks.json", ".vscode/settings.json", ".devcontainer/devcontainer.json", ".env", ".githooks/pre-commit", "binding.gyp", ".git/config", ".git", ".git/worktrees/x/commondir",
     "Makefile", ".mcp.json", ".claude/settings.json", ".idea/workspace.xml", ".yarnrc.yml", ".yarnrc", "pnpm-workspace.yaml", ".pnpmfile.cjs", ".cursor/hooks.json", ".vscode/mcp.json",
     ".run/A.run.xml", ".gemini/settings.json", "jest.config.js"];
-  // CPU time, so other programs taking turns on a busy machine don't count; Windows reports it in 15.6 ms steps, so wall time there.
-  const now = process.platform === "win32" ? () => performance.now() : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
-  const time = (rule, file) => { const t0 = now(); rule.check(file); return now() - t0; };
-  const slow = []; let worst = { tb: 0 };
+  const time = (rule, file) => { const t0 = cpuNow(); rule.check(file); return cpuNow() - t0; };
+  const STEP = Math.sqrt(GROWTH), slow = []; let worst = { tb: 0 };
   for (let j = 0; j < big.length; j++) {
     for (const path of kinds) {
       const fb = makeFile(path, big[j][1]); let fs;
@@ -787,8 +797,14 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
         fs ||= makeFile(path, small[j][1]);
         let ts = time(rule, fs);
         for (let i = 0; i < 4 && tb < 3 * CEILING && (tb > CEILING || (tb > RATIO_FLOOR && tb > RECHECK * ts)); i++) { ts = Math.min(ts, time(rule, fs)); tb = Math.min(tb, time(rule, fb)); }
+        let tm, grows = tb > RATIO_FLOOR && tb > GROWTH * ts;
+        if (grows && tb <= CEILING) {
+          mid ||= inputs(MB / 2); const fm = makeFile(path, mid[j][1]); tm = Infinity;
+          for (let i = 0; i < 5; i++) { tm = Math.min(tm, time(rule, fm)); ts = Math.min(ts, time(rule, fs)); tb = Math.min(tb, time(rule, fb)); }
+          grows = tb > GROWTH * ts && tm > STEP * ts && tb > STEP * tm;
+        }
         if (tb > worst.tb) worst = { tb, ts, what: `${rule.id} on ${path} x ${big[j][0]}` };
-        if (tb > CEILING || (tb > RATIO_FLOOR && tb > GROWTH * ts)) slow.push(`${rule.id} on ${path} x ${big[j][0]}: ${Math.round(tb)} ms at 1.5 MB, ${Math.round(ts)} ms at 375 KB`);
+        if (tb > CEILING || grows) slow.push(`${rule.id} on ${path} x ${big[j][0]}: ${Math.round(tb)} ms at 1.5 MB, ${tm ? `${Math.round(tm)} ms at 750 KB, ` : ""}${Math.round(ts)} ms at 375 KB`);
       }
     }
   }
@@ -865,6 +881,13 @@ test("deep nesting and comments cannot hide a task or an install script", () => 
   assert.ok(one(".vscode/tasks.json", tasks).some((x) => x.ruleId === "vscode-folder-open" && x.severity === "high"));
   assert.ok(parseJsonc(tasks), "201-deep input parses");
   assert.ok(parseJsonc("[".repeat(100_000) + "]".repeat(100_000)), "no call stack limit");
+  // A level's array or object is made when a value in it is complete (so unclosed nesting costs no objects): the same
+  // values as JSON.parse, numbers of any length, and the line of each key.
+  for (const t of ['[[[1],[2,{"a":[3]}]],{"b":{"c":[]}},[],{}]', '{"a":{"b":{"c":{}}},"d":[[],[[]]],"__proto__":{"x":1}}', "[" + "1".repeat(100) + "e5,-0.5e-3,true,false,null]"])
+    assert.deepEqual(parseJsonc(t).value, JSON.parse(t), t);
+  const p = parseJsonc('{\n "a": {\n  "b": [ {\n   "c": 1 } ],\n  "d": 2 },\n "e": 3 }'), at = (o, k) => p.lines.get(o)[k];
+  assert.deepEqual([at(p.value, "a"), at(p.value.a, "b"), at(p.value.a.b[0], "c"), at(p.value.a, "d"), at(p.value, "e")], [2, 3, 4, 5, 6]);
+  assert.equal(parseJsonc("[".repeat(100_000)), null); assert.equal(parseJsonc('{"a":'.repeat(50_000)), null);
   for (const bad of ['{"a":1 "b":{"runOn" /*c*/ :\t"folder\\u004fpen"}}', '{"runOptions":{"runOn":\t"folderOpen"}} trailing'])
     assert.ok(one(".vscode/tasks.json", bad).some((x) => x.ruleId === "vscode-folder-open" && x.severity === "high"), bad);
   assert.ok(one(".vscode/tasks.json", '{"a":1 "b":2').some((x) => x.ruleId === "unparseable-json"));
@@ -1342,12 +1365,11 @@ test("0.1.6: a // that isn't a comment, words of package.json scripts, char code
 // can't stall a scan whatever its growth, so it isn't judged on growth (a 10 ms quarter-size run is mostly noise).
 test("package.json scripts are parsed in linear time, also when hostile", () => {
   const FLOOR = 150, GROWTH = 10, CEILING = 2000;
-  const now = process.platform === "win32" ? () => performance.now() : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
   // A repo with a folder about 4,000 characters deep, so cd into it and lookups from it are timed too.
   const deep = "a/".repeat(2040), tree = ["package.json", "a/b.dat", "a.dat", deep + "x.dat", ..."bcdefghij".split("").map((c) => deep + c)];
   const fill = (u, n) => typeof u === "function" ? u(n) : u.repeat(Math.ceil(n / u.length)).slice(0, n);
   const time = (u, n) => { const text = JSON.stringify({ scripts: { a: fill(u, n) } }); let best = Infinity;
-    for (let k = 0; k < 3; k++) { const t0 = now(); runTargets([{ path: "package.json", text }], tree); best = Math.min(best, now() - t0); } return best; };
+    for (let k = 0; k < 3; k++) { const t0 = cpuNow(); runTargets([{ path: "package.json", text }], tree); best = Math.min(best, cpuNow() - t0); } return best; };
   const words = (n) => { let s = `cd ${deep}a && node `; for (let k = 0; s.length < n; k++) s += `${k.toString(36)} `; return s.slice(0, n); }; // then many different words
   const bad = (tb, ts) => tb > CEILING || (tb > FLOOR && tb > GROWTH * ts);
   const slow = [];

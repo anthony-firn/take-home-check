@@ -322,8 +322,12 @@ export const TEMPLATE_HINT = "inside a template string: if this is aligned text 
 // none of new, await, yield, import, require, eval or delete.
 const plainAfterGap = (rest) => /^[^'"`\/\\$(){}\[\];\u2028\u2029]*$/.test(rest) && !/\b(?:new|await|yield|import|require|eval|delete)\b/.test(rest);
 const lineOfText = (lines, needle) => { const i = lines.findIndex((l) => l.includes(needle)); return i < 0 ? 1 : i + 1; };
+// A number (of any length, as JSON.parse takes it), true, false or null, at lastIndex.
+const JSON_WORD = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
 // Tolerant JSON/JSONC parser (what VS Code reads): comments, trailing commas, a BOM, and the usual string escapes.
 // Returns { value, lines } where lines.get(object)[key] is the 1-based line of that key, or null when it cannot parse.
+// It reads everything JSON.parse does, so a file it can't read is not tried again with JSON.parse (which on 1.5 MB of
+// "[" takes about 9 times as long as on 375 KB).
 export function parseJsonc(text) {
   let i = 0, line = 1; const lines = new WeakMap();
   const src = String(text).replace(/^\u{feff}/u, "");
@@ -343,31 +347,44 @@ export function parseJsonc(text) {
     if (i >= src.length) fail(); i++;
     try { return JSON.parse(src.slice(start, i)); } catch { fail(); }
   };
-  // Explicit stack, no recursion: nesting depth is limited only by memory, never by the call stack.
-  const stack = []; let mode = "value", root, done = false;
-  const complete = (v) => {
-    if (!stack.length) { root = v; done = true; return; }
-    const f = stack[stack.length - 1];
-    if (f.a) f.v.push(v); else { Object.defineProperty(f.v, f.k, { value: v, enumerable: true, writable: true, configurable: true }); f.at[f.k] = f.kl; }
-    mode = "after";
+  // Explicit stack, no recursion: nesting depth is limited only by memory, never by the call stack. The values read so
+  // far sit in one flat list (vals; in an object, a key, its line and its value), and an array or object is made when
+  // it closes, from its part of that list; for each open level, kinds (1 for an object, 0 for an array) and starts (where
+  // its part of vals starts) are typed arrays, which the garbage collector doesn't read. So nesting left open ("[[[" or
+  // "[1,[1,") makes no object a level: two objects a level made 1.5 MB of "[" take 0.3 s, 5 to 10 times as long as 375 KB,
+  // as the garbage collector's work on millions of live objects grows faster than the input.
+  let kinds = new Uint8Array(64), starts = new Uint32Array(64), depth = 0, mode = "value", root, done = false; const vals = [];
+  const open = (obj) => {
+    if (depth === kinds.length) { const k = new Uint8Array(2 * depth), s = new Uint32Array(2 * depth); k.set(kinds); s.set(starts); kinds = k; starts = s; }
+    kinds[depth] = obj; starts[depth++] = vals.length; mode = obj ? "key" : "elem";
+  };
+  const complete = (v) => { if (!depth) { root = v; done = true; } else { vals.push(v); mode = "after"; } };
+  const close = () => {
+    const obj = kinds[--depth], s = starts[depth]; let c;
+    if (!obj) c = vals.slice(s);
+    else {
+      c = {}; const at = {}; lines.set(c, at);
+      for (let k = s; k < vals.length; k += 3) { Object.defineProperty(c, vals[k], { value: vals[k + 2], enumerable: true, writable: true, configurable: true }); at[vals[k]] = vals[k + 1]; }
+    }
+    vals.length = s; complete(c);
   };
   try {
     while (!done) {
-      ws(); const c = src[i]; const f = stack[stack.length - 1];
+      ws(); const c = src[i], obj = depth > 0 && kinds[depth - 1] === 1;
       if (mode === "value") {
-        if (c === "{") { i++; const o = {}, at = {}; lines.set(o, at); stack.push({ v: o, at, a: false }); mode = "key"; }
-        else if (c === "[") { i++; stack.push({ v: [], a: true }); mode = "elem"; }
+        if (c === "{") { i++; open(1); }
+        else if (c === "[") { i++; open(0); }
         else if (c === '"') complete(str());
-        else { const m = /^(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(src.slice(i, i + 40)); if (!m) fail(); i += m[0].length; complete(JSON.parse(m[0])); }
+        else { JSON_WORD.lastIndex = i; const m = JSON_WORD.exec(src); if (!m) fail(); i = JSON_WORD.lastIndex; complete(JSON.parse(m[0])); }
       } else if (mode === "key") {
-        if (c === "}") { i++; stack.pop(); complete(f.v); }
-        else if (c === '"') { f.kl = line; f.k = str(); ws(); if (src[i] !== ":") fail(); i++; mode = "value"; }
+        if (c === "}") { i++; close(); }
+        else if (c === '"') { const at = line; vals.push(str(), at); ws(); if (src[i] !== ":") fail(); i++; mode = "value"; }
         else fail();
       } else if (mode === "elem") {
-        if (c === "]") { i++; stack.pop(); complete(f.v); } else mode = "value";
+        if (c === "]") { i++; close(); } else mode = "value";
       } else { // after a value
-        if (c === ",") { i++; mode = f.a ? "elem" : "key"; }
-        else if (c === (f.a ? "]" : "}")) { i++; stack.pop(); complete(f.v); }
+        if (c === ",") { i++; mode = obj ? "key" : "elem"; }
+        else if (c === (obj ? "}" : "]")) { i++; close(); }
         else fail();
       }
     }
@@ -377,8 +394,6 @@ export function parseJsonc(text) {
 }
 // package.json: what npm reads is strict JSON, so try that first; JSONC only as a fallback.
 const parseJson = (t) => { try { return JSON.parse(t); } catch { const r = parseJsonc(t); return r ? r.value : null; } };
-// JSON.parse can still hold line numbers: reuse the JSONC parse for those, falling back to plain values.
-const parseWithLines = (t) => { const r = parseJsonc(t); if (r) return r; try { return { value: JSON.parse(t), lines: new WeakMap() }; } catch { return null; } };
 // Last-resort text for pattern matching when a JSON-like file will not parse: string escapes decoded, comments kept.
 // Block comments removed (their newlines kept so line numbers hold); linear, unlike a lazy regex on an unclosed "/*".
 function stripBlockComments(t) {
@@ -531,7 +546,7 @@ const WEB_STORE = /chrome\.google\.com\/webstore|chromewebstore\.google\.com|mic
 // Top-level keys of a JSON/JSONC file (or of its `under` object) that match `key`, with escapes decoded (falls back to
 // text matching if it will not parse).
 function topKeys(file, key, make, under) {
-  const parsed = parseWithLines(file.text);
+  const parsed = parseJsonc(file.text);
   const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
   if (parsed && isObj(parsed.value)) {
     const obj = under ? parsed.value[under] : parsed.value;
@@ -1073,7 +1088,7 @@ function envItems(env, add, owner) { // owner: "Claude Code" or "this MCP server
 export function agentCommands(file) {
   if (file.kind !== "tool" && !(file.kind === "vscode" && AGENT_VSCODE.test(file.lpath))) return [];
   if (file.kind === "tool" && /\.xml$/.test(file.lpath)) return [];
-  const parsed = parseWithLines(file.text);
+  const parsed = parseJsonc(file.text);
   if (!parsed) return null;
   const out = [], claude = /(?:^|\/)\.claude\/settings(?:\.local)?\.json$/.test(file.lpath), vscode = file.kind === "vscode";
   const add = (obj, key, kind, command, extra = {}) => { out.push({ line: lineIn(file, parsed, obj, key), kind, key, command: String(command), ...extra }); };
@@ -1176,7 +1191,7 @@ export function packageSources(files) {
     if (b === "uv.toml" || b === "pip.conf" || b === "pip.ini" || (b === "pyproject.toml" && /^[ \t]*(?:(?:extra-)?index-url[ \t]*=|\[\[tool\.uv\.index\]\])/m.test(f.text))) py = true;
     if (/^pnpm-workspace\.ya?ml$/.test(b)) for (const m of f.text.matchAll(/^[ \t]+["']?([^\s"':#][^\s"':]{0,200})["']?[ \t]*:[ \t]*["']?([^\s"'#]{1,300})/gm)) if (!REGISTRY_SPEC.test(m[2])) npm.add(depName(m[1]));
     if (b !== "package.json") continue;
-    const parsed = parseWithLines(f.text), pkg = parsed && parsed.value;
+    const parsed = parseJsonc(f.text), pkg = parsed && parsed.value;
     if (!pkg || typeof pkg !== "object") { npm.add("*"); continue; } // unreadable: assume any name may be local
     if (typeof pkg.name === "string") npm.add(pkg.name);
     if (typeof pkg.bin === "string" && typeof pkg.name === "string") npm.add(pkg.name.split("/").pop()); // its bin is named after it
@@ -1317,7 +1332,7 @@ export const RULES = [
         return base(file.lpath) === "binding.gyp" ? [{ line: 0, snippet: clean(file.path), detail: "npm builds this on install (node-gyp rebuild) when package.json has no install script" }] : [];
       }
       if (file.kind !== "pkg") return [];
-      const parsed = parseWithLines(file.text); const pkg = parsed && parsed.value; const out = [];
+      const parsed = parseJsonc(file.text); const pkg = parsed && parsed.value; const out = [];
       if (!pkg || typeof pkg.scripts !== "object" || !pkg.scripts) return out;
       for (const [name, raw] of Object.entries(pkg.scripts)) {
         if (typeof raw !== "string") continue;
@@ -1404,7 +1419,7 @@ export const RULES = [
     docs: [{ title: "VS Code Workspace Trust", url: "https://code.visualstudio.com/docs/editor/workspace-trust" }, { title: "VS Code tasks", url: "https://code.visualstudio.com/docs/editor/tasks" }, cite("ntt", "NTT: StoatWaffle"), cite("seal", "SEAL report"), cite("osm-font", "OpenSourceMalware report"), cite("ms", "Microsoft advisory")],
     check(file) {
       if (file.kind !== "vscode" || !/(tasks\.json|\.code-workspace)$/.test(file.lpath)) return [];
-      const parsed = parseWithLines(file.text); const out = [];
+      const parsed = parseJsonc(file.text); const out = [];
       const add = (line, detail, severity) => { if (!out.some((h) => h.line === line)) out.push({ line, snippet: snippetOf(file.lines[line - 1] || "", 0), ...(detail ? { detail } : {}), ...(severity ? { severity } : {}) }); };
       if (parsed) {
         const todo = [[parsed.value, null]]; // explicit stack: nesting depth cannot hide a task
@@ -1674,7 +1689,7 @@ export const RULES = [
     check(file) {
       const out = [];
       if (file.kind === "pkg") {
-        const parsed = parseWithLines(file.text); const pkg = parsed && parsed.value, per = PER_RULE();
+        const parsed = parseJsonc(file.text); const pkg = parsed && parsed.value, per = PER_RULE();
         for (const sec of ["dependencies", "devDependencies", "optionalDependencies"]) {
           const deps = pkg && pkg[sec];
           if (!deps || typeof deps !== "object") continue;
@@ -1707,7 +1722,7 @@ export const RULES = [
     docs: [cite("socket", "Socket research"), { title: "SpellBound: defending against package typosquatting (Taylor et al., 2020)", url: "https://arxiv.org/abs/2003.03471" }],
     check(file) {
       if (file.kind !== "pkg") return [];
-      const parsed = parseWithLines(file.text); const pkg = parsed && parsed.value; const out = [];
+      const parsed = parseJsonc(file.text); const pkg = parsed && parsed.value; const out = [];
       for (const sec of ["dependencies", "devDependencies", "optionalDependencies"]) {
         const deps = pkg && pkg[sec];
         if (!deps || typeof deps !== "object") continue;
@@ -1878,7 +1893,7 @@ export const RULES = [
     docs: [{ title: "VS Code: JSON with comments", url: "https://code.visualstudio.com/docs/languages/json#_json-with-comments" }],
     check(file) {
       const watched = file.kind === "pkg" || file.kind === "devcontainer" || (file.kind === "vscode" && /((tasks|settings)\.json|\.code-workspace)$/.test(file.lpath));
-      if (!watched || !file.text.trim() || parseWithLines(file.text)) return [];
+      if (!watched || !file.text.trim() || parseJsonc(file.text)) return [];
       return [{ line: 1, snippet: snippetOf(file.lines[0] || "", 0), detail: "could not be parsed as JSON or JSON with comments" }];
     },
   },
