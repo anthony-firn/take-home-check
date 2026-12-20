@@ -675,9 +675,11 @@ const iniCode = (l, npm) => {
 // a colon (a key), anything but a colon after a quoted or flow value on its line at block level (js-yaml reads
 // "a: '' b: c" as two pairs), a # right after [ { , a key's colon, a closing quote or a closing bracket in a flow
 // collection (js-yaml skips comments there without asking for a space before them, so "a,#x" hides the rest of its line
-// from Yarn), or a tab before the first character of a line at block level (js-yaml takes it as space). A block scalar
-// ends at the first line that is not empty and not indented past its key (or its "- "): js-yaml ends it there or
-// earlier, and where earlier on a line indented past the key, it then fails on that line (bad indentation).
+// from Yarn), a node on the line of a --- or ... marker (js-yaml then counts a mapping's indentation from the key's
+// column, and also takes ---key at the start of a file as a marker and a key), a % directive, or a tab before the first character of a
+// line at block level (js-yaml takes it as space). A block scalar ends at the first line that is not empty and not
+// indented past its key (or its "- "); js-yaml ends it there or earlier, on a line indented less than its text, and
+// reads that line as the next node, so the lines this takes as the scalar's are the scalar's or are not read at all.
 function yamlLines(lines) {
   const out = []; let q = "", depth = 0, start = true, bs = -1, cont = -1; // bs, cont: a block or plain scalar's lines are more indented than this
   let qAt = -1, mlq = -1, flowEnd = false; // qAt: the line the open quote started on; mlq: that line, when a quote over several lines just closed
@@ -692,7 +694,11 @@ function yamlLines(lines) {
     if (!lead) {
       if (was >= 0 && !blank(l) && ind > was && l[ind] !== "#") { lead = "~"; start = false; plain = true; } else start = true;
       if (!lead && up >= 0 && ind > up) owner = up; // a value on a line of its own belongs to the key above
-      if (!lead && /^(?:---|\.\.\.)(?:[ \t]|$)/.test(l)) i = 3;
+      if (!lead && l[0] === "%") odd(li, "a directive (%)"); // after one, js-yaml also takes an indented --- for a marker
+      if (!lead && (l.startsWith("---") || l.startsWith("..."))) { // a document marker, with nothing after it but a comment
+        if (!/^(?:[ \t]+(?:#.*)?)?$/.test(l.slice(3))) odd(li, `a node on the line of a ${l.slice(0, 3)} marker`);
+        i = 3;
+      }
     }
     if (!lead || lead === "~") { let k = ind; while (l[k] === " " || l[k] === "\t") k++; if (k < l.length && l[k] !== "#" && l.lastIndexOf("\t", k) >= 0) odd(li, "a tab in the indentation"); }
     for (; i < l.length; i++) {

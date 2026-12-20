@@ -2462,6 +2462,11 @@
   "rule": "package-manager-hook",
   "min": "high"
  },
+ "M115": {
+  "what": "a block scalar whose key is on the --- line: js-yaml counts that mapping's indentation from the key, so the scalar is empty and yarnPath on the next line is a setting",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
  "K-yarn-text": {
   "what": "the names yarnPath and plugins as text in values (a quoted description, a flow list of keywords, initScope: plugins) beside plugins: []",
   "max": "none",

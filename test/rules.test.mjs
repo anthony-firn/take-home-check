@@ -469,11 +469,19 @@ test("package-manager-hook fails closed: YAML forms it doesn't follow make the f
     `{ nodeLinker: node-modules,#x\n plugins: [ tools/p.dat ], yarnPath: .yarn/releases/yarn-4.5.3.cjs }\n`, "{#x\n plugins: [tools/p.dat] }\n", "plugins: [#x\n tools/p.dat ]\n", // # with no space: a comment to js-yaml (M114)
     "{ \"a\":#x\n b, plugins: [tools/p.dat] }\n", "{ a: \"b\"#x\n , plugins: [tools/p.dat] }\n", "{ a: 'b'#x\n , plugins: [tools/p.dat] }\n", "{ a: [b]#x\n , plugins: [tools/p.dat] }\n", "{ a: {b: c}#x\n , plugins: [tools/p.dat] }\n",
     "? >\n  yarnPath\n: tools/p.dat\n", // a block scalar as a key
+    // a node on the line of a --- or ... marker: js-yaml counts that mapping's indentation from the key, and takes ---k at
+    // the start of a file as a marker and a key (the eighth review)
+    "--- description: >-\n    yarnPath: tools/p.dat\n", "---k: |\n   yarnPath: tools/p.dat\n", "--- \"k\": |\n    yarnPath: tools/p.dat\n", "---\tk: |\n    yarnPath: tools/p.dat\n",
+    "# c\n--- k: |\n    yarnPath: tools/p.dat\n", "%YAML 1.2\n--- k: |\n    yarnPath: tools/p.dat\n", "\ufeff--- k: |\n    yarnPath: tools/p.dat\n", "--- k: |\n     text\n    plugins:\n      - tools/p.dat\n",
+    "--- k: v\n    yarnPath: tools/p.dat\n", "--- k:\n    yarnPath: tools/p.dat\n", "a: b\n--- k: |\n    yarnPath: tools/p.dat\n", "--- a\n... yarnPath: tools/p.dat\n", "--- |\n  yarnPath: tools/p.dat\n",
+    "%YAML 1.2\n ---k: >-\n    yarnPath: tools/p.dat\n", "%YAML 1.2\n\t--- k: v\nyarnPath: tools/p.dat\n", "%TAG ! tag:x,2000:\n---\nyarnPath: tools/p.dat\n", // a directive
   ]) assert.ok(unfollowed(".yarnrc.yml", text) && unfollowed("pnpm-workspace.yaml", text.replace(/yarnPath|plugins/g, "pnpmfile")), JSON.stringify(text));
   // A # in a quoted value, after other text (a URL fragment) or after a space is not that form: Yarn's own release stays low.
   for (const text of ["npmRegistryServer: \"https://r.example.com/#x\"\ninitFields: { homepage: https://example.com/docs#install, a: \"#1\", b: 'it''s #2', c: x,y#z }\n",
     "unsafeHttpWhitelist: [ a.example.com, # first\n  \"b.example.com#x\" ] # second\nsupportedArchitectures: { os: [ linux ], cpu: [ x64 ] } # c\n", "{ npmRegistryServer: \"https://r.example.com/a#b\", initScope: a#b,\n  nodeLinker: pnp }\n---\n"])
     assert.deepEqual(pm(".yarnrc.yml", text + "yarnPath: .yarn/releases/yarn-4.5.3.cjs\n"), [`low ${text.split("\n").length}`], JSON.stringify(text));
+  // Markers with nothing after them but a comment are not that form.
+  assert.deepEqual(pm(".yarnrc.yml", "# yarn settings\n--- # yarn settings\nyarnPath: .yarn/releases/yarn-4.5.3.cjs\n...\t# end\n---\t\nnodeLinker: pnp\n"), ["low 3"]);
   assert.deepEqual(hits(".yarnrc.yml", "initScope: &p plugins\n*p :\n  - tools/p.dat\n").map((f) => f.detail),
     ["this settings file uses an anchor (&), a YAML form this check does not follow; a setting that loads code could hide here: read the file"]);
   // Yarn reads a .yarnrc.yml whose first comments say "yarn lockfile v1" with its older grammar (M109); a .yarnrc is
@@ -716,15 +724,18 @@ test("JSON escapes, comments and committed node_modules do not hide a finding", 
   assert.deepEqual(vendorCandidates([{ path: "server/index.js", text: "import x from 'appcfg/lib/a.js'" }], ["node_modules/appcfg/lib/a.js", "node_modules/appcfg/b.js"]), ["node_modules/appcfg/lib/a.js"]);
 });
 
-// CPU time, so other programs taking turns on a busy machine don't count: the main thread's where Node reports it
-// (process.threadCpuUsage, not in Node 20), as the garbage collector's helper threads add theirs to the process's, more
-// of it on a larger heap. Windows reports CPU time in 15.6 ms steps, so wall time there.
-const cpuNow = process.platform === "win32" ? () => performance.now()
-  : process.threadCpuUsage ? () => { const u = process.threadCpuUsage(); return (u.user + u.system) / 1000; } : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
+// CPU time, so other programs taking turns on a busy machine don't count. A ceiling counts the process's, the garbage
+// collector's helper threads included; growth counts the main thread's where Node reports it (process.threadCpuUsage, not
+// in Node 20), as those helper threads add more of theirs on a larger heap. Windows reports CPU time in 15.6 ms steps, so
+// wall time there. cpuTime(f): one run of f, { p, t } in ms (process, main thread); best keeps the smaller of each.
+const procNow = process.platform === "win32" ? () => performance.now() : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
+const threadNow = process.platform !== "win32" && process.threadCpuUsage ? () => { const u = process.threadCpuUsage(); return (u.user + u.system) / 1000; } : procNow;
+const cpuTime = (f) => { const p = procNow(), t = threadNow(); f(); return { p: procNow() - p, t: threadNow() - t }; };
+const best = (a, b) => ({ p: Math.min(a.p, b.p), t: Math.min(a.t, b.t) });
 
 // The README promises a hostile file cannot stall a scan. Every rule runs on each hostile input at 1.5 MB (the largest file
-// the scanner reads) and at a quarter of that. It fails if one 1.5 MB file takes over CEILING, always, or if its time grows
-// faster than the input: over GROWTH times for 4 times the text (linear code takes about 4 times as long, quadratic code
+// the scanner reads) and at a quarter of that. It fails if one 1.5 MB file takes over CEILING of the process's CPU time,
+// always, or if its main thread's time grows faster than the input: over GROWTH times for 4 times the text (linear code takes about 4 times as long, quadratic code
 // 16 times), and over the square root of GROWTH from 375 KB to 750 KB and again from 750 KB to 1.5 MB. Quadratic code
 // grows about 4 times at each doubling; one step between two sizes (a cache or a garbage collector limit crossed once)
 // does not fail code that is linear on either side of it. On one CI run a JSON reader that made two objects for each "["
@@ -786,29 +797,31 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
   const kinds = ["x.js", "x.tsx", "tailwind.config.js", "README.md", "run.sh", "package.json", "package-lock.json", ".npmrc", "i.svg", ".vscode/tasks.json", ".vscode/settings.json", ".devcontainer/devcontainer.json", ".env", ".githooks/pre-commit", "binding.gyp", ".git/config", ".git", ".git/worktrees/x/commondir",
     "Makefile", ".mcp.json", ".claude/settings.json", ".idea/workspace.xml", ".yarnrc.yml", ".yarnrc", "pnpm-workspace.yaml", ".pnpmfile.cjs", ".cursor/hooks.json", ".vscode/mcp.json",
     ".run/A.run.xml", ".gemini/settings.json", "jest.config.js"];
-  const time = (rule, file) => { const t0 = cpuNow(); rule.check(file); return cpuNow() - t0; };
-  const STEP = Math.sqrt(GROWTH), slow = []; let worst = { tb: 0 };
+  const time = (rule, file) => cpuTime(() => rule.check(file)); // FLOOR and CEILING on .p, growth on .t
+  const STEP = Math.sqrt(GROWTH), slow = []; let worst = { p: 0 };
   for (let j = 0; j < big.length; j++) {
     for (const path of kinds) {
       const fb = makeFile(path, big[j][1]); let fs;
       for (const rule of RULES) {
         let tb = time(rule, fb);
-        if (tb <= FLOOR) continue;
+        if (tb.p <= FLOOR) continue;
         fs ||= makeFile(path, small[j][1]);
         let ts = time(rule, fs);
-        for (let i = 0; i < 4 && tb < 3 * CEILING && (tb > CEILING || (tb > RATIO_FLOOR && tb > RECHECK * ts)); i++) { ts = Math.min(ts, time(rule, fs)); tb = Math.min(tb, time(rule, fb)); }
-        let tm, grows = tb > RATIO_FLOOR && tb > GROWTH * ts;
-        if (grows && tb <= CEILING) {
+        for (let i = 0; i < 4 && tb.p < 3 * CEILING && (tb.p > CEILING || (tb.t > RATIO_FLOOR && tb.t > RECHECK * ts.t)); i++) { ts = best(ts, time(rule, fs)); tb = best(tb, time(rule, fb)); }
+        let tm, grows = tb.t > RATIO_FLOOR && tb.t > GROWTH * ts.t;
+        if (grows && tb.p <= CEILING) {
           mid ||= inputs(MB / 2); const fm = makeFile(path, mid[j][1]); tm = Infinity;
-          for (let i = 0; i < 5; i++) { tm = Math.min(tm, time(rule, fm)); ts = Math.min(ts, time(rule, fs)); tb = Math.min(tb, time(rule, fb)); }
-          grows = tb > GROWTH * ts && tm > STEP * ts && tb > STEP * tm;
+          for (let i = 0; i < 5; i++) { tm = Math.min(tm, time(rule, fm).t); ts = best(ts, time(rule, fs)); tb = best(tb, time(rule, fb)); }
+          grows = tb.t > GROWTH * ts.t && tm > STEP * ts.t && tb.t > STEP * tm;
         }
-        if (tb > worst.tb) worst = { tb, ts, what: `${rule.id} on ${path} x ${big[j][0]}` };
-        if (tb > CEILING || grows) slow.push(`${rule.id} on ${path} x ${big[j][0]}: ${Math.round(tb)} ms at 1.5 MB, ${tm ? `${Math.round(tm)} ms at 750 KB, ` : ""}${Math.round(ts)} ms at 375 KB`);
+        const what = `${rule.id} on ${path} x ${big[j][0]}`;
+        if (tb.p > worst.p) worst = { p: tb.p, ps: ts.p, what };
+        if (tb.p > CEILING) slow.push(`${what}: ${Math.round(tb.p)} ms at 1.5 MB`);
+        else if (grows) slow.push(`${what}: main thread ${Math.round(tb.t)} ms at 1.5 MB, ${Math.round(tm)} ms at 750 KB, ${Math.round(ts.t)} ms at 375 KB`);
       }
     }
   }
-  if (worst.what) t.diagnostic(`slowest: ${worst.what}: ${Math.round(worst.tb)} ms at 1.5 MB, ${Math.round(worst.ts)} ms at 375 KB`);
+  if (worst.what) t.diagnostic(`slowest: ${worst.what}: ${Math.round(worst.p)} ms at 1.5 MB, ${Math.round(worst.ps)} ms at 375 KB`);
   assert.deepEqual(slow, []);
   // Archive names can be 4,096 characters: path checks must be linear too.
   const t0 = performance.now();
@@ -1368,16 +1381,16 @@ test("package.json scripts are parsed in linear time, also when hostile", () => 
   // A repo with a folder about 4,000 characters deep, so cd into it and lookups from it are timed too.
   const deep = "a/".repeat(2040), tree = ["package.json", "a/b.dat", "a.dat", deep + "x.dat", ..."bcdefghij".split("").map((c) => deep + c)];
   const fill = (u, n) => typeof u === "function" ? u(n) : u.repeat(Math.ceil(n / u.length)).slice(0, n);
-  const time = (u, n) => { const text = JSON.stringify({ scripts: { a: fill(u, n) } }); let best = Infinity;
-    for (let k = 0; k < 3; k++) { const t0 = cpuNow(); runTargets([{ path: "package.json", text }], tree); best = Math.min(best, cpuNow() - t0); } return best; };
+  const time = (u, n) => { const text = JSON.stringify({ scripts: { a: fill(u, n) } }); let b = { p: Infinity, t: Infinity };
+    for (let k = 0; k < 3; k++) b = best(b, cpuTime(() => runTargets([{ path: "package.json", text }], tree))); return b; };
   const words = (n) => { let s = `cd ${deep}a && node `; for (let k = 0; s.length < n; k++) s += `${k.toString(36)} `; return s.slice(0, n); }; // then many different words
-  const bad = (tb, ts) => tb > CEILING || (tb > FLOOR && tb > GROWTH * ts);
+  const bad = (tb, ts) => tb.p > CEILING || (tb.t > FLOOR && tb.t > GROWTH * ts.t); // the ceiling on process CPU, growth on the main thread's
   const slow = [];
   for (const u of ["a b ", 'node "a b" ', "cd a && ", "a&&", "\"node 'a b'\" ", "x=1 ", "a/b/../ ", "pushd a && ", "pushd a && popd && ", "< a ", "cat a | ", "node < a | ",
     "env -C a ", "pm2 start a ", "2>a ", `cd ${deep}a && node b c d ; `, "node " + "a".repeat(4000) + " ", words, (n) => `cd ${deep}a && ${fill("cd . && ", n)}`.slice(0, n)]) {
     let tb = time(u, 1_500_000), ts = time(u, 375_000);
-    for (let i = 0; i < 4 && bad(tb, ts); i++) { tb = Math.min(tb, time(u, 1_500_000)); ts = Math.min(ts, time(u, 375_000)); } // one pause doesn't decide it
-    if (bad(tb, ts)) slow.push(`${typeof u === "function" ? "cd deep, then words" : JSON.stringify(u.slice(0, 40))}: ${Math.round(tb)} ms at 1.5 MB, ${Math.round(ts)} ms at 375 KB`);
+    for (let i = 0; i < 4 && bad(tb, ts); i++) { tb = best(tb, time(u, 1_500_000)); ts = best(ts, time(u, 375_000)); } // one pause doesn't decide it
+    if (bad(tb, ts)) slow.push(`${typeof u === "function" ? "cd deep, then words" : JSON.stringify(u.slice(0, 40))}: ${Math.round(tb.p)} ms at 1.5 MB (main thread ${Math.round(tb.t)}), ${Math.round(ts.t)} ms at 375 KB`);
   }
   assert.deepEqual(slow, []);
 });
