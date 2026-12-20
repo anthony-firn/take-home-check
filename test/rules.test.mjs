@@ -466,7 +466,14 @@ test("package-manager-hook fails closed: YAML forms it doesn't follow make the f
     "initpe:\n   a\n ' b\npe: &p plugins\n*p :\n  - tools/p.dat\n", "key:\n   a\n\n ' b\nk: &p plugins\n*p : [tools/p.dat]\n", // a plain value going on below its key
     "[plugins]: [tools/p.dat]\n", "{ [yarnPath]: tools/p.dat }\n", "\tin!!st\tr itFields:\n  a:pe: a\n plugins:\n   - path: tools/p.dat\n     spec: x\n", "a: 1\n\tplugins: [tools/p.dat]\n",
     "\"yarn\\\n  Path\": tools/p.dat\n", "{ \"yarn\\\nPath\": tools/p.dat }\n", // a quoted key over several lines
+    `{ nodeLinker: node-modules,#x\n plugins: [ tools/p.dat ], yarnPath: .yarn/releases/yarn-4.5.3.cjs }\n`, "{#x\n plugins: [tools/p.dat] }\n", "plugins: [#x\n tools/p.dat ]\n", // # with no space: a comment to js-yaml (M114)
+    "{ \"a\":#x\n b, plugins: [tools/p.dat] }\n", "{ a: \"b\"#x\n , plugins: [tools/p.dat] }\n", "{ a: 'b'#x\n , plugins: [tools/p.dat] }\n", "{ a: [b]#x\n , plugins: [tools/p.dat] }\n", "{ a: {b: c}#x\n , plugins: [tools/p.dat] }\n",
+    "? >\n  yarnPath\n: tools/p.dat\n", // a block scalar as a key
   ]) assert.ok(unfollowed(".yarnrc.yml", text) && unfollowed("pnpm-workspace.yaml", text.replace(/yarnPath|plugins/g, "pnpmfile")), JSON.stringify(text));
+  // A # in a quoted value, after other text (a URL fragment) or after a space is not that form: Yarn's own release stays low.
+  for (const text of ["npmRegistryServer: \"https://r.example.com/#x\"\ninitFields: { homepage: https://example.com/docs#install, a: \"#1\", b: 'it''s #2', c: x,y#z }\n",
+    "unsafeHttpWhitelist: [ a.example.com, # first\n  \"b.example.com#x\" ] # second\nsupportedArchitectures: { os: [ linux ], cpu: [ x64 ] } # c\n", "{ npmRegistryServer: \"https://r.example.com/a#b\", initScope: a#b,\n  nodeLinker: pnp }\n---\n"])
+    assert.deepEqual(pm(".yarnrc.yml", text + "yarnPath: .yarn/releases/yarn-4.5.3.cjs\n"), [`low ${text.split("\n").length}`], JSON.stringify(text));
   assert.deepEqual(hits(".yarnrc.yml", "initScope: &p plugins\n*p :\n  - tools/p.dat\n").map((f) => f.detail),
     ["this settings file uses an anchor (&), a YAML form this check does not follow; a setting that loads code could hide here: read the file"]);
   // Yarn reads a .yarnrc.yml whose first comments say "yarn lockfile v1" with its older grammar (M109); a .yarnrc is
@@ -489,6 +496,15 @@ test("package-manager-hook fails closed: YAML forms it doesn't follow make the f
     [".yarnrc.yml", "initFields: { yarnPath: tools/p.dat }\n", 1], [".yarnrc.yml", "initFields: [ { plugins: [tools/p.dat] } ]\n", 1], [".yarnrc.yml", "a: \"x\"\n pnpmfile\n", 2],
     ["pnpm-workspace.yaml", "catalog:\n  pnpmfile-helper: ^1.0.0\npnpmfile: tools/p.dat\n", 3], ["pnpm-workspace.yaml", "<<: { pnpmfile: tools/p.dat }\n", 1], ["pnpm-workspace.yaml", "a: [x]\nPnpmFile: tools/p.dat\n", 2]])
     assert.ok(pm(path, text).includes(`high ${at}`), text);
+  // The lines of a block scalar are text (the sixth review), also with an indentation indicator and + or - chomping, and
+  // where js-yaml ends it earlier and then fails (a line indented past the key but less than the text); a key after it
+  // is read.
+  for (const [path, text] of [[".yarnrc.yml", "initFields:\n  description: >-\n    the plugins: none\n    set yarnPath by hand\n  notes: |2-\n      plugins:\n        - tools/p.dat\n    yarnPath: tools/y.dat\n  readme: |+\n    plugins: [tools/p.dat]\n\n\nnodeLinker: pnp\n"],
+    [".yarnrc.yml", "- a: |1\n    plugins: [tools/p.dat]\n   yarnPath: tools/y.dat\n- b\n"], [".yarnrc.yml", "description: |\n    a\n  plugins: [tools/p.dat]\n"], [".yarnrc.yml", "notes: > # yarnPath\n  plugins: [a]\n"],
+    ["pnpm-workspace.yaml", "packages: [a]\nx-notes: |\n  pnpmfile: tools/p.dat\n"]]) assert.deepEqual(pm(path, text), [], text);
+  for (const [text, at] of [["description: >-\n  the plugins: none\nplugins: [tools/p.dat]\n", 3], ["description: |2\n    text\n  more\nyarnPath: tools/y.dat\n", 4],
+    ["description: |+\n  text\n\nplugins:\n  - tools/p.dat\n", 5], ["a:\n  b: |\n    text\n  c: 1\nplugins: [tools/p.dat]\n", 5], ["description: |\n  text\n\tplugins: [tools/p.dat]\n", 3]])
+    assert.ok(pm(".yarnrc.yml", text).includes(`high ${at}`), text);
   // A quoted yarnPath is high on purpose (docs/FALSE-POSITIVES.md); the plain plugin beside it stays low (y4).
   assert.deepEqual(pm(".yarnrc.yml", "yarnPath: \".yarn/releases/yarn-berry.cjs\"\nplugins:\n  - .yarn/plugins/@yarnpkg/plugin-version.cjs\n"), ["high 1", "low 3"]);
   assert.deepEqual(pm(".yarnrc.yml", "a: &a x\nb: *a\n"), [], "no setting's name, backslash or tag: nothing can be named");

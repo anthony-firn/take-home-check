@@ -600,9 +600,10 @@ function decodeUrl(s) {
 // plugins, under .yarn/, with no . or .. folder); the files any other value names are rated high, and a value this can't
 // read in full (a quote or a list left open, a mapping where a file goes, a line in a plugins list that isn't a path,
 // spec or checksum, text after the closing ]) is high as unread, and so is the name anywhere but in a value that is only
-// text. It fails closed where YAML has more than this reads: a file that uses an anchor, an alias or a tag, an explicit
-// ? key, a quoted key over several lines, a flow collection as a key, a second node after a quoted or flow value on its
-// line, or a tab before a line's first character, or a .yarnrc.yml that starts with Yarn's "# yarn lockfile v1" comment
+// text (a block scalar's lines are text too). It fails closed where YAML has more than this reads: a file that uses an
+// anchor, an alias or a tag, an explicit ? key, a quoted key over several lines, a flow collection as a key, a second
+// node after a quoted or flow value on its line, a # with no space before it where js-yaml takes it for a comment in a
+// flow collection, or a tab before a line's first character, or a .yarnrc.yml that starts with Yarn's "# yarn lockfile v1" comment
 // (Yarn then reads it with its older grammar), is high as a whole, with no attempt to read those forms. Only space and
 // tab are trimmed, as YAML does (JavaScript's trim() also takes U+00A0, U+FEFF and others, which YAML keeps in a value).
 // A file that doesn't spell a setting's name (PM_SPELL) is not read further: nothing in it can be one. Nothing here has
@@ -657,7 +658,11 @@ const iniCode = (l, npm) => {
 // tab. One pass over each line. out.odd: the first YAML form this does not follow, { line, what }: an anchor, an alias
 // or a tag where a node starts, an explicit ? key, a quoted scalar over several lines or a flow collection followed by
 // a colon (a key), anything but a colon after a quoted or flow value on its line at block level (js-yaml reads
-// "a: '' b: c" as two pairs), or a tab before the first character of a line at block level (js-yaml takes it as space).
+// "a: '' b: c" as two pairs), a # right after [ { , a key's colon, a closing quote or a closing bracket in a flow
+// collection (js-yaml skips comments there without asking for a space before them, so "a,#x" hides the rest of its line
+// from Yarn), or a tab before the first character of a line at block level (js-yaml takes it as space). A block scalar
+// ends at the first line that is not empty and not indented past its key (or its "- "): js-yaml ends it there or
+// earlier, and where earlier on a line indented past the key, it then fails on that line (bad indentation).
 function yamlLines(lines) {
   const out = []; let q = "", depth = 0, start = true, bs = -1, cont = -1; // bs, cont: a block or plain scalar's lines are more indented than this
   let qAt = -1, mlq = -1, flowEnd = false; // qAt: the line the open quote started on; mlq: that line, when a quote over several lines just closed
@@ -693,6 +698,7 @@ function yamlLines(lines) {
       if (start && (c === "!" || c === "&" || c === "*")) odd(li, c === "!" ? "a tag (!)" : c === "&" ? "an anchor (&)" : "an alias (*)");
       if (ws && c === "?" && (start || (!depth && !plain))) odd(li, "an explicit key (?)"); // js-yaml also takes one after a quoted or flow value
       if (depth) {
+        if (c === "#" && (start || after === i || l[i - 1] === "]" || l[i - 1] === "}")) odd(li, "a # with no space before it in a flow collection (a comment to js-yaml)");
         if (c === "[" || c === "{") { depth++; start = true; }
         else if (c === "]" || c === "}") { depth--; start = false; closed = !depth; flowEnd = true; }
         else if (c === "," || (c === ":" && (ws || "[]{},".includes(n) || after === i))) start = true;
@@ -868,8 +874,10 @@ export function pmSettings(file) {
     code = Y.map((y) => decodeLine(y.code, "json"));
     // Whether line i, at block level, is read in full and its value is only text: a key that is not one of the names, or
     // a "- " item, then nothing, a quoted scalar closed on the line, a plain scalar, or a flow collection closed on the
-    // line with none of the names as a key. A name in that text is not a setting ("description: the plugins: none").
+    // line with none of the names as a key. A name in that text is not a setting ("description: the plugins: none"), nor
+    // is one on a line of a block scalar ("description: >-" and the lines indented below it).
     textLine = (i) => {
+      if (Y[i].lead === "|") return true;
       if (Y[i].lead !== "") return false;
       let t = ytrimStart(Y[i].code), item = false;
       while (t[0] === "-" && (t.length === 1 || t[1] === " " || t[1] === "\t")) { t = ytrimStart(t.slice(1)); item = true; }

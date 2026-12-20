@@ -2457,8 +2457,18 @@
   "rule": "package-manager-hook",
   "min": "high"
  },
+ "M114": {
+  "what": "a # right after a comma in a flow mapping, a comment to js-yaml, so plugins on the next line rides along with Yarn's own yarnPath (which alone would be low)",
+  "rule": "package-manager-hook",
+  "min": "high"
+ },
  "K-yarn-text": {
   "what": "the names yarnPath and plugins as text in values (a quoted description, a flow list of keywords, initScope: plugins) beside plugins: []",
+  "max": "none",
+  "incomplete": false
+ },
+ "K-yarn-block": {
+  "what": "the names plugins and yarnPath on the lines of block scalars (>- and |2-) in initFields",
   "max": "none",
   "incomplete": false
  }
