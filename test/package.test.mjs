@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { RULES, SOURCES } from "../src/rules.mjs";
 import { ROOT } from "./helpers.mjs";
 import { rulesList, rulesTable } from "../scripts/readme-rules.mjs";
 import { demoBlock } from "../scripts/demo-svg.mjs";
+import { PINNED, currentPin, pinsIn, repin } from "../scripts/release-pin.mjs";
 
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 
@@ -45,8 +47,33 @@ test("docs run a pinned release from git until the npm package is published", ()
   for (const f of ["README.md", "CONTRIBUTING.md", "CHANGELOG.md", "web/index.html", "src/cli.mjs", "scripts/demo-svg.mjs"]) {
     const t = readFileSync(join(ROOT, f), "utf8");
     assert.doesNotMatch(t, /npx (--yes )?take-home-check|npm (install|i) (-g )?take-home-check\b/, `${f}: no unpinned npm install`);
-    for (const m of t.matchAll(/npx (?:--yes )?github:anthony-firn\/take-home-check([^\s`<]*)/g)) assert.match(m[1], /^#v\d+\.\d+\.\d+$/, `${f}: pinned to a release tag`);
+    // The pinned files run a commit SHA; the changelog may still quote the tags older releases used.
+    const pin = PINNED.includes(f) ? /^#[0-9a-f]{40}$/ : /^#(?:v\d+\.\d+\.\d+|[0-9a-f]{40})$/;
+    for (const m of t.matchAll(/npx (?:--yes )?github:anthony-firn\/take-home-check([^\s`<]*)/g)) assert.match(m[1], pin, `${f}: pinned to a release`);
   }
+});
+
+test("README, web page and demo run one release by its full commit SHA, the commit its tag points at", (t) => {
+  const pin = currentPin(); // throws if a pin lacks its tag, the pins disagree, or a line runs the tool by a tag alone
+  assert.match(pin.tag, /^v\d+\.\d+\.\d+$/); assert.match(pin.sha, /^[0-9a-f]{40}$/);
+  const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+  const runs = [...readme.matchAll(/npx github:anthony-firn\/take-home-check#(\S+)|uses: anthony-firn\/take-home-check@(\S+)|git -C take-home-check checkout (\S+)/g)];
+  assert.ok(runs.length >= 5, "npx, git and the Action"); for (const m of runs) assert.equal(m[1] || m[2] || m[3], pin.sha, m[0]);
+  for (const f of PINNED) assert.ok(pinsIn(readFileSync(join(ROOT, f), "utf8")).length, `${f} has the pin`);
+  assert.throws(() => currentPin((f) => (f === "README.md" ? readme.replace("@" + pin.sha, "@" + "0".repeat(40)) : readFileSync(join(ROOT, f), "utf8"))), /the pins disagree/);
+  assert.throws(() => currentPin((f) => (f === "README.md" ? readme + "\nnpx github:anthony-firn/take-home-check#v9.9.9 .\n" : readFileSync(join(ROOT, f), "utf8"))), /by a tag alone/);
+  assert.throws(() => currentPin((f) => (f === "README.md" ? readme.replace(`${pin.sha}  # ${pin.tag}`, pin.sha) : readFileSync(join(ROOT, f), "utf8"))), /without its release tag/);
+  // The release step rewrites only the pins, tag and SHA together
+  const next = { tag: "v9.8.7", sha: "a".repeat(40) }, moved = repin(readme, pin, next);
+  assert.equal(moved.split(pin.sha).length, 1); assert.equal(moved.split(next.sha).length, readme.split(pin.sha).length);
+  assert.deepEqual(pinsIn(moved).map((p) => p.tag + p.sha), pinsIn(readme).map(() => next.tag + next.sha));
+  assert.equal(repin("v0.2.10 and v0.2.1 " + pin.sha, { ...pin, tag: "v0.2.1" }, next), `v0.2.10 and v9.8.7 ${next.sha}`);
+  assert.equal(repin(`actions/checkout@${"b".repeat(40)} # v0.2.1`, pin, next), `actions/checkout@${"b".repeat(40)} # v0.2.1`);
+  // Where the clone has the tag, it points at the pinned commit. CI fetches tags, so there a missing tag fails.
+  const got = spawnSync("git", ["-C", ROOT, "rev-parse", "--verify", "--quiet", `refs/tags/${pin.tag}^{commit}`], { encoding: "utf8" });
+  if (got.status === 0) assert.equal(got.stdout.trim(), pin.sha, `${pin.tag} points at ${got.stdout.trim()}, the pins name ${pin.sha}`);
+  else if (process.env.CI) assert.fail(`tag ${pin.tag} is not in this clone`);
+  else t.skip(`tag ${pin.tag} is not in this clone`);
 });
 
 test("README, SECURITY, CHANGELOG and CONTRIBUTING exist; no personal data in the package", () => {

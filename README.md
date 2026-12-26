@@ -3,12 +3,12 @@
 **Check a recruiter's coding take-home for malware before you run it.** It reads the repo as text and flags the tricks fake-interview campaigns use: VS Code tasks that run when you open the folder, install scripts, "fonts" that are really JavaScript, payload URLs hidden in `.env`. It never runs anything.
 
 ```sh
-npx github:anthony-firn/take-home-check#v0.2.1 ./the-take-home
+npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 ./the-take-home  # v0.2.1
 ```
 
-Zero dependencies, no install scripts, reads files only. To read it first: clone the tag and run `node bin/take-home-check.mjs`.
+Zero dependencies, no install scripts, reads files only. To read it first: clone it, check out that commit and run `node bin/take-home-check.mjs`.
 
-The `#v0.2.1` pins a release tag, rather than whatever is on `main` today. The npm package is not published yet.
+The long hex string after `#` is the full commit SHA of the release named in the comment. Anyone who got push access to this repository could move a tag to other code; a commit SHA always names the same code. The npm package is not published yet.
 
 ![take-home-check flagging a VS Code task that runs on folder open, a font file that is really obfuscated JavaScript, and a base64-hidden payload URL](docs/demo.svg)
 
@@ -17,7 +17,7 @@ The `#v0.2.1` pins a release tag, rather than whatever is on `main` today. The n
 
 <!-- demo:start -->
 ```console
-$ npx github:anthony-firn/take-home-check#v0.2.1 ./crypto-dashboard
+$ npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 ./crypto-dashboard  # v0.2.1
 take-home-check 0.2.1  ./crypto-dashboard
 Read 7 of 7 files (nothing was run).
 
@@ -61,13 +61,14 @@ Since 2023, attackers linked to North Korea have posed as recruiters and sent de
 git clone https://github.com/<owner>/<assignment> the-take-home
 
 # 2. Check it before you open it in an editor or run npm install.
-npx github:anthony-firn/take-home-check#v0.2.1 ./the-take-home
+npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 ./the-take-home  # v0.2.1
 
 # Or check a GitHub link in memory, or a .zip, .tar or .tar.gz without unpacking it.
-npx github:anthony-firn/take-home-check#v0.2.1 https://github.com/<owner>/<assignment>
+npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 https://github.com/<owner>/<assignment>  # v0.2.1
 
 # Without npx (Node 20 or later):
-git clone --branch v0.2.1 https://github.com/anthony-firn/take-home-check
+git clone https://github.com/anthony-firn/take-home-check
+git -C take-home-check checkout 4608b97c2cc046ca58ddd5f453108bde718c31f7  # v0.2.1
 node take-home-check/bin/take-home-check.mjs ./the-take-home
 ```
 
@@ -153,10 +154,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; checkout runs no repo code
         with:
           persist-credentials: false
-      - uses: anthony-firn/take-home-check@v0   # v0 moves to each 0.x release; for a fixed version, pin a full commit SHA
+      - uses: anthony-firn/take-home-check@4608b97c2cc046ca58ddd5f453108bde718c31f7 # v0.2.1
         with:
           fail-on: high        # high (default), medium, low or never
 ```
+
+Pin the Action by its full commit SHA, as above, not by a tag such as `v0`, which moves to each release. Dependabot updates a SHA pin and the version comment beside it.
 
 Inputs: `fail-on`, `allow-incomplete`, `exclude`, `path`, `summary`. Outputs: `findings`, `high`, `report` (JSON).
 

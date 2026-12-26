@@ -23,6 +23,15 @@ npm run demo-svg      # regenerate docs/demo.svg from real CLI output
 
 The tests never execute fixture content: `npm test` names its test files explicitly, so the fixture `.js` files are never loaded.
 
+## Releasing
+
+The README, the web page and the demo run the latest release by its full commit SHA, with the tag beside it. A release commit can't hold its own SHA, so the pins move after the tag is pushed:
+
+1. Commit the release (the version in `package.json`, the CHANGELOG heading, `npm run demo-svg`), then tag it and push the tag: `git tag v1.2.3 && git push origin v1.2.3`.
+2. `node scripts/release-pin.mjs v1.2.3` points every pin at that tag and the commit it names. It refuses a tag whose `package.json` has another version, or one that is not in the history of `HEAD`.
+3. Run `npm test`, then commit the pins and push.
+4. `node scripts/release-pin.mjs --check` confirms that the tag on GitHub points at the pinned commit. CI runs the same comparison against the tags it fetches.
+
 ## False positives
 
 If take-home-check flags a normal project, open an issue with the smallest text that triggers it. The fix usually comes with a new `good/` twin, or an addition to the trimmed starter templates in `test/fixtures/starters`, so the false positive stays fixed.
