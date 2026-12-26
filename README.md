@@ -1,5 +1,7 @@
 # take-home-check
 
+[![ci](https://github.com/anthony-firn/take-home-check/actions/workflows/ci.yml/badge.svg)](https://github.com/anthony-firn/take-home-check/actions/workflows/ci.yml)
+
 **Check a recruiter's coding take-home for malware before you run it.** It reads the repo as text and flags the tricks fake-interview campaigns use: VS Code tasks that run when you open the folder, install scripts, "fonts" that are really JavaScript, payload URLs hidden in `.env`. It never runs anything.
 
 ```sh
