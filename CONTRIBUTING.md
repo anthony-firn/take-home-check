@@ -25,12 +25,12 @@ The tests never execute fixture content: `npm test` names its test files explici
 
 ## Releasing
 
-The README, the web page and the demo run the latest release by its full commit SHA, with the tag beside it. A release commit can't hold its own SHA, so the pins move after the tag is pushed:
+The README, the web page and the demo run the latest release by its full commit SHA. The README names the release in one sentence ("The commands here run release v1.2.3, which is commit ..."), and the Action example keeps its `# v1.2.3` comment, which YAML allows; shell command lines carry no comment, because zsh and cmd.exe pass a trailing `# v1.2.3` to the command as words. A release commit can't hold its own SHA, so the pins move after the tag is pushed:
 
 1. Commit the release (the version in `package.json`, the CHANGELOG heading, `npm run demo-svg`), then tag it and push the tag: `git tag v1.2.3 && git push origin v1.2.3`.
-2. `node scripts/release-pin.mjs v1.2.3` points every pin at that tag and the commit it names. It refuses a tag whose `package.json` has another version, or one that is not in the history of `HEAD`.
+2. `node scripts/release-pin.mjs v1.2.3` points every pin, and the release sentence, at that tag and the commit it names. It refuses a tag whose `package.json` has another version, or one that is not in the history of `HEAD`.
 3. Run `npm test`, then commit the pins and push.
-4. `node scripts/release-pin.mjs --check` confirms that the tag on GitHub points at the pinned commit. CI runs the same comparison against the tags it fetches.
+4. `node scripts/release-pin.mjs --check` confirms that the tag here and on GitHub points at the pinned commit, and that no newer release tag is merged. CI runs it on every push and once a week, so a tag moved on GitHub is noticed without a push; `npm test` makes the same checks against the tags the clone has, and fails on any commit after a release whose pins were not moved.
 
 ## False positives
 

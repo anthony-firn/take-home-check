@@ -3,10 +3,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays: the pins job notices a release tag moved on GitHub without a push
 permissions:
   contents: read
 jobs:
   test:
+    if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30 # the suite takes about four minutes on a 2023 laptop (most of it the hostile-input timing test), longer on macOS and Windows; a hung run should not hold a runner for six hours
     strategy:
@@ -28,7 +31,22 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+  pins:
+    # The README, the web page and the demo run the release by its commit SHA: the tag here and on GitHub must still name
+    # that commit, and no newer release tag may be merged with the pins left behind (scripts/release-pin.mjs).
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node scripts/release-pin.mjs --check
   self-check:
+    if: github.event_name != 'schedule'
     # This repository runs its own Action. Its tests, its rules and the README examples name every technique on purpose, so they are excluded.
     runs-on: ubuntu-latest
     timeout-minutes: 5

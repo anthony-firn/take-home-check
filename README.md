@@ -5,12 +5,12 @@
 **Check a recruiter's coding take-home for malware before you run it.** It reads the repo as text and flags the tricks fake-interview campaigns use: VS Code tasks that run when you open the folder, install scripts, "fonts" that are really JavaScript, payload URLs hidden in `.env`. It never runs anything.
 
 ```sh
-npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 ./the-take-home  # v0.2.1
+npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 ./the-take-home
 ```
 
 Zero dependencies, no install scripts, reads files only. To read it first: clone it, check out that commit and run `node bin/take-home-check.mjs`.
 
-The long hex string after `#` is the full commit SHA of the release named in the comment. Anyone who got push access to this repository could move a tag to other code; a commit SHA always names the same code. The npm package is not published yet.
+The commands here run release v0.2.1, which is commit `4608b97c2cc046ca58ddd5f453108bde718c31f7`. They name the commit rather than the tag because anyone who got push access to this repository could move a tag to other code; a commit SHA always names the same code. The npm package is not published yet.
 
 ![take-home-check flagging a VS Code task that runs on folder open, a font file that is really obfuscated JavaScript, and a base64-hidden payload URL](docs/demo.svg)
 
@@ -19,7 +19,7 @@ The long hex string after `#` is the full commit SHA of the release named in the
 
 <!-- demo:start -->
 ```console
-$ npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 ./crypto-dashboard  # v0.2.1
+$ npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 ./crypto-dashboard
 take-home-check 0.2.1  ./crypto-dashboard
 Read 7 of 7 files (nothing was run).
 
@@ -58,20 +58,23 @@ Since 2023, attackers linked to North Korea have posed as recruiters and sent de
 
 ## How to run it
 
+Clone the assignment with an up-to-date git and without `--recursive`: a plain clone runs nothing from the repo. Then check it before you open it in an editor or run `npm install`:
+
 ```sh
-# 1. Clone it with an up-to-date git and no --recursive: a plain clone runs nothing from the repo.
 git clone https://github.com/<owner>/<assignment> the-take-home
+npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 ./the-take-home
+```
 
-# 2. Check it before you open it in an editor or run npm install.
-npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 ./the-take-home  # v0.2.1
+It also checks a GitHub link in memory, or a `.zip`, `.tar` or `.tar.gz` without unpacking it:
 
-# Or check a GitHub link in memory, or a .zip, .tar or .tar.gz without unpacking it.
-npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 https://github.com/<owner>/<assignment>  # v0.2.1
+```sh
+npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 https://github.com/<owner>/<assignment>
+```
 
-# Without npx (Node 20 or later):
-git clone https://github.com/anthony-firn/take-home-check
-git -C take-home-check checkout 4608b97c2cc046ca58ddd5f453108bde718c31f7  # v0.2.1
-node take-home-check/bin/take-home-check.mjs ./the-take-home
+Without npx (Node 20 or later), clone this repository, check out the release commit and run it. The `&&` stops the line if the checkout fails, so it never runs other code:
+
+```sh
+git clone https://github.com/anthony-firn/take-home-check && git -C take-home-check checkout 4608b97c2cc046ca58ddd5f453108bde718c31f7 && node take-home-check/bin/take-home-check.mjs ./the-take-home
 ```
 
 The output is brief by default; `--explain` adds each rule's reasons and links. Exit code 1 means a high finding (`--fail-on medium`, `low` or `never` changes the level), 0 means none, 2 a usage or scan error, and 3 an **Incomplete** scan: nothing high was found, but some files or scripts were not fully read, and the report ends with the list. Other options: `--exclude <path>`, `--json`, `--list-rules`, `--allow-incomplete`; `--help` lists them all.

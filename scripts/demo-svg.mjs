@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const COMMAND = "npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 ./crypto-dashboard  # v0.2.1"; // scripts/release-pin.mjs keeps it current
+const COMMAND = "npx github:anthony-firn/take-home-check#4608b97c2cc046ca58ddd5f453108bde718c31f7 ./crypto-dashboard"; // scripts/release-pin.mjs keeps it current; no version comment after it (zsh and cmd.exe would pass one on as words)
 // The CLI's default output on a copy of the fixture named like a real take-home.
 export function demoOutput(color) {
   const dir = mkdtempSync(join(tmpdir(), "thc-demo-"));
