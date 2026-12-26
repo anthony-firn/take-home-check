@@ -26,11 +26,45 @@ test("exit codes, JSON and help", () => {
   assert.match(run(["--version"]).stdout, /^\d+\.\d+\.\d+\n$/);
 });
 
-test("--fail-on medium fails on a placeholder URL the repo's own script loads or sends data to (M116 to M118)", () => {
-  for (const name of ["M116", "M117", "M118"]) {
+test("--fail-on medium fails on a placeholder URL the repo's own script loads or sends data to (M116 to M121)", () => {
+  for (const name of ["M116", "M117", "M118", "M119", "M120", "M121"]) {
     const r = run([join(ROOT, "test", "attacks", name), "--fail-on", "medium"]);
     assert.equal(r.status, 1, `${name}: ${r.stdout}`); assert.match(r.stdout, /suspicious-host/);
   }
+});
+
+test("the text report lists placeholder names together, one line per host; severities, counts and --json are unchanged", async () => {
+  await withTmp(async (d) => {
+    put(d, "package.json", '{"name":"mail-setup","version":"1.0.0"}');
+    put(d, ".env.example", "SITE_URL=https://your-site.netlify.app\nAPI_URL=https://your-api.vercel.app/api\n");
+    put(d, "src/config.js", 'export const site = process.env.SITE_URL || "https://your-site.netlify.app";\n');
+    put(d, "tools/setup.mjs", "console.log(`Usage: npm run setup -- --site https://your-site.netlify.app`);\n");
+    put(d, "test/api.test.js", "const base = 'https://your-api.vercel.app/api';\nconst other = 'https://example.vercel.app';\n");
+    put(d, "src/send.js", 'const hook = "https://evil.vercel.app/p";\n');
+    const r = run([d]), lines = r.stdout.split("\n");
+    assert.equal(r.status, 0, "nothing high"); assert.equal(run([d, "--fail-on", "medium"]).status, 1, "--fail-on medium counts every placeholder");
+    const at = lines.indexOf("[MEDIUM] Code talks to a throwaway or hidden-storage host  (suspicious-host)");
+    assert.deepEqual(lines.slice(at + 1, at + 6), [
+      '  - medium src/send.js:1  const hook = "https://evil.vercel.app/p";  [evil.vercel.app/p]',
+      "  Names that look like placeholders (anyone can register one: check that nothing contacts it):",
+      "  - medium your-site.netlify.app  .env.example:1, src/config.js:1, tools/setup.mjs:1",
+      "  - medium your-api.vercel.app  .env.example:2, test/api.test.js:1",
+      "  - medium example.vercel.app  test/api.test.js:2",
+    ], r.stdout);
+    assert.match(r.stdout, /Found 7 things to look at/);
+    const j = JSON.parse(run([d, "--json"]).stdout), hosts = j.findings.filter((f) => f.ruleId === "suspicious-host");
+    assert.deepEqual(hosts.map((f) => [f.severity, f.path, f.line, f.placeholder]), [["medium", ".env.example", 1, true], ["medium", ".env.example", 2, true], ["medium", "src/config.js", 1, true],
+      ["medium", "src/send.js", 1, undefined], ["medium", "test/api.test.js", 1, true], ["medium", "test/api.test.js", 2, true], ["medium", "tools/setup.mjs", 1, true]]);
+    assert.equal(j.counts.medium, j.findings.filter((f) => f.severity === "medium").length);
+    assert.match(hosts[0].detail, /^your-site\.netlify\.app \(the name looks like a placeholder, but anyone can register it: check that nothing contacts it\)$/);
+    // A line that contacts a placeholder host is high and listed in full, not under the heading; repeats past 8 are counted
+    put(d, "src/ping.js", 'fetch("https://your-ping.vercel.app/x");\n');
+    for (let i = 0; i < 9; i++) put(d, `src/m${i}.js`, "const u = 'https://example.vercel.app';\n");
+    const h = run([d]);
+    assert.equal(h.status, 1);
+    assert.ok(h.stdout.includes('  - high src/ping.js:1  fetch("https://your-ping.vercel.app/x");  [your-ping.vercel.app/x (the name looks like a placeholder, but anyone can register it, and this line looks like it contacts it)]'), h.stdout);
+    assert.ok(h.stdout.includes("  - medium example.vercel.app  src/m0.js:1, src/m1.js:1, src/m2.js:1, src/m3.js:1, src/m4.js:1, src/m5.js:1, src/m6.js:1, src/m7.js:1 and 2 more (--json lists them all)"), h.stdout);
+  });
 });
 
 test("--fail-on (high by default), --explain and --exclude", async () => {

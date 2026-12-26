@@ -2483,19 +2483,19 @@
   "min": "medium"
  },
  "M119": {
-  "what": "a placeholder URL in usage text, lifted out with split and fetched through an alias on another line (documented)",
+  "what": "a placeholder URL in usage text, lifted out with split and fetched through an alias on another line (second outside review of the placeholder rule)",
   "rule": "suspicious-host",
-  "min": "low"
+  "min": "medium"
  },
  "M120": {
-  "what": "a placeholder URL in a test file that npm test runs, fetched through an alias (documented)",
+  "what": "a placeholder URL in a test file that npm test runs, fetched through an alias (second outside review of the placeholder rule)",
   "rule": "suspicious-host",
-  "min": "low"
+  "min": "medium"
  },
  "M121": {
-  "what": "an example .env file that the code finds by a pattern (/^\\.env\\.e/) rather than by its name, and sends data to the URL in it (documented)",
+  "what": "an example .env file that the code finds by a pattern (/^\\.env\\.e/) rather than by its name, and sends data to the URL in it (second outside review of the placeholder rule)",
   "rule": "suspicious-host",
-  "min": "low"
+  "min": "medium"
  },
  "K-yarn-text": {
   "what": "the names yarnPath and plugins as text in values (a quoted description, a flow list of keywords, initScope: plugins) beside plugins: []",
