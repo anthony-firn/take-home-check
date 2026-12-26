@@ -64,6 +64,8 @@ test("README, web page and demo run one release by its full commit SHA, the comm
   // release commit and the run are one && chain, so a failed checkout runs nothing
   for (const [, block] of readme.matchAll(/```sh\n([\s\S]*?)```/g)) for (const line of block.split("\n")) assert.doesNotMatch(line, /(?:^|\s)#/, line);
   assert.match(readme, /\ngit clone https:\/\/github\.com\/anthony-firn\/take-home-check && git -C take-home-check checkout [0-9a-f]{40} && node take-home-check\/bin\/take-home-check\.mjs \S+\n/);
+  // Windows PowerShell 5.1 has no &&: the same chain on $LASTEXITCODE, as $? is false in the ISE when git writes progress to stderr
+  assert.match(readme, /\ngit clone https:\/\/github\.com\/anthony-firn\/take-home-check ; if \(\$LASTEXITCODE -eq 0\) \{ git -C take-home-check checkout [0-9a-f]{40} ; if \(\$LASTEXITCODE -eq 0\) \{ node take-home-check\/bin\/take-home-check\.mjs \S+ \} \}\n/);
   for (const f of PINNED) assert.ok(pinsIn(readFileSync(join(ROOT, f), "utf8")).length, `${f} has the pin`);
   const with_ = (f, change) => (g) => (g === f ? change(readFileSync(join(ROOT, g), "utf8")) : readFileSync(join(ROOT, g), "utf8"));
   assert.throws(() => currentPin(with_("README.md", (r) => r.replace("@" + pin.sha, "@" + "0".repeat(40)))), /the pins disagree/);
