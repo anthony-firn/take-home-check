@@ -30,7 +30,7 @@ The README, the web page and the demo run the latest release by its full commit 
 1. Commit the release (the version in `package.json`, the CHANGELOG heading, `npm run demo-svg`), then tag it and push the tag: `git tag v1.2.3 && git push origin v1.2.3`.
 2. `node scripts/release-pin.mjs v1.2.3` points every pin, and the release sentence, at that tag and the commit it names. It refuses a tag whose `package.json` has another version, or one that is not in the history of `HEAD`.
 3. Run `npm test`, then commit the pins and push.
-4. `node scripts/release-pin.mjs --check` confirms that the tag here and on GitHub points at the pinned commit, and that no newer release tag is merged. CI runs it on every push and once a week, so a tag moved on GitHub is noticed without a push; `npm test` makes the same checks against the tags the clone has, and fails on any commit after a release whose pins were not moved.
+4. `node scripts/release-pin.mjs --check` confirms that the tag here and on GitHub points at the pinned commit, and that no newer release tag is merged. CI runs it on every push and once a week, so a tag moved on GitHub is noticed without a push; `npm test` makes the same checks against the tags the clone has, and fails on any commit after a release whose pins were not moved. GitHub disables a public repository's scheduled workflows after 60 days without activity in the repository, and then the weekly check stops without a word: after a quiet spell, check on the Actions tab that the CI workflow is still enabled, or run `node scripts/release-pin.mjs --check` by hand.
 
 ## False positives
 

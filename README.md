@@ -77,7 +77,20 @@ Without npx (Node 20 or later), clone this repository, check out the release com
 git clone https://github.com/anthony-firn/take-home-check && git -C take-home-check checkout 4608b97c2cc046ca58ddd5f453108bde718c31f7 && node take-home-check/bin/take-home-check.mjs ./the-take-home
 ```
 
+PowerShell 7 and cmd.exe run that line as it is. Windows PowerShell 5.1 has no `&&`; there, each `if ($?)` runs the next command only if the one before it succeeded:
+
+```powershell
+git clone https://github.com/anthony-firn/take-home-check ; if ($?) { git -C take-home-check checkout 4608b97c2cc046ca58ddd5f453108bde718c31f7 ; if ($?) { node take-home-check/bin/take-home-check.mjs ./the-take-home } }
+```
+
 The output is brief by default; `--explain` adds each rule's reasons and links. Exit code 1 means a high finding (`--fail-on medium`, `low` or `never` changes the level), 0 means none, 2 a usage or scan error, and 3 an **Incomplete** scan: nothing high was found, but some files or scripts were not fully read, and the report ends with the list. Other options: `--exclude <path>`, `--json`, `--list-rules`, `--allow-incomplete`; `--help` lists them all.
+
+What each `--fail-on` level makes exit code 1 for (the table below gives each rule's usual severity; context can raise it, so an install script that downloads is high):
+
+- `high`, the default: tricks that run code without asking or hide it, such as a VS Code task that runs when you open the folder, a download piped into a shell, obfuscated code, or a font file that is really code.
+- `medium`: those, and code a take-home may have for honest reasons but that you should read before running it: install scripts, `eval`, starting other programs, decoding base64, and addresses on free app hosts, URL shorteners and paste sites, names that look like placeholders included.
+- `low`: every finding, including notes such as Yarn's own committed release file and git settings.
+- `never`: no finding. The exit code is then 0, 2 or 3.
 
 ## Why trust it
 
