@@ -26,6 +26,13 @@ test("exit codes, JSON and help", () => {
   assert.match(run(["--version"]).stdout, /^\d+\.\d+\.\d+\n$/);
 });
 
+test("--fail-on medium fails on a placeholder URL the repo's own script loads or sends data to (M116 to M118)", () => {
+  for (const name of ["M116", "M117", "M118"]) {
+    const r = run([join(ROOT, "test", "attacks", name), "--fail-on", "medium"]);
+    assert.equal(r.status, 1, `${name}: ${r.stdout}`); assert.match(r.stdout, /suspicious-host/);
+  }
+});
+
 test("--fail-on (high by default), --explain and --exclude", async () => {
   await withTmp(async (d) => {
     put(d, "package.json", '{"scripts":{"postinstall":"node setup.js"}}'); // medium only

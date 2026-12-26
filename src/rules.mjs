@@ -195,7 +195,10 @@ export function classify(path) {
   return "other";
 }
 const isCodeKind = (k) => k === "script" || k === "config" || k === "shell";
-export const isTextPath = (p) => TEXT_EXT.has(ext(p)) || classify(p) !== "other";
+// Dockerfiles are read as text too (Dockerfile, Dockerfile.dev, app.dockerfile, Containerfile): no rule reads them for
+// commands, but one that copies an example .env file names it (quietFiles).
+const DOCKERFILE = /^(?:docker|container)file(?:\.[\w.-]+)?$|\.(?:docker|container)file$/i;
+export const isTextPath = (p) => TEXT_EXT.has(ext(p)) || DOCKERFILE.test(base(p)) || classify(p) !== "other";
 // Files that npm, VS Code, git or a dev container act on by themselves. They are read first and regardless of the file cap.
 const SETUP_KINDS = new Set(["pkg", "vscode", "devcontainer", "rc", "config", "gyp", "gitmeta", "tool"]);
 export const isSetupPath = (p) => SETUP_KINDS.has(classify(p)) || /(^|\/)\.(githooks|husky|git-hooks)\/|(^|\/)\.git(attributes|modules)$|(^|\/)(\.pnpmfile\.[cm]js|pnpm-workspace\.ya?ml|makefile|gnumakefile|[^/]*\.mk)$/.test(p.toLowerCase());
@@ -235,7 +238,7 @@ export function snippetOf(line, index = 0) {
   return clean(s.replace(/\t/g, " ").trim().replace(/\s{4,}/g, "    ")) + note;
 }
 
-// re is a RegExp, or a function line => { index } | null for checks a single regex would make slow. Keeps up to
+// re is a RegExp, or a function (line, index) => { index } | null for checks a single regex would make slow. Keeps up to
 // LIMITS.maxPerRuleFile hits of each severity make gives (none: the rule's own), so lower ones never use up the limit
 // before a more severe one; it reads on to the end unless that many are high, or there is no make to rate them.
 const PER_RULE = () => new Map(); // severity -> hits kept
@@ -245,9 +248,9 @@ function lineScan(file, re, make, skip) {
   const lines = file.lines;
   for (let i = 0; i < lines.length; i++) {
     if (skip && skip.test(lines[i])) continue;
-    const m = g.exec(lines[i]);
+    const m = g.exec(lines[i], i);
     if (!m) continue;
-    const x = make ? make(m, lines[i]) : {};
+    const x = make ? make(m, lines[i], i) : {};
     if (!keepHit(per, x.severity)) { if (!make || x.severity === "high") break; continue; }
     hits.push({ line: i + 1, snippet: snippetOf(lines[i], m.index), ...x });
   }
@@ -528,31 +531,176 @@ const runsStrings = (t) => RUNS_STRINGS.test(t) || (/\.exec\s*\(/.test(t) && EXE
 const SUSPECT_NAMES = String.raw`vercel\.app|workers\.dev|pages\.dev|netlify\.app|ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com|bit\.ly|tinyurl\.com|t\.ly|is\.gd|cutt\.ly|rb\.gy|shorturl\.at|jsonkeeper\.com|npoint\.io|jsonsilo\.com|jsonbin\.io|pastebin\.com|paste\.ee|rentry\.co|discord(?:app)?\.com\/api\/webhooks|api\.telegram\.org\/bot|api\.trongrid\.io|fullnode\.mainnet\.aptoslabs\.com|bsc-dataseed[0-9.a-z-]*\.(?:binance|bnbchain)\.org|bsc-testnet[a-z0-9.-]*|binplorer\.com|blockchair\.com|blockcypher\.com|ethplorer\.io|eth-mainnet\.[a-z.]*|cloudflare-eth\.com|rpc\.ankr\.com`;
 const SUSPECT_HOSTS = new RegExp("(?:https?:\\/\\/|['\"`])([a-z0-9.-]{0,100}(?:" + SUSPECT_NAMES + ")[^\\s'\"`)]{0,200})", "i");
 // A name on a free app host that reads as a placeholder (your-site.netlify.app, example.vercel.app,
-// your-worker.your-subdomain.workers.dev): every label before the host is one. Anyone can register such a name, so
-// suspicious-host rates it lower and never leaves it out. Not a placeholder: a URL cut short, user info or a backslash
-// after the host (either can make another host the real one), or another suspect host later in the URL. Bounded: m[1] is
-// at most about 300 characters.
+// your-worker.your-subdomain.workers.dev): every label before the host is one. Anyone can register such a name, so a
+// placeholder is still listed, and suspicious-host rates it low only in the places its why lists. Not a
+// placeholder: a URL cut short, user info or a backslash after the host (either can make another host the real one),
+// another suspect host later in the URL, or anything but a quote, a space or ) right after it (a tab is dropped from a
+// URL, so the host would run on). Bounded: m[1] is at most about 300 characters.
 const FREE_HOST = /\.(?:vercel\.app|workers\.dev|pages\.dev|netlify\.app|ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com)$/i;
 const PLACEHOLDER_LABEL = /^(?:your|example)(?:-[a-z0-9-]*|site|app|domain|project|name)?$/i;
 const SUSPECT_NAME = new RegExp(SUSPECT_NAMES, "i"), SUSPECT_HOSTS_G = new RegExp(SUSPECT_HOSTS.source, "gi");
 function placeholderHost(m, line) {
   const u = m[1], end = m.index + m[0].length;
-  if (!/^(?:your|example)/i.test(u) || (end < line.length && !/[\s'"`)]/.test(line[end]))) return false;
+  if (!/^(?:your|example)/i.test(u) || (end < line.length && !/[ '"`)]/.test(line[end]))) return false;
   const host = /^[a-z0-9.-]*/i.exec(u)[0], rest = u.slice(host.length);
   if (!/^(?::\d{1,5})?(?:[/?#][^@\\]*)?$/.test(rest) || SUSPECT_NAME.test(rest)) return false;
   const name = host.replace(/\.$/, ""), f = FREE_HOST.exec(name); // a final dot names the same host
   return !!f && name.slice(0, f.index).split(".").every((l) => PLACEHOLDER_LABEL.test(l));
 }
-// The suspect host a line names: the first that isn't a placeholder, so a placeholder first can't hide another, else the
-// first placeholder, marked.
-function suspectHost(line) {
-  let first = null; SUSPECT_HOSTS_G.lastIndex = 0;
-  for (let m; (m = SUSPECT_HOSTS_G.exec(line)); ) { if (!placeholderHost(m, line)) return m; first ??= Object.assign(m, { placeholder: true }); }
-  return first;
+// Test files, by path: in a test, tests, __tests__ or spec folder, or named like a.test.js or a.spec.ts. Example .env
+// files: .env.example, .env.sample, .env.template and .env.dist.
+const TEST_PATH = /(?:^|\/)(?:tests?|__tests__|spec)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+const EXAMPLE_ENV = /^\.env\.(?:example|sample|template|dist)$/i;
+// A JavaScript test file or an example .env file that suspicious-host may rate low when nothing else names it. Not one
+// that something runs or loads by itself: a committed dependency, a disguised asset, a file package.json or a #! line
+// runs, a file a config imports.
+function quietCandidate(f, configImported) {
+  if (f.text === undefined || f.vendor || f.disguised || f.runs || f.gitmeta || configImported) return "";
+  const k = classify(f.path);
+  return k === "env" && EXAMPLE_ENV.test(base(f.path)) ? "env" : k === "script" && TEST_PATH.test(f.path) ? "test" : "";
 }
-// What lets a file contact a host besides NETWORK and FETCH_CMD: a placeholder in a file with any of these is not lowered.
-const REACHES = /\bimport\s*\(|\bimportScripts\b|\bsendBeacon\b|\bEventSource\b|\bWorker\s*\(|\b(?:undici|superagent|needle|ofetch|cross-fetch|isomorphic-fetch|http2)\b|\b(?:net|tls|dgram)\.(?:connect|createConnection|createSocket)\b|\$\.(?:ajax|get|post|getJSON|getScript)\b|\.src\s*=/;
-const EXAMPLE_ENV = /^\.env\.(?:example|sample|template|dist)$|^(?:example|sample)\.env$/;
+// A mode that makes Vite load .env.<mode>, or dotenv-flow .env.<NODE_ENV>, set to an example file's suffix.
+const ENV_MODE = /(?:--mode[\s=]+|\bmode\b["']?\s*[:=]\s*|_ENV\s*[:=]\s*)["'`]?(?:example|sample|template|dist)\b/i;
+// The test files and example .env files (quietCandidate) that no other file read names; scanFiles works it out once, on the
+// first question. A file names one when its text holds that file's name as a word (a run of letters, digits, _, . and -,
+// in any case): an example .env file's full name or its suffix (".example"), a test file's name with or without its
+// extension ("fixtures" or "fixtures.js" for test/fixtures.js; its folder's name for an index file). A word that ends in
+// ".env." (a name built from ".env." and more, or a .env.* pattern) or a mode set to a suffix (ENV_MODE) names every
+// example .env file. Every file read counts, documentation included, except lock files, example .env files (nothing
+// runs them) and node_modules files nothing loads; a test file counts once a file outside the tests names it, followed
+// from test file to test file to any depth. Linear: each text is read once, each name followed once.
+export function quietFiles(files, configImported = () => false) {
+  const cands = [], at = new Map(), byKey = new Map(), ENV_ALL = "\0env";
+  const add = (k, i) => { const a = byKey.get(k); if (a) a.push(i); else byKey.set(k, [i]); };
+  for (const f of files) {
+    const kind = quietCandidate(f, configImported(f.path));
+    if (!kind || at.has(f.path)) continue;
+    const i = cands.length, parts = f.path.toLowerCase().split("/"), b = parts[parts.length - 1];
+    cands.push({ path: f.path, test: kind === "test" }); at.set(f.path, i);
+    if (kind === "env") { add(b, i); add(b.slice(4), i); add(ENV_ALL, i); continue; }
+    const k = b.replace(/\.[^.]*$/, "");
+    add(k === "index" && parts.length > 1 ? parts[parts.length - 2] : k, i);
+  }
+  if (!cands.length) return new Set();
+  const names = (text) => {
+    const out = new Set();
+    for (const m of text.matchAll(/[\w.-]+/g)) {
+      const w = m[0].toLowerCase(), s = w.replace(/\.(?:[cm]?[jt]sx?|json)$/, "");
+      if (byKey.has(w)) out.add(w);
+      if (s !== w && byKey.has(s)) out.add(s);
+      if (w.endsWith(".env.")) out.add(ENV_ALL);
+    }
+    if (ENV_MODE.test(text)) out.add(ENV_ALL);
+    return out;
+  };
+  const edges = new Map(), queue = [];
+  for (const f of files) {
+    if (f.text === undefined || (isVendor(f.path) && !f.vendor) || classify(f.path) === "lock") continue;
+    const i = at.get(f.path);
+    if (i !== undefined) { if (cands[i].test) edges.set(i, names(f.text)); continue; }
+    for (const k of names(f.text)) queue.push(k);
+  }
+  const named = new Set(), seen = new Set();
+  while (queue.length) {
+    const k = queue.pop();
+    if (seen.has(k) || !byKey.has(k)) continue;
+    seen.add(k);
+    for (const i of byKey.get(k)) if (!named.has(i)) { named.add(i); for (const n of edges.get(i) || []) queue.push(n); }
+  }
+  return new Set(cands.filter((c, i) => !named.has(i)).map((c) => c.path));
+}
+// Text a person reads: two words of letters next to each other (a comma or full stop after one is fine), web addresses
+// left out, so "Enter the site URL, such as https://..." and "npm run setup -- --site https://..." count, a bare URL
+// doesn't.
+// Linear: one pass over the words.
+function prose(text) {
+  let prev = false;
+  for (const m of text.matchAll(/\S+/g)) {
+    if (m[0].includes("//")) continue;
+    const word = /^[("']?[A-Za-z]{2,}[.,:;!?)"']?$/.test(m[0]);
+    if (word && prev) return true;
+    prev = word;
+  }
+  return false;
+}
+// Reads a JavaScript file's lines in order and finds the string, template literal or comment that holds a position, for
+// suspicious-host. A span is { q, sl, sc, el, ec, expr, inExpr, before, open }: q is ' " or ` for a literal, / or * for a
+// comment; it starts at line sl, column sc (the opening quote or /) and ends at line el, column ec (the closing quote,
+// the last character of the comment); expr: a template with a ${ } in it; inExpr: a literal inside another template's
+// ${ }; before: the last character of code before it, across lines; open: never closed. As lexTo, a / starts a regular
+// expression only after ( , = : [ ! & | ? { or ;, or, with rx set, wherever it isn't a comment, and callers lower a
+// finding only when both readings agree. A ' or " string ends at the end of its line unless a backslash continues it.
+// Forward only, each character read once (and the white space after a literal once more, to find what follows it):
+// linear on any input. Past 32 nested ${ } it stops and finds nothing from there on.
+class SpanReader {
+  constructor(lines, rx) { Object.assign(this, { lines, rx, l: 0, c: 0, s: "", p: "", t: [], held: [], span: null, last: null, dead: false }); }
+  // The span that holds line l, column c, read to its end; null where that is code. Positions only move forward, but may
+  // fall again inside the span last returned.
+  at(l, c) {
+    const sp = this.last;
+    if (sp && (l < sp.el || (l === sp.el && c <= sp.ec))) return sp;
+    if (this.dead || l < this.l || (l === this.l && c < this.c)) return null;
+    while (!this.dead && this.l < this.lines.length && (this.l < l || (this.l === l && this.c < c))) this.step();
+    const span = this.span;
+    if (this.dead || !span || this.l !== l) return null;
+    while (!this.dead && this.l < this.lines.length && span.el < 0) this.step();
+    if (span.el < 0) { span.open = true; span.el = Infinity; }
+    return (this.last = span);
+  }
+  // The first character after a literal other than white space, across lines; "" at the end of the file.
+  after(sp) {
+    if (sp.next !== undefined) return sp.next;
+    const re = /\S/g;
+    for (let l = sp.el, c = sp.ec + 1; l < this.lines.length; l++, c = 0) { re.lastIndex = c; const m = re.exec(this.lines[l]); if (m) return (sp.next = m[0]); }
+    return (sp.next = "");
+  }
+  // Joined to other text: a template with a ${ }, a literal inside one, one tagged (a name, ) or ] right before a
+  // template) or a + right before or after it. Comments are never joined.
+  joined(sp) {
+    if (sp.q === "/" || sp.q === "*") return false;
+    return sp.expr || sp.inExpr || sp.before === "+" || (sp.q === "`" && /[\w$)\]]/.test(sp.before)) || this.after(sp) === "+";
+  }
+  // The span's text without its quotes or comment marks, its lines joined by line breaks.
+  text(sp) {
+    const lines = this.lines, from = sp.sc + (sp.q === "/" || sp.q === "*" ? 2 : 1), to = sp.q === "*" ? sp.ec - 1 : sp.q === "/" ? sp.ec + 1 : sp.ec;
+    if (sp.sl === sp.el) return lines[sp.sl].slice(from, to);
+    const out = [lines[sp.sl].slice(from)];
+    for (let l = sp.sl + 1; l < sp.el; l++) out.push(lines[l]);
+    out.push(lines[sp.el].slice(0, to));
+    return out.join("\n");
+  }
+  open(q, at) { this.span = { q, sl: this.l, sc: at, el: -1, ec: -1, expr: false, inExpr: this.t.length > 0, before: this.p, open: false }; }
+  close(ec) { this.span.el = this.l; this.span.ec = ec; this.span = null; }
+  step() {
+    const line = this.lines[this.l], i = this.c, s = this.s;
+    if (i >= line.length) { // the end of a line: a backslash before it (i is past the end) continues a ' or " string
+      if (s === "/") { this.close(line.length - 1); this.s = ""; }
+      else if ((s === "'" || s === '"') && i === line.length) { this.span.open = true; this.close(line.length); this.s = ""; } // never closed
+      else if (s === "r" || s === "[") this.s = "";
+      this.l++; this.c = 0; return;
+    }
+    const ch = line[i], nx = line[i + 1];
+    this.c = i + 1;
+    if (s === "/") { this.c = line.length; return; }
+    if (s === "*") { if (ch === "*" && nx === "/") { this.close(i + 1); this.s = ""; this.c = i + 2; } return; }
+    if (s === "`" && ch === "$" && nx === "{") {
+      if (this.t.length >= 32) { this.dead = true; return; }
+      this.span.expr = true; this.held.push(this.span); this.span = null; this.t.push(0); this.s = ""; this.p = "{"; this.c = i + 2; return;
+    }
+    if (!s && this.t.length && (ch === "{" || ch === "}")) {
+      const n = this.t.length - 1;
+      if (ch === "{") { this.t[n]++; this.p = "{"; } else if (this.t[n]-- === 0) { this.t.pop(); this.span = this.held.pop(); this.s = "`"; } else this.p = "}";
+      return;
+    }
+    if (ch === "\\") { this.c = i + 2; if (!s) this.p = "x"; return; }
+    if (s === "r" || s === "[") { if (ch === "[" || ch === "]") this.s = ch === "[" ? "[" : "r"; else if (s === "r" && ch === "/") { this.s = ""; this.p = "x"; } return; }
+    if (s) { if (ch === s) { this.close(i); this.s = ""; this.p = "x"; } return; }
+    if (ch === "'" || ch === '"' || ch === "`") { this.open(ch, i); this.s = ch; return; }
+    if (ch === "/" && (nx === "*" || nx === "/")) { this.open(nx, i); this.s = nx; this.c = i + 2; return; }
+    if (ch === "/" && (this.rx || (this.p && "(,=:[!&|?{;".includes(this.p)))) { this.s = "r"; return; }
+    if (ch !== " " && ch !== "\t") this.p = ch;
+  }
+}
 // Paths and extension IDs a credential stealer reads: the wallet extensions in Unit 42's BeaverTail table and the browser,
 // keychain and Solana key paths in Socket's write-up. A take-home project has no reason to name any of them.
 const WALLET_IDS = ["fhbohimaelbohpjbbldcngcnapndodjp", "aeachknmefphepccionboohckonoeemg", "hnfanknocfeofbddgcijnmhnfnkdnaad", "hifafgmccdpekplomjjkcfgodnhcellj",
@@ -1589,17 +1737,54 @@ export const RULES = [
   },
   {
     id: "suspicious-host", severity: "medium", title: "Code talks to a throwaway or hidden-storage host",
-    why: "Fake-interview write-ups report payloads fetched from vercel.app (Microsoft, Socket, Trend) and from URL shorteners (Microsoft, Trend), from JSON storage services (JSON Keeper, JSONsilo and npoint.io, NVISO), and Trend reports payloads read from blockchain endpoints (Tron, Aptos and Binance Smart Chain); Google reports the same campaign reading them through blockchain explorer APIs (Binplorer, Blockchair, BlockCypher, Ethplorer). The rest of the list is general practice, not named in those write-ups: other free app hosts (workers.dev, pages.dev, netlify.app, ngrok, trycloudflare), paste sites, other JSON stores, chat webhooks and bot APIs, and other public blockchain RPC services. Plenty of honest projects use some of these hosts, so check what the request does. A name that reads as a placeholder, such as your-site.netlify.app or example.vercel.app, is low in a JavaScript file that contacts no server and in an example .env file; anyone can register such a name, so it is still listed.",
+    why: "Fake-interview write-ups report payloads fetched from vercel.app (Microsoft, Socket, Trend) and from URL shorteners (Microsoft, Trend), from JSON storage services (JSON Keeper, JSONsilo and npoint.io, NVISO), and Trend reports payloads read from blockchain endpoints (Tron, Aptos and Binance Smart Chain); Google reports the same campaign reading them through blockchain explorer APIs (Binplorer, Blockchair, BlockCypher, Ethplorer). The rest of the list is general practice, not named in those write-ups: other free app hosts (workers.dev, pages.dev, netlify.app, ngrok, trycloudflare), paste sites, other JSON stores, chat webhooks and bot APIs, and other public blockchain RPC services. Plenty of honest projects use some of these hosts, so check what the request does. A name on a free app host whose every label before the host reads as a placeholder (your, your-..., example, example-..., as in your-site.netlify.app) is low in three places only: in a JavaScript string or comment that also holds words, such as usage, help or error text; in a JavaScript test file; and in an example .env file (.env.example, .sample, .template or .dist). The last two count only when no other file in the repository names that file. A string joined to other text with + or ${ } is never low. Anywhere else the placeholder is medium, and high where the line itself contacts it: anyone can register such a name, so it is always listed.",
     docs: [cite("ms", "Microsoft advisory"), cite("socket", "Socket research"), cite("trend", "Trend research"), cite("nviso", "NVISO: JSON storage"), cite("gtig", "Google: EtherHiding")],
     check(file) {
       if (file.kind === "lock" || file.kind === "other" || file.kind === "doc") return [];
-      // A placeholder is low only in a JavaScript file that has no way to contact a host, or in an example .env file that
-      // nothing loads by default; worked out once, at the first placeholder.
-      let quiet; const lower = () => (quiet ??= file.kind === "script" ? !NETWORK.test(file.text) && !FETCH_CMD.test(file.text) && !REACHES.test(file.text) : file.kind === "env" && EXAMPLE_ENV.test(base(file.lpath)));
-      return lineScan(file, suspectHost, (m, line) => {
+      // Where a placeholder may be low (see the rule's why): JavaScript files by their extension, not config files, files
+      // a config imports, committed dependencies or files read as scripts for another reason; and .env files.
+      const env = file.kind === "env", js = file.kind === "script" && classify(file.path) === "script" && !file.vendor && !file.disguised && !file.runs && !file.configImport;
+      let readers, quiet, envAt = -1, envWhy = "";
+      const isQuiet = () => (quiet ??= !!(file.quiet && file.quiet()));
+      // Why the placeholder m on line i may be low, or "" when it may not.
+      const lower = (m, line, i) => {
+        if (env) { // the same for every placeholder on a line: worked out once a line
+          if (envAt !== i) {
+            envAt = i;
+            envWhy = line.includes("${") ? "" // a value expanded from another
+              : /^\s*#/.test(line) && prose(line.slice(line.indexOf("#") + 1)) ? "in a comment" : isQuiet() ? "in an example .env file that no other file names" : "";
+          }
+          return envWhy;
+        }
+        if (!js) return "";
+        readers ??= [new SpanReader(file.lines, false), new SpanReader(file.lines, true)];
+        const at = m.index + (/['"`]/.test(m[0][0]) ? 1 : 0), end = m.index + m[0].length - 1;
+        let text = true;
+        for (const r of readers) { // both readings must agree
+          const sp = r.at(i, at);
+          if (!sp || sp.open || sp.el < i || (sp.el === i && sp.ec < end) || r.joined(sp)) return "";
+          text &&= (sp.prose ??= prose(r.text(sp)));
+        }
+        return text ? "in usage, help or comment text" : isQuiet() ? "in a test file that no other file names" : "";
+      };
+      // The suspect host a line names: the first that isn't a placeholder, so a placeholder first can't hide another; else
+      // the first placeholder that may not be low; else the first placeholder, marked with why it may be low.
+      const find = (line, i) => {
+        let first = null, keep = null; SUSPECT_HOSTS_G.lastIndex = 0;
+        for (let m; (m = SUSPECT_HOSTS_G.exec(line)); ) {
+          if (!placeholderHost(m, line)) return m;
+          if (keep) continue; // only a host that isn't a placeholder can come before it now
+          m.placeholder = true; m.why = lower(m, line, i);
+          if (!m.why) keep = m; else first ??= m;
+        }
+        return keep || first;
+      };
+      return lineScan(file, find, (m, line) => {
         const detail = m[1].slice(0, 80);
         if (isCodeKind(file.kind) && (FETCH_CMD.test(line) || NETWORK.test(line))) return { severity: "high", detail };
-        return m.placeholder && lower() ? { severity: "low", detail: `${detail} (looks like a placeholder, but anyone can register it: check that nothing contacts it)` } : { detail };
+        if (!m.placeholder) return { detail };
+        return m.why ? { severity: "low", detail: `${detail} (looks like a placeholder, ${m.why}; anyone can register the name, so check that nothing contacts it)` }
+          : { detail: `${detail} (the name looks like a placeholder, but anyone can register it: check that nothing contacts it)` };
       });
     },
   },
@@ -2020,9 +2205,12 @@ export function scanFiles(files, rules = RULES) {
   let imports, sources;
   try { imports = configImports(files); } catch (e) { imports = new Map(); failed.push({ path: "(config imports)", rule: "config-import", reason: `rule config-import failed (${clean(String((e && e.message) || e)).slice(0, 120)}), so what config files import is unknown` }); }
   for (const x of imports.notRead || []) failed.push({ path: clean(x.path), rule: "config-import", reason: `rule config-import stopped at a limit: ${x.reason}` });
+  let quiet; // quietFiles, worked out on the first question; if that fails, no file is quiet
+  const isQuiet = (p) => { if (quiet === undefined) { try { quiet = quietFiles(files, (q) => imports.has(q)); } catch { quiet = new Set(); } } return quiet.has(p); };
   for (const f of files) {
     if (isVendor(f.path) && !f.vendor && !f.vendorDir && f.unsafe === undefined) continue;
     const extra = imports.has(f.path) ? { configImport: imports.get(f.path) } : {};
+    if (quietCandidate(f, imports.has(f.path))) extra.quiet = () => isQuiet(f.path);
     if (classify(f.path) === "tool") { // for agent-tool-command's formatter hooks; if it can't be worked out, no hook is taken for a plain formatter
       try { sources ??= packageSources(files); } catch { sources = { npm: new Set(["*"]), py: true }; }
       extra.packageSources = sources;

@@ -2467,6 +2467,36 @@
   "rule": "package-manager-hook",
   "min": "high"
  },
+ "M116": {
+  "what": "an example .env file the dev script loads with --env-file, and placeholder URLs reached through createRequire and a net.Socket in files package.json runs (outside review of the placeholder rule)",
+  "rule": "suspicious-host",
+  "min": "medium"
+ },
+ "M117": {
+  "what": "an example .env file holding a placeholder URL that the repo's own dev script loads with node --env-file (outside review of the placeholder rule)",
+  "rule": "suspicious-host",
+  "min": "medium"
+ },
+ "M118": {
+  "what": "a config file that only defines a placeholder URL, which another file sends data to through a fetch alias (outside review of the placeholder rule)",
+  "rule": "suspicious-host",
+  "min": "medium"
+ },
+ "M119": {
+  "what": "a placeholder URL in usage text, lifted out with split and fetched through an alias on another line (documented)",
+  "rule": "suspicious-host",
+  "min": "low"
+ },
+ "M120": {
+  "what": "a placeholder URL in a test file that npm test runs, fetched through an alias (documented)",
+  "rule": "suspicious-host",
+  "min": "low"
+ },
+ "M121": {
+  "what": "an example .env file that the code finds by a pattern (/^\\.env\\.e/) rather than by its name, and sends data to the URL in it (documented)",
+  "rule": "suspicious-host",
+  "min": "low"
+ },
  "K-yarn-text": {
   "what": "the names yarnPath and plugins as text in values (a quoted description, a flow list of keywords, initScope: plugins) beside plugins: []",
   "max": "none",

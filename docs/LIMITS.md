@@ -26,6 +26,9 @@ take-home-check reads text and matches patterns; it does not run or fully parse 
 | Code that downloads text and runs it without saving a file (`https.get(...)`, then `exec(body)`, `eval(body)` or `new Function(body)`), also in a file an MCP server or a run configuration runs | medium (`child-process` or `eval-dynamic`): the download is not tied to the call | M73 |
 | A download kept in a shell variable and run on a later line (`X=$(curl ...)`, then `sh -c "$X"` on the next line of a script) | no finding | M84 |
 | A formatter hook whose formatter loads a plugin from the repo through its own config (`.prettierrc.json` with `"plugins": ["./tools/fmt.dat"]`) | the hook is medium; the plugin file is not read | M85 |
+| A placeholder URL on a free host (`your-app.netlify.app`) in usage or help text, taken out of the text by code (`help.split(" ")[4]`) and fetched on another line | `suspicious-host` low | M119 |
+| A placeholder URL in a test file that `npm test` runs, sent data through an alias of `fetch` (`const send = fetch`) | `suspicious-host` low | M120 |
+| An example `.env` file that the code finds by a pattern (`/^\.env\.e/`) or by a name built from pieces, rather than naming it, and whose placeholder URL it then contacts | `suspicious-host` low | M121 |
 
 ## Files other tools run commands from
 

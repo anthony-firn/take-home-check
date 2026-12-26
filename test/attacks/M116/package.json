@@ -1,0 +1,1 @@
+{"name":"x","version":"1.0.0","main":"src/index.js","scripts":{"postinstall":"node src/setup.js","dev":"node --env-file=.env.sample src/server.js"}}
