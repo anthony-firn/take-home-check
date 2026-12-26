@@ -14,6 +14,8 @@ test("page never turns repo content into HTML and loads no third-party code", ()
     assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment|\bsrcdoc\b|DOMParser/.test(src), f);
     const code = src.replace(/\/\/.*$/gm, "").replace(/"[^"\n]*"|'[^'\n]*'|\/(?:[^\/\n\\]|\\.)+\/[gimsuy]*/g, "");
     assert.ok(!/(?<![\w.])eval\s*\(|new Function|import\s*\(/.test(code), `no dynamic code in ${f}`);
+    // nor any other sink Trusted Types guards, which the CSP's trusted-types 'none' would refuse at run time
+    assert.ok(!/\bWorker\s*\(|importScripts|\.src\s*=/.test(code) && !/set(?:Timeout|Interval)\s*\(\s*["'`]|setAttribute\(\s*["'`](?:on|src)|createElement\(\s*["'`](?:script|iframe)/i.test(src), `no Trusted Types sink in ${f}`);
   }
   const app = read("web/app.js");
   assert.match(app, /from "\.\.\/src\/rules\.mjs"/); assert.match(app, /from "\.\.\/src\/collect\.mjs"/);
@@ -21,12 +23,14 @@ test("page never turns repo content into HTML and loads no third-party code", ()
   assert.match(app, /matching-refs\/\$\{k\}/); assert.match(app, /\["heads", "tags"\]/);
 });
 
-test("CSP: self-hosted scripts only, GitHub reads only, nothing inline", () => {
+test("CSP: self-hosted scripts only, GitHub reads only, nothing inline, Trusted Types", () => {
   const html = read("web/index.html");
   const csp = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html)[1];
   assert.match(csp, /default-src 'none'/); assert.match(csp, /script-src 'self';/); assert.match(csp, /style-src 'self';/);
   assert.match(csp, /connect-src https:\/\/api\.github\.com https:\/\/raw\.githubusercontent\.com;/);
   assert.match(csp, /object-src 'none'/); assert.match(csp, /base-uri 'none'/);
+  // Trusted Types with no policy: the browser refuses every string sink (innerHTML, script src, eval and the rest)
+  assert.match(csp, /(?:^|; )require-trusted-types-for 'script'(?:;|$)/); assert.match(csp, /(?:^|; )trusted-types 'none'(?:;|$)/);
   assert.ok(!/unsafe-/.test(csp));
   assert.ok(!/<script(?![^>]*\bsrc=)/i.test(html), "no inline script");
   assert.ok(!/\son\w+\s*=|\sstyle\s*=|javascript:/i.test(html), "no inline handlers or styles");

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Take-home check: what to read before you run a recruiter's repo</title>
@@ -16,23 +16,22 @@
   <h1>What to read before you run a recruiter's repo</h1>
   <p class="lede">A recruiter sent you a coding assignment and wants you to run it. Fake recruiters, tied to a North Korean campaign called Contagious Interview, hide malware in these repos. It starts when you run <code>npm install</code>, or when you open the folder in VS Code. This page reads the repo as text and points at the files those campaigns use, before you run anything.</p>
 
-  <aside class="caution" aria-label="Before you scan">
-    <strong>Before you scan a folder.</strong> Use <code>git clone</code> with an up-to-date git and without <code>--recursive</code>; a plain clone does not run the repo's code. Do not open the folder in VS Code or another editor first, and do not run <code>npm install</code>, <code>npm start</code> or any script. Scan it here, or with the <a href="#cli">command line</a>.
-  </aside>
-
   <div class="thc-grid">
     <section class="panel" aria-labelledby="gh-h">
       <h2 id="gh-h">A public GitHub link</h2>
-      <p class="sub">Your browser reads the file list and a sample of the files straight from GitHub: up to <span data-limit="githubMaxFiles">40</span> setup, config and entry files and a few they point to, not every file (<a href="#limits">what it reads</a>). A link to a branch (<code>/tree/branch-name</code>) scans that branch; any other link scans the default branch, and the result says which one. GitHub allows 60 anonymous requests an hour per network, and this uses <span data-limit="githubFixedRequests">3</span> plus a few. If it stops, it says so.</p>
       <form id="gh-form" autocomplete="off">
         <label class="field" for="gh-url">Repository address
           <input id="gh-url" type="url" inputmode="url" spellcheck="false" placeholder="https://github.com/owner/repo" required>
         </label>
         <button class="chip" type="submit" id="gh-go">Check this repo</button>
       </form>
+      <p class="sub">Your browser reads the file list and a sample of the files straight from GitHub: up to <span data-limit="githubMaxFiles">40</span> setup, config and entry files and a few they point to, not every file (<a href="#limits">what it reads</a>). A link to a branch (<code>/tree/branch-name</code>) scans that branch; any other link scans the default branch, and the result says which one. GitHub allows 60 anonymous requests an hour per network, and this uses <span data-limit="githubFixedRequests">3</span> plus a few. If it stops, it says so.</p>
     </section>
     <section class="panel" aria-labelledby="local-h">
       <h2 id="local-h">A folder on your computer</h2>
+      <aside class="caution" aria-label="Before you scan a folder">
+        <strong>Before you scan a folder.</strong> Use <code>git clone</code> with an up-to-date git and without <code>--recursive</code>; a plain clone does not run the repo's code. Do not open the folder in VS Code or another editor first, and do not run <code>npm install</code>, <code>npm start</code> or any script. Scan it here, or with the <a href="#cli">command line</a>.
+      </aside>
       <p class="sub">Choose the cloned folder. Files are read inside this page and never leave your device. Your browser will ask to “upload”; that is its wording for reading the folder here.</p>
       <label class="field" for="folder">Cloned folder
         <input id="folder" type="file" webkitdirectory multiple>
