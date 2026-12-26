@@ -525,7 +525,34 @@ const EXEC_ALIAS = /(?<![\w$.])(?:re|rx|regex|regexp|pattern|[\w$]*[a-z\d_$](?:R
 const CHAR_CODES = /\bfromC(?:harCode|odePoint)\s*(?:['"`]\s*\]\s*)?(?:\(\s*(?:\.\.\.\s*)?\[?|\.\s*(?:apply|call)\s*\([^,()]{0,40},\s*\[?)\s*(?:0[xX][\da-fA-F]{1,6}|\d{1,7})(?:\s*,\s*(?:0[xX][\da-fA-F]{1,6}|\d{1,7})){7}/g;
 const CONFIG_IMPORT_RUNS = new RegExp(`${NETWORK.source}|${CONFIG_IMPORT_RUNS_SRC}`);
 const runsStrings = (t) => RUNS_STRINGS.test(t) || (/\.exec\s*\(/.test(t) && EXEC_ALIAS.test(t));
-const SUSPECT_HOSTS = /(?:https?:\/\/|['"`])([a-z0-9.-]{0,100}(?:vercel\.app|workers\.dev|pages\.dev|netlify\.app|ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com|bit\.ly|tinyurl\.com|t\.ly|is\.gd|cutt\.ly|rb\.gy|shorturl\.at|jsonkeeper\.com|npoint\.io|jsonsilo\.com|jsonbin\.io|pastebin\.com|paste\.ee|rentry\.co|discord(?:app)?\.com\/api\/webhooks|api\.telegram\.org\/bot|api\.trongrid\.io|fullnode\.mainnet\.aptoslabs\.com|bsc-dataseed[0-9.a-z-]*\.(?:binance|bnbchain)\.org|bsc-testnet[a-z0-9.-]*|binplorer\.com|blockchair\.com|blockcypher\.com|ethplorer\.io|eth-mainnet\.[a-z.]*|cloudflare-eth\.com|rpc\.ankr\.com)[^\s'"`)]{0,200})/i;
+const SUSPECT_NAMES = String.raw`vercel\.app|workers\.dev|pages\.dev|netlify\.app|ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com|bit\.ly|tinyurl\.com|t\.ly|is\.gd|cutt\.ly|rb\.gy|shorturl\.at|jsonkeeper\.com|npoint\.io|jsonsilo\.com|jsonbin\.io|pastebin\.com|paste\.ee|rentry\.co|discord(?:app)?\.com\/api\/webhooks|api\.telegram\.org\/bot|api\.trongrid\.io|fullnode\.mainnet\.aptoslabs\.com|bsc-dataseed[0-9.a-z-]*\.(?:binance|bnbchain)\.org|bsc-testnet[a-z0-9.-]*|binplorer\.com|blockchair\.com|blockcypher\.com|ethplorer\.io|eth-mainnet\.[a-z.]*|cloudflare-eth\.com|rpc\.ankr\.com`;
+const SUSPECT_HOSTS = new RegExp("(?:https?:\\/\\/|['\"`])([a-z0-9.-]{0,100}(?:" + SUSPECT_NAMES + ")[^\\s'\"`)]{0,200})", "i");
+// A name on a free app host that reads as a placeholder (your-site.netlify.app, example.vercel.app,
+// your-worker.your-subdomain.workers.dev): every label before the host is one. Anyone can register such a name, so
+// suspicious-host rates it lower and never leaves it out. Not a placeholder: a URL cut short, user info or a backslash
+// after the host (either can make another host the real one), or another suspect host later in the URL. Bounded: m[1] is
+// at most about 300 characters.
+const FREE_HOST = /\.(?:vercel\.app|workers\.dev|pages\.dev|netlify\.app|ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com)$/i;
+const PLACEHOLDER_LABEL = /^(?:your|example)(?:-[a-z0-9-]*|site|app|domain|project|name)?$/i;
+const SUSPECT_NAME = new RegExp(SUSPECT_NAMES, "i"), SUSPECT_HOSTS_G = new RegExp(SUSPECT_HOSTS.source, "gi");
+function placeholderHost(m, line) {
+  const u = m[1], end = m.index + m[0].length;
+  if (!/^(?:your|example)/i.test(u) || (end < line.length && !/[\s'"`)]/.test(line[end]))) return false;
+  const host = /^[a-z0-9.-]*/i.exec(u)[0], rest = u.slice(host.length);
+  if (!/^(?::\d{1,5})?(?:[/?#][^@\\]*)?$/.test(rest) || SUSPECT_NAME.test(rest)) return false;
+  const name = host.replace(/\.$/, ""), f = FREE_HOST.exec(name); // a final dot names the same host
+  return !!f && name.slice(0, f.index).split(".").every((l) => PLACEHOLDER_LABEL.test(l));
+}
+// The suspect host a line names: the first that isn't a placeholder, so a placeholder first can't hide another, else the
+// first placeholder, marked.
+function suspectHost(line) {
+  let first = null; SUSPECT_HOSTS_G.lastIndex = 0;
+  for (let m; (m = SUSPECT_HOSTS_G.exec(line)); ) { if (!placeholderHost(m, line)) return m; first ??= Object.assign(m, { placeholder: true }); }
+  return first;
+}
+// What lets a file contact a host besides NETWORK and FETCH_CMD: a placeholder in a file with any of these is not lowered.
+const REACHES = /\bimport\s*\(|\bimportScripts\b|\bsendBeacon\b|\bEventSource\b|\bWorker\s*\(|\b(?:undici|superagent|needle|ofetch|cross-fetch|isomorphic-fetch|http2)\b|\b(?:net|tls|dgram)\.(?:connect|createConnection|createSocket)\b|\$\.(?:ajax|get|post|getJSON|getScript)\b|\.src\s*=/;
+const EXAMPLE_ENV = /^\.env\.(?:example|sample|template|dist)$|^(?:example|sample)\.env$/;
 // Paths and extension IDs a credential stealer reads: the wallet extensions in Unit 42's BeaverTail table and the browser,
 // keychain and Solana key paths in Socket's write-up. A take-home project has no reason to name any of them.
 const WALLET_IDS = ["fhbohimaelbohpjbbldcngcnapndodjp", "aeachknmefphepccionboohckonoeemg", "hnfanknocfeofbddgcijnmhnfnkdnaad", "hifafgmccdpekplomjjkcfgodnhcellj",
@@ -1562,11 +1589,18 @@ export const RULES = [
   },
   {
     id: "suspicious-host", severity: "medium", title: "Code talks to a throwaway or hidden-storage host",
-    why: "Fake-interview write-ups report payloads fetched from vercel.app (Microsoft, Socket, Trend) and from URL shorteners (Microsoft, Trend), from JSON storage services (JSON Keeper, JSONsilo and npoint.io, NVISO), and Trend reports payloads read from blockchain endpoints (Tron, Aptos and Binance Smart Chain); Google reports the same campaign reading them through blockchain explorer APIs (Binplorer, Blockchair, BlockCypher, Ethplorer). The rest of the list is general practice, not named in those write-ups: other free app hosts (workers.dev, pages.dev, netlify.app, ngrok, trycloudflare), paste sites, other JSON stores, chat webhooks and bot APIs, and other public blockchain RPC services. Plenty of honest projects use some of these hosts, so check what the request does.",
+    why: "Fake-interview write-ups report payloads fetched from vercel.app (Microsoft, Socket, Trend) and from URL shorteners (Microsoft, Trend), from JSON storage services (JSON Keeper, JSONsilo and npoint.io, NVISO), and Trend reports payloads read from blockchain endpoints (Tron, Aptos and Binance Smart Chain); Google reports the same campaign reading them through blockchain explorer APIs (Binplorer, Blockchair, BlockCypher, Ethplorer). The rest of the list is general practice, not named in those write-ups: other free app hosts (workers.dev, pages.dev, netlify.app, ngrok, trycloudflare), paste sites, other JSON stores, chat webhooks and bot APIs, and other public blockchain RPC services. Plenty of honest projects use some of these hosts, so check what the request does. A name that reads as a placeholder, such as your-site.netlify.app or example.vercel.app, is low in a JavaScript file that contacts no server and in an example .env file; anyone can register such a name, so it is still listed.",
     docs: [cite("ms", "Microsoft advisory"), cite("socket", "Socket research"), cite("trend", "Trend research"), cite("nviso", "NVISO: JSON storage"), cite("gtig", "Google: EtherHiding")],
     check(file) {
       if (file.kind === "lock" || file.kind === "other" || file.kind === "doc") return [];
-      return lineScan(file, SUSPECT_HOSTS, (m, line) => (isCodeKind(file.kind) && (FETCH_CMD.test(line) || NETWORK.test(line)) ? { severity: "high", detail: m[1].slice(0, 80) } : { detail: m[1].slice(0, 80) }));
+      // A placeholder is low only in a JavaScript file that has no way to contact a host, or in an example .env file that
+      // nothing loads by default; worked out once, at the first placeholder.
+      let quiet; const lower = () => (quiet ??= file.kind === "script" ? !NETWORK.test(file.text) && !FETCH_CMD.test(file.text) && !REACHES.test(file.text) : file.kind === "env" && EXAMPLE_ENV.test(base(file.lpath)));
+      return lineScan(file, suspectHost, (m, line) => {
+        const detail = m[1].slice(0, 80);
+        if (isCodeKind(file.kind) && (FETCH_CMD.test(line) || NETWORK.test(line))) return { severity: "high", detail };
+        return m.placeholder && lower() ? { severity: "low", detail: `${detail} (looks like a placeholder, but anyone can register it: check that nothing contacts it)` } : { detail };
+      });
     },
   },
   {

@@ -633,6 +633,50 @@ test("config files are held to a stricter standard than app code", () => {
   assert.equal(one("postcss.config.js", "const c=require('child_process')")[0].severity, "high");
 });
 
+test("a placeholder name on a free host is low, never left out, and only where nothing could contact it", () => {
+  const host = (path, text) => one(path, text).filter((f) => f.ruleId === "suspicious-host").map((f) => `${f.severity} ${f.detail.split(" ")[0]}`).join(" | ") || "none";
+  // Placeholders in usage text, prompts, error messages, tests and example .env files: low, and the detail says why
+  for (const [path, text, name] of [
+    ["tools/setup.mjs", "const usage = `npm run setup -- --site https://your-inbox.netlify.app [--json]`;", "your-inbox.netlify.app"],
+    ["src/setup.mjs", "throw new Error('Enter the site URL, such as https://your-inbox.netlify.app.');", "your-inbox.netlify.app."],
+    ["test/setup.test.mjs", "import { execFile } from 'node:child_process';\nconst site = 'https://example.netlify.app/mail/';", "example.netlify.app/mail/"],
+    ["src/a.ts", "const u = 'https://YOUR-SITE.vercel.app:8080/api?x=1';", "YOUR-SITE.vercel.app:8080/api?x=1"],
+    ["src/a.js", "const w = 'https://your-worker.your-subdomain.workers.dev';", "your-worker.your-subdomain.workers.dev"],
+    [".env.example", "MAIL_SITE_URL=https://your-inbox.netlify.app\n", "your-inbox.netlify.app"],
+  ]) {
+    assert.equal(host(path, text), `low ${name}`, text);
+    assert.match(one(path, text).find((f) => f.ruleId === "suspicious-host").detail, /looks like a placeholder, but anyone can register it/);
+  }
+  // Hostile shapes: anyone can register these names, so none of them is lowered
+  for (const [path, text, want] of [
+    ["src/a.js", 'fetch("https://your-app.netlify.app/p");', "high your-app.netlify.app/p"], // contacted on the line
+    ["src/a.js", 'const u = "https://your-app.netlify.app/p";\nfetch(u);', "medium your-app.netlify.app/p"], // or anywhere in the file
+    ["src/a.js", 'const u = "https://your-app.netlify.app/p";\nexecSync(`curl ${u}`);', "medium your-app.netlify.app/p"],
+    ["src/a.js", 'const u = "https://your-app.netlify.app/p.js";\nimport(u);', "medium your-app.netlify.app/p.js"],
+    ["src/a.js", 'const u = "https://your-app.netlify.app/w.js"; new Worker(u);', "medium your-app.netlify.app/w.js"],
+    ["src/a.js", 'img.src = "https://your-app.netlify.app/p.png";', "medium your-app.netlify.app/p.png"],
+    ["src/a.ts", 'const u = "https://your-app.netlify.app/p";\n$.getScript(u);', "medium your-app.netlify.app/p"],
+    ["vite.config.js", 'const u = "https://your-app.netlify.app/p";', "medium your-app.netlify.app/p"], // a tool runs it by itself
+    ["package.json", '{"scripts":{"x":"node a.js https://your-app.netlify.app"}}', "medium your-app.netlify.app"],
+    [".env", "API=https://your-app.netlify.app/p", "medium your-app.netlify.app/p"], // loaded by dotenv, Vite, Next.js
+    ["server/config/.config.env", "API=https://your-app.netlify.app/p", "medium your-app.netlify.app/p"], // NVISO's file name
+    ["run.sh", "X=https://your-app.netlify.app", "medium your-app.netlify.app"], // only JavaScript files are lowered
+    ["src/a.js", 'const a = "https://your-app.netlify.app", b = "https://evil.netlify.app/p";', "medium evil.netlify.app/p"], // a placeholder first can't hide the next
+    ["src/a.js", 'const a = "https://your-app.netlify.app/?u=https://evil.netlify.app/p";', "medium your-app.netlify.app/?u=https://evil.netlify.app/p"],
+    ["src/a.js", 'const a = "https://your-app.netlify.app/r?to=evil.vercel.app";', "medium your-app.netlify.app/r?to=evil.vercel.app"],
+    ["src/a.js", 'const a = "https://your-app.netlify.app:80@evil.netlify.app/p";', "medium your-app.netlify.app:80@evil.netlify.app/p"], // user info: the host is evil
+    ["src/a.js", 'const a = "https://your-app.netlify.app:x@1.2.3.4/p";', "medium your-app.netlify.app:x@1.2.3.4/p"],
+    ["src/a.js", 'const a = "https://your-app.netlify.app\\\\.evil.vercel.app/p";', "medium your-app.netlify.app\\\\.evil.vercel.app/p"], // a backslash is a slash to some parsers
+    ["src/a.js", 'const a = "https://your-app.netlify.app.evil.workers.dev/p";', "medium your-app.netlify.app.evil.workers.dev/p"], // the name is evil
+    ["src/a.js", 'const a = "https://evil.your-app.netlify.app/p";', "medium evil.your-app.netlify.app/p"],
+    ["src/a.js", 'const a = "https://your-worker.evil.workers.dev/p";', "medium your-worker.evil.workers.dev/p"],
+    ["src/a.js", 'const a = "https://yourbank.netlify.app/p", b = "https://my-app.vercel.app";', "medium yourbank.netlify.app/p"],
+    ["src/a.js", 'const a = "https://your-x.npoint.io/p", b = "https://bit.ly/your-link";', "medium your-x.npoint.io/p"], // not a free app host
+  ]) assert.equal(host(path, text), want, text);
+  const long = 'const a = "https://your-app.netlify.app/' + "a".repeat(250) + '";'; // cut short at 200 characters: not read to its end
+  assert.equal(host("src/a.js", long).split(" ")[0], "medium");
+});
+
 test("typosquat check", () => {
   assert.equal(nearPopular("expresss"), "express");
   assert.equal(nearPopular("react-dom"), null);
@@ -779,7 +823,9 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
     "x: &p plugins\n*p : [a]\n", "a: '' plugins: ", "[plugins]: ", "\tplugins: [a]\n", "key:\n   a\n\n ' plugins\n", "# yarn plugins\n",
     "description: \"the plugins: none\"\n", "keywords: [ yarnPath, plugins ]\n", "- plugins\n", "plugins: !!str ", "  - .yarn/plugins/../a.cjs\u00a0\n",
     // the sixth review and CI: JSON nested deep with a value at each level and never closed; block scalars naming settings
-    "[1,", "{\"a\":1,\"b\":", "description: >-\n  plugins: [a]\n"];
+    "[1,", "{\"a\":1,\"b\":", "description: >-\n  plugins: [a]\n",
+    // placeholder names on free hosts: every one on a line is looked at, with a URL cut short or not
+    "'your-a.netlify.app' ", "https://your-a.netlify.app/", "https://your-a.netlify.app:1/?" + "a".repeat(190) + " ", "'example.vercel.app:"];
   const inputs = (n) => {
     const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
     const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
