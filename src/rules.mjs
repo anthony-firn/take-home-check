@@ -529,18 +529,23 @@ const CHAR_CODES = /\bfromC(?:harCode|odePoint)\s*(?:['"`]\s*\]\s*)?(?:\(\s*(?:\
 const CONFIG_IMPORT_RUNS = new RegExp(`${NETWORK.source}|${CONFIG_IMPORT_RUNS_SRC}`);
 const runsStrings = (t) => RUNS_STRINGS.test(t) || (/\.exec\s*\(/.test(t) && EXEC_ALIAS.test(t));
 const SUSPECT_NAMES = String.raw`vercel\.app|workers\.dev|pages\.dev|netlify\.app|ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com|bit\.ly|tinyurl\.com|t\.ly|is\.gd|cutt\.ly|rb\.gy|shorturl\.at|jsonkeeper\.com|npoint\.io|jsonsilo\.com|jsonbin\.io|pastebin\.com|paste\.ee|rentry\.co|discord(?:app)?\.com\/api\/webhooks|api\.telegram\.org\/bot|api\.trongrid\.io|fullnode\.mainnet\.aptoslabs\.com|bsc-dataseed[0-9.a-z-]*\.(?:binance|bnbchain)\.org|bsc-testnet[a-z0-9.-]*|binplorer\.com|blockchair\.com|blockcypher\.com|ethplorer\.io|eth-mainnet\.[a-z.]*|cloudflare-eth\.com|rpc\.ankr\.com`;
-const SUSPECT_HOSTS = new RegExp("(?:https?:\\/\\/|['\"`])([a-z0-9.-]{0,100}(?:" + SUSPECT_NAMES + ")[^\\s'\"`)]{0,200})", "i");
+// A suspect host after http://, https://, ws://, wss:// or // (a protocol-relative URL, also the // of any other scheme), or
+// right after a quote. User info before the host (u:p@) is skipped up to its last @, as URL parsers do, so the host
+// matched is the one contacted. A host name is read to its full length (253 characters), user info up to 200 and the rest
+// of the URL up to 200. Bounded: every part has a limit, so each place a URL can start costs a bounded number of steps.
+const SUSPECT_HOSTS = new RegExp("(?:(?:(?:https?|wss?):)?\\/\\/(?:[^\\s/\\\\?#'\"`]{0,200}@)?|['\"`])([a-z0-9.-]{0,253}(?:" + SUSPECT_NAMES + ")[^\\s'\"`)]{0,200})", "i");
 // A name on a free app host that reads as a placeholder (your-site.netlify.app, example.vercel.app,
 // your-worker.your-subdomain.workers.dev): every label before the host is one. Anyone can register such a name, so a
 // placeholder is still listed, and suspicious-host rates it low only in the places its why lists. Not a
-// placeholder: a URL cut short, user info or a backslash after the host (either can make another host the real one),
-// another suspect host later in the URL, or anything but a quote, a space or ) right after it (a tab is dropped from a
-// URL, so the host would run on). Bounded: m[1] is at most about 300 characters.
+// placeholder: a URL with user info before the host, a URL cut short, user info or a backslash after the host (either
+// can make another host the real one), another suspect host later in the URL, or anything but a quote, a space or )
+// right after it (a tab is dropped from a URL, so the host would run on). Bounded: m[1] is at most about 500 characters.
 const FREE_HOST = /\.(?:vercel\.app|workers\.dev|pages\.dev|netlify\.app|ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com)$/i;
 const PLACEHOLDER_LABEL = /^(?:your|example)(?:-[a-z0-9-]*|site|app|domain|project|name)?$/i;
 const SUSPECT_NAME = new RegExp(SUSPECT_NAMES, "i"), SUSPECT_HOSTS_G = new RegExp(SUSPECT_HOSTS.source, "gi");
 function placeholderHost(m, line) {
   const u = m[1], end = m.index + m[0].length;
+  if (m[0].slice(0, m[0].length - u.length).includes("@")) return false; // user info before the host
   if (!/^(?:your|example)/i.test(u) || (end < line.length && !/[ '"`)]/.test(line[end]))) return false;
   const host = /^[a-z0-9.-]*/i.exec(u)[0], rest = u.slice(host.length);
   if (!/^(?::\d{1,5})?(?:[/?#][^@\\]*)?$/.test(rest) || SUSPECT_NAME.test(rest)) return false;

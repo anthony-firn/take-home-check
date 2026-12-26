@@ -700,7 +700,7 @@ test("a placeholder name on a free host is low only in text, a test file or an e
   for (const [text, want] of [
     ['const a = "see the site https://your-app.netlify.app/?u=https://evil.netlify.app/p";', "your-app.netlify.app/?u=https://evil.netlify.app/p"],
     ['const a = "see the site https://your-app.netlify.app/r?to=evil.vercel.app now";', "your-app.netlify.app/r?to=evil.vercel.app"],
-    ['const a = "see the site https://your-app.netlify.app:80@evil.netlify.app/p now";', "your-app.netlify.app:80@evil.netlify.app/p"], // user info: the host is evil
+    ['const a = "see the site https://your-app.netlify.app:80@evil.netlify.app/p now";', "evil.netlify.app/p"], // user info: the host is evil
     ['const a = "see the site https://your-app.netlify.app\\\\.evil.vercel.app/p now";', "your-app.netlify.app\\\\.evil.vercel.app/p"], // a backslash is a slash to some parsers
     ['const a = "see the site https://your-app.netlify.app\t.evil.vercel.app/p now";', "your-app.netlify.app"], // a tab is dropped from a URL
     ['const a = "see the site https://your-app.netlify.app.evil.workers.dev/p now";', "your-app.netlify.app.evil.workers.dev/p"],
@@ -737,6 +737,33 @@ test("a placeholder name on a free host is low only in text, a test file or an e
   assert.deepEqual(q([["test/a.test.js", ""], ["test/helpers.js", ""], ["test/b.test.js", "require('./helpers')"], ["src/x.js", "require('../test/b.test.js')"], [".env.example", ""], [".env.dist", ""], ["a.sh", "source .env.$MODE"]]), ["test/a.test.js"]);
   assert.deepEqual(q([["test/a.test.js", ""], ["src/x.js", "'a.test'"], ["tests/b.spec.mjs", "x"], ["vite.config.js", "y"], ["test/vitest.config.ts", ""]]), ["tests/b.spec.mjs"]);
   assert.deepEqual([...quietFiles([{ path: "test/a.test.js", text: "", runs: "#!" }, { path: "test/b.test.js", text: "", vendor: true }, { path: "assets/x.test.js", text: "", disguised: true }, { path: "test/c.test.js" }])], []);
+});
+
+test("suspicious-host reads past user info, to a host's full length, and in ws://, wss:// and // URLs", () => {
+  const host = (text, path = "src/a.js") => scanFiles([{ path, text, size: text.length }]).filter((f) => f.ruleId === "suspicious-host").map((f) => `${f.severity} ${f.detail.split(" ")[0]}`).join(" | ") || "none";
+  const long = "a".repeat(63) + "." + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(44); // 236 characters before .workers.dev, 248 in all
+  for (const [text, want] of [
+    ["axios.get('https://u@evil.vercel.app/p');", "high evil.vercel.app/p"], // user info: the host after the @ is the one contacted
+    ["const u = 'https://u:p@evil.vercel.app/p';", "medium evil.vercel.app/p"],
+    ["const u = 'https://a@b@evil.vercel.app/p';", "medium evil.vercel.app/p"], // the last @ counts
+    ["const u = 'https://your-app.netlify.app@evil.vercel.app/p';", "medium evil.vercel.app/p"],
+    ["const help = 'Deploy the site to https://u@your-app.netlify.app first';", "medium your-app.netlify.app"], // never a placeholder with user info
+    [`const u = 'https://${long}.workers.dev/p';`, `medium ${long.slice(0, 80)}`],
+    [`fetch('https://${long}.workers.dev/p');`, `high ${long.slice(0, 80)}`],
+    [`const u = 'https://${"a".repeat(63)}.${"b".repeat(25)}.workers.dev/p';`, `medium ${"a".repeat(63)}.${"b".repeat(16)}`],
+    ["const u = 'wss://evil.workers.dev/socket';", "medium evil.workers.dev/socket"],
+    ["new WebSocket('ws://evil.workers.dev/socket');", "high evil.workers.dev/socket"],
+    ["const s = document.createElement('script'); s.src = '//evil.vercel.app/x.js';", "medium evil.vercel.app/x.js"], // protocol-relative
+    ["const u = 'WSS://EVIL.WORKERS.DEV/p';", "medium EVIL.WORKERS.DEV/p"],
+    ["const u = 'ftp://evil.vercel.app/p';", "medium evil.vercel.app/p"], // any scheme, through its //
+    // No finding: the host is not on the list
+    ["const u = 'https://example.com/x@evil.vercel.app';", "none"], // a path, not user info
+    ["const u = 'https://u@example.com/p';", "none"],
+    ["// vercel.app hosts the preview builds", "none"], ["const re = /^https?:\\/\\/[\\w-]+\\.vercel\\.app$/;", "none"],
+  ]) assert.equal(host(text), want, text);
+  assert.equal(host("API=https://u:p@evil.vercel.app/p\n", ".env"), "medium evil.vercel.app/p");
+  // encoded-url: an address hidden as base64 that decodes to a suspect host after user info is high
+  assert.ok(scanFiles([{ path: "src/a.js", text: `const u = atob("${btoa("https://u@evil.vercel.app/p")}");`, size: 1 }]).some((f) => f.ruleId === "encoded-url" && f.severity === "high"));
 });
 
 test("quietFiles stays linear in the text and the number of test files", () => {
@@ -897,7 +924,9 @@ test("no rule slows down faster than its input, or stalls, on hostile 1.5 MB inp
     // a template over many lines, a string joined over a line break, after a regex holding a quote
     "'your-a.netlify.app' ", "https://your-a.netlify.app/", "https://your-a.netlify.app:1/?" + "a".repeat(190) + " ", "'example.vercel.app:",
     "\"see the site https://your-a.netlify.app\" ", "// see the site https://your-a.netlify.app ", "`see the\nsite https://your-a.netlify.app ",
-    "'see the site https://your-a.netlify.app' +\n", "/'/ 'see the site https://your-a.netlify.app' ", "# see the site https://your-a.netlify.app "];
+    "'see the site https://your-a.netlify.app' +\n", "/'/ 'see the site https://your-a.netlify.app' ", "# see the site https://your-a.netlify.app ",
+    // user info before a host, hosts of up to 253 characters, ws:// and protocol-relative URLs
+    "https://" + "a".repeat(199) + "@", "https://" + "a@".repeat(100), "'" + "a".repeat(252) + "x", "//" + "a.".repeat(126) + " ", "https://a@" + "b".repeat(240) + ".vercel.app ", "//", "wss://your-a.netlify.app/ "];
   const inputs = (n) => {
     const out = units.map((u) => [JSON.stringify(u.slice(0, 14)), u.repeat(Math.ceil(n / u.length)).slice(0, n)]);
     const k = Math.round(n / 37.5); // 40,000 dependencies at 1.5 MB
