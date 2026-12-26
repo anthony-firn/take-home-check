@@ -535,8 +535,8 @@ const SUSPECT_NAMES = String.raw`vercel\.app|workers\.dev|pages\.dev|netlify\.ap
 const SUSPECT_HOSTS = new RegExp("(?:(?:(?:https?|wss?):)?\\/\\/(?:[^\\s/\\\\?#'\"`]{0,200}@)?|['\"`@])([a-z0-9.-]{0,253}(?:" + SUSPECT_NAMES + ")[^\\s'\"`)]{0,200})", "i");
 // A name on a free app host that reads as a placeholder (your-site.netlify.app, example.vercel.app,
 // your-worker.your-subdomain.workers.dev): every label before the host is one. It changes no rating: anyone can register
-// such a name. suspicious-host marks the finding, says so in its detail, and the text report lists the medium ones
-// together. Not a placeholder: a URL with user info before the host (or an @ right before it), a URL cut short, user info
+// such a name. suspicious-host marks the finding and says so in its detail; the report lists it like any other. Not a
+// placeholder: a URL with user info before the host (or an @ right before it), a URL cut short, user info
 // or a backslash after the host (either can make another host the real one), another suspect host later in the URL, or
 // anything but a quote, a space or ) right after it (a tab is dropped from a URL, so the host would run on). Bounded: m[1]
 // is at most about 500 characters.
@@ -1599,7 +1599,7 @@ export const RULES = [
   },
   {
     id: "suspicious-host", severity: "medium", title: "Code talks to a throwaway or hidden-storage host",
-    why: "Fake-interview write-ups report payloads fetched from vercel.app (Microsoft, Socket, Trend) and from URL shorteners (Microsoft, Trend), from JSON storage services (JSON Keeper, JSONsilo and npoint.io, NVISO), and Trend reports payloads read from blockchain endpoints (Tron, Aptos and Binance Smart Chain); Google reports the same campaign reading them through blockchain explorer APIs (Binplorer, Blockchair, BlockCypher, Ethplorer). The rest of the list is general practice, not named in those write-ups: other free app hosts (workers.dev, pages.dev, netlify.app, ngrok, trycloudflare), paste sites, other JSON stores, chat webhooks and bot APIs, and other public blockchain RPC services. Plenty of honest projects use some of these hosts, so check what the request does. A name on a free app host that looks like a placeholder (your-site.netlify.app, example.vercel.app) is rated the same as any other name: anyone can register it, so a hostile repository can serve its payload from it. Its finding says the name looks like a placeholder, and the text report lists those findings together.",
+    why: "Fake-interview write-ups report payloads fetched from vercel.app (Microsoft, Socket, Trend) and from URL shorteners (Microsoft, Trend), from JSON storage services (JSON Keeper, JSONsilo and npoint.io, NVISO), and Trend reports payloads read from blockchain endpoints (Tron, Aptos and Binance Smart Chain); Google reports the same campaign reading them through blockchain explorer APIs (Binplorer, Blockchair, BlockCypher, Ethplorer). The rest of the list is general practice, not named in those write-ups: other free app hosts (workers.dev, pages.dev, netlify.app, ngrok, trycloudflare), paste sites, other JSON stores, chat webhooks and bot APIs, and other public blockchain RPC services. Plenty of honest projects use some of these hosts, so check what the request does. A name on a free app host that looks like a placeholder (your-site.netlify.app, example.vercel.app) is rated the same as any other name: anyone can register it, so a hostile repository can serve its payload from it. Its finding says the name looks like a placeholder.",
     docs: [cite("ms", "Microsoft advisory"), cite("socket", "Socket research"), cite("trend", "Trend research"), cite("nviso", "NVISO: JSON storage"), cite("gtig", "Google: EtherHiding")],
     check(file) {
       // HTML files too: a dev server serves the page, and the browser loads its <script src> (never rated high)

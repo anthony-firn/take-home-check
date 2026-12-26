@@ -13,22 +13,6 @@ function wrap(text, width, indent, next = indent) {
   return lines;
 }
 
-// suspicious-host findings on a name that looks like a placeholder (placeholder: true), other than high ones (whose line
-// contacts the host), are listed after the rule's other findings under one heading: one line for each host and severity,
-// with every place it is named (the first 8, then a count). Severities, counts and --json are unchanged.
-const grouped = (f) => f.placeholder && f.severity !== "high";
-function placeholderLines(list, c) {
-  const by = new Map();
-  for (const f of list) {
-    const host = (/^[a-z0-9.-]+/i.exec(f.detail) || [""])[0].toLowerCase(), k = `${f.severity} ${host}`;
-    if (!by.has(k)) by.set(k, { severity: f.severity, host, at: [] });
-    by.get(k).at.push(`${f.path}${f.line ? ":" + f.line : ""}`);
-  }
-  const out = [`  ${c("dim", "Names that look like placeholders (anyone can register one: check that nothing contacts it):")}`];
-  for (const { severity, host, at } of by.values()) out.push(`  - ${c(severity, severity)} ${host}  ${at.slice(0, 8).join(", ")}${at.length > 8 ? ` and ${at.length - 8} more (--json lists them all)` : ""}`);
-  return out;
-}
-
 export function formatText(result, { color = false, explain = false, width = 100 } = {}) {
   const c = (k, s) => (color ? `\x1b[${SGR[k]}m${s}\x1b[0m` : s);
   const out = [];
@@ -43,8 +27,7 @@ export function formatText(result, { color = false, explain = false, width = 100
   out.push("");
   for (const { rule, list, severity } of report(result.findings)) {
     out.push(`${c(severity, `[${severity.toUpperCase()}]`)} ${c("bold", rule.title)}  ${c("dim", `(${rule.id})`)}`);
-    for (const f of list) if (!grouped(f)) out.push(`  - ${c(f.severity, f.severity)} ${f.path}${f.line ? ":" + f.line : ""}  ${f.snippet}${f.detail ? "  [" + f.detail + "]" : ""}`);
-    if (list.some(grouped)) out.push(...placeholderLines(list.filter(grouped), c));
+    for (const f of list) out.push(`  - ${c(f.severity, f.severity)} ${f.path}${f.line ? ":" + f.line : ""}  ${f.snippet}${f.detail ? "  [" + f.detail + "]" : ""}`);
     if (explain) {
       out.push(...wrap(`Why: ${rule.why}`, width, "  ", "       ").map((l) => c("dim", l)));
       out.push(c("dim", "  More: " + rule.docs.map((d) => d.url).join("  ")));
